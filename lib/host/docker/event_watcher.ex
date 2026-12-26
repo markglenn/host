@@ -1,14 +1,23 @@
 defmodule Host.Docker.EventWatcher do
   @moduledoc """
   Watches for Docker events and broadcasts them to the PubSub.
+
+  When the connection ends, such as when Docker restarts, it keeps trying to
+  reconnect. Events are missed while disconnected, so `:containers_refresh` is
+  broadcast on every connection to have subscribers reload their containers.
   """
   use GenServer
 
   require Logger
   alias Phoenix.PubSub
 
+  @retry_after :timer.seconds(2)
+
   @type state :: %{
-          task_pid: pid() | nil
+          socket: String.t() | nil,
+          task_pid: pid() | nil,
+          status: :connecting | :connected | :disconnected,
+          retry_after: non_neg_integer()
         }
 
   def start_link(socket \\ nil) do
@@ -16,54 +25,89 @@ defmodule Host.Docker.EventWatcher do
   end
 
   @impl true
-  def init(%{socket: socket}) do
-    {:ok, pid} = do_start_watcher(socket, nil)
+  def init(%{socket: socket} = args) do
+    # The event stream is linked, and its exit is what triggers a reconnect
+    Process.flag(:trap_exit, true)
 
-    {:ok, %{task_pid: pid}}
+    state = %{
+      socket: socket,
+      task_pid: nil,
+      status: :connecting,
+      retry_after: Map.get(args, :retry_after, @retry_after)
+    }
+
+    {:ok, start_watcher(state)}
   end
 
   @impl true
-  def handle_call({:watch, socket}, _from, %{task_pid: task_pid} = state) do
-    {:ok, pid} = do_start_watcher(socket, task_pid)
+  def handle_call({:watch, socket}, _from, state) do
+    if state.task_pid do
+      Logger.info("Stopping existing event watcher")
+      Process.exit(state.task_pid, :kill)
+    end
 
-    {:reply, :ok, %{state | task_pid: pid}}
+    {:reply, :ok, start_watcher(%{state | socket: socket, task_pid: nil, status: :connecting})}
   end
+
+  @impl true
+  def handle_info({:connected, pid}, %{task_pid: pid} = state) do
+    Logger.info("Watching for Docker events")
+    PubSub.broadcast(Host.PubSub, "containers:status", :containers_refresh)
+
+    {:noreply, %{state | status: :connected}}
+  end
+
+  def handle_info({:EXIT, pid, reason}, %{task_pid: pid} = state) do
+    # Only log the first failure, not every retry
+    if state.status != :disconnected do
+      Logger.warning("Lost connection to Docker events, reconnecting: #{inspect(reason)}")
+    end
+
+    Process.send_after(self(), :reconnect, state.retry_after)
+
+    {:noreply, %{state | task_pid: nil, status: :disconnected}}
+  end
+
+  def handle_info(:reconnect, %{task_pid: nil} = state), do: {:noreply, start_watcher(state)}
+
+  # Messages from a stream that has since been replaced
+  def handle_info(_message, state), do: {:noreply, state}
 
   def watch(socket \\ "/var/run/docker.sock"), do: GenServer.call(__MODULE__, {:watch, socket})
 
-  @spec do_start_watcher(String.t() | nil, pid() | nil) :: {:ok, pid() | nil}
-  defp do_start_watcher(socket, current_task) do
-    if current_task do
-      Logger.info("Stopping existing event watcher")
-      Process.exit(current_task, :kill)
-    end
+  @spec start_watcher(state()) :: state()
+  defp start_watcher(%{socket: nil} = state) do
+    Logger.info("No socket provided for Docker event watcher")
+    state
+  end
 
-    if is_nil(socket) do
-      Logger.info("No socket provided for Docker event watcher")
-      {:ok, nil}
-    else
-      Logger.info("Starting event watcher")
+  defp start_watcher(%{socket: socket} = state) do
+    watcher = self()
+    {:ok, pid} = Task.start_link(fn -> stream_events(socket, watcher) end)
 
-      Task.start(fn ->
-        client =
-          Tesla.client(
-            [Tesla.Middleware.JSON],
-            {Host.Docker.FinchAdapter, name: Host.Finch, unix_socket: socket}
-          )
+    %{state | task_pid: pid}
+  end
 
-        # Docker sends nothing while idle, so the stream must not time out
-        adapter_opts = [response: :stream, receive_timeout: :infinity]
+  defp stream_events(socket, watcher) do
+    client =
+      Tesla.client(
+        [Tesla.Middleware.JSON],
+        {Host.Docker.FinchAdapter, name: Host.Finch, unix_socket: socket}
+      )
 
-        case Tesla.get(client, "http://localhost/events", opts: [adapter: adapter_opts]) do
-          {:ok, env} ->
-            env.body
-            |> Stream.each(&container_event/1)
-            |> Stream.run()
+    # Docker sends nothing while idle, so the stream must not time out
+    adapter_opts = [response: :stream, receive_timeout: :infinity]
 
-          {:error, reason} ->
-            Logger.error("Failed to start event watcher: #{inspect(reason)}")
-        end
-      end)
+    case Tesla.get(client, "http://localhost/events", opts: [adapter: adapter_opts]) do
+      {:ok, %{status: 200, body: body}} ->
+        send(watcher, {:connected, self()})
+        Enum.each(body, &container_event/1)
+
+      {:ok, %{status: status}} ->
+        exit({:shutdown, {:unexpected_status, status}})
+
+      {:error, reason} ->
+        exit({:shutdown, reason})
     end
   end
 

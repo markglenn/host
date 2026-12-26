@@ -52,6 +52,11 @@ defmodule HostWeb.ContainerLive.Index do
     {:noreply, stream_insert(socket, :containers, container)}
   end
 
+  # Docker was reconnected, so status updates may have been missed
+  def handle_info(:containers_refresh, socket) do
+    {:noreply, assign(socket, :containers, Containers.list_containers())}
+  end
+
   def handle_info({:container_status_update, {container_id, status}}, socket) do
     containers =
       socket.assigns.containers
