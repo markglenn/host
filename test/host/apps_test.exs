@@ -79,6 +79,19 @@ defmodule Host.AppsTest do
     assert File.read!(Path.join(data_dir, "working/.env")) =~ "APP_PORT=41001"
   end
 
+  test "gives apps that are installed at the same time their own port", %{data_dir: data_dir} do
+    assert :ok = Apps.install("working")
+    assert :ok = Apps.install("other")
+    assert_receive {:app_finished, "working", :install, :ok}, 5_000
+    assert_receive {:app_finished, "other", :install, :ok}, 5_000
+
+    ports =
+      for id <- ["working", "other"],
+          do: Regex.run(~r/APP_PORT=\d+/, File.read!(Path.join(data_dir, "#{id}/.env")))
+
+    assert ports == Enum.uniq(ports)
+  end
+
   test "refuses ids that aren't in the catalog" do
     assert {:error, :not_found} = Apps.install("../working")
     assert {:error, :not_found} = Apps.uninstall("working")

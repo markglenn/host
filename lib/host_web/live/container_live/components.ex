@@ -58,10 +58,12 @@ defmodule HostWeb.ContainerLive.Components do
   def app_url(container, host) do
     with :running <- Container.state(container),
          %{host_port: port} = binding <- Container.web_port(container) do
-      scheme = if to_string(binding.container_port) in ["443", "8443"], do: "https", else: "http"
+      https? =
+        is_nil(Container.web_port_label(container)) and
+          to_string(binding.container_port) in ["443", "8443"]
 
       URI.to_string(%URI{
-        scheme: scheme,
+        scheme: if(https?, do: "https", else: "http"),
         host: host,
         port: port |> to_string() |> String.to_integer()
       })

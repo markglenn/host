@@ -229,6 +229,7 @@ defmodule HostWeb.HomeLive do
     <.app_icon
       name={@container.name}
       image={@container.image}
+      logo={Container.logo(@container)}
       dimmed={@state in [:stopped, :busy]}
       alert={Container.problem(@container) != nil}
     />

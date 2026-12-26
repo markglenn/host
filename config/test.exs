@@ -13,6 +13,8 @@ config :host, Host.Repo,
 # The app store runs a script in place of Docker
 config :host, Host.Apps,
   compose: [Path.expand("../test/support/fake_compose.sh", __DIR__)],
+  linuxserver_url: nil,
+  linuxserver_cache: Path.expand("../test/support/linuxserver.json", __DIR__),
   catalog_dir: Path.expand("../test/support/catalog", __DIR__),
   data_dir: Path.expand("../tmp/test_apps#{System.get_env("MIX_TEST_PARTITION")}", __DIR__)
 

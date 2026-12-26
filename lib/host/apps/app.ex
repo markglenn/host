@@ -3,11 +3,29 @@ defmodule Host.Apps.App do
   An app from the catalog, as described by its `app.yml`.
 
   The app is a folder named after its id, with a `docker-compose.yml` next to
-  the manifest.
+  the manifest. For an app from another source, both are generated when it is
+  installed.
   """
 
-  @enforce_keys [:id, :name, :version, :tagline, :port, :path]
-  defstruct [:id, :name, :version, :tagline, :port, :path, :description, :website, :login]
+  @enforce_keys [:id, :name, :version, :tagline, :port]
+  defstruct [
+    :id,
+    :name,
+    :version,
+    :tagline,
+    :port,
+    :path,
+    :compose,
+    :description,
+    :website,
+    :setup_url,
+    :logo,
+    :note,
+    :login,
+    source: :host,
+    categories: [],
+    folders: []
+  ]
 
   @type id :: String.t()
 
@@ -17,15 +35,51 @@ defmodule Host.Apps.App do
           version: String.t(),
           tagline: String.t(),
           port: :inet.port_number(),
-          path: Path.t(),
+          path: Path.t() | nil,
+          compose: String.t() | nil,
+          source: :host | :linuxserver,
+          categories: [String.t()],
+          folders: [String.t()],
+          setup_url: String.t() | nil,
+          logo: String.t() | nil,
+          note: String.t() | nil,
           description: String.t() | nil,
           website: String.t() | nil,
-          login: %{username: String.t(), password: String.t()} | nil
+          login: %{username: String.t() | nil, password: String.t()} | nil
         }
 
   @manifest "app.yml"
 
   def manifest, do: @manifest
+
+  @doc """
+  The category of programs with a desktop, instead of a web page.
+  """
+  def desktop_category, do: "Desktop apps"
+
+  @doc """
+  Writes the app's Compose file to a folder.
+  """
+  @spec write_compose!(t(), Path.t()) :: :ok
+  def write_compose!(%__MODULE__{path: nil} = app, dir),
+    do: File.write!(Path.join(dir, "docker-compose.yml"), app.compose)
+
+  def write_compose!(app, dir), do: copy!(app, dir, "docker-compose.yml")
+
+  @doc """
+  Writes the app's manifest to a folder, for `read/1`.
+  """
+  @spec write_manifest!(t(), Path.t()) :: :ok
+  def write_manifest!(%__MODULE__{path: nil} = app, dir) do
+    manifest = app |> Map.from_struct() |> Map.drop([:path, :compose])
+
+    # The manifest is read as YAML, which JSON is a part of
+    File.write!(Path.join(dir, @manifest), Jason.encode!(manifest, pretty: true))
+  end
+
+  def write_manifest!(app, dir), do: copy!(app, dir, @manifest)
+
+  defp copy!(app, dir, file), do: File.cp!(Path.join(app.path, file), Path.join(dir, file))
 
   @doc """
   Reads the app in a folder.
@@ -54,6 +108,12 @@ defmodule Host.Apps.App do
          path: path,
          description: manifest["description"],
          website: manifest["website"],
+         setup_url: manifest["setup_url"],
+         logo: manifest["logo"],
+         note: manifest["note"],
+         source: if(manifest["source"] == "linuxserver", do: :linuxserver, else: :host),
+         categories: manifest["categories"] || [],
+         folders: manifest["folders"] || [],
          login: login
        }}
     end
@@ -78,9 +138,9 @@ defmodule Host.Apps.App do
 
   defp login(nil), do: {:ok, nil}
 
-  defp login(%{"username" => username, "password" => password})
-       when is_binary(username) and is_binary(password),
-       do: {:ok, %{username: username, password: password}}
+  # Some apps only ask for a password
+  defp login(%{"password" => password} = login) when is_binary(password),
+    do: {:ok, %{username: login["username"], password: password}}
 
-  defp login(_login), do: {:error, "login must have a username and password"}
+  defp login(_login), do: {:error, "login must have a password"}
 end

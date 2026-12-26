@@ -1,0 +1,64 @@
+# What LinuxServer.io's own data doesn't say about its images.
+#
+# Images that ask for more than the usual settings are left out of the store,
+# unless they are given here. `env` can use the variables of the app store. Set
+# `logo` to false when theirs no longer exists.
+
+exclude:
+  - adguardhome-sync # Needs a configuration file
+  - limnoria # Is set up on the command line
+  - nginx # Only serves files that are put in its folder
+  - phpmyadmin # Needs a database server
+  - pwndrop # Its login is on a secret path
+  - vscodium-web # Has a terminal, but no password
+
+apps:
+  apprise-api: {name: Apprise}
+  changedetection.io: {name: changedetection.io}
+  code-server:
+    name: code-server
+    env: {PASSWORD: "${APP_PASSWORD}"}
+    login: {password: "${APP_PASSWORD}"}
+  dokuwiki:
+    name: DokuWiki
+    note: Open /install.php on the app's address to set it up.
+  filezilla: {name: FileZilla}
+  freecad: {name: FreeCAD}
+  freshrss: {name: FreshRSS}
+  gimp: {name: GIMP}
+  htpcmanager: {name: HTPC Manager}
+  intellij-idea: {name: IntelliJ IDEA}
+  keepassxc: {name: KeePassXC}
+  kicad: {name: KiCad}
+  libreoffice: {name: LibreOffice}
+  librespeed:
+    name: LibreSpeed
+    env: {PASSWORD: "${APP_PASSWORD}"}
+  librewolf: {name: LibreWolf}
+  lm-studio: {name: LM Studio}
+  msedge: {name: Microsoft Edge}
+  nzbget:
+    name: NZBGet
+    env: {NZBGET_USER: admin, NZBGET_PASS: "${APP_PASSWORD}"}
+    login: {username: admin, password: "${APP_PASSWORD}"}
+  nzbhydra2: {name: NZBHydra2}
+  obsidian: {name: Obsidian}
+  onlyoffice: {name: ONLYOFFICE}
+  pairdrop: {name: PairDrop}
+  pycharm: {name: PyCharm}
+  qbittorrent:
+    name: qBittorrent
+    # It refuses requests for another port than its own
+    web_port: "${APP_PORT}"
+    env: {WEBUI_PORT: "${APP_PORT}", TORRENTING_PORT: "6881"}
+    note: The username is admin. Its first password is in the app's logs, under Manage.
+  sabnzbd: {name: SABnzbd}
+  sqlitebrowser: {name: DB Browser for SQLite}
+  synclounge: {name: SyncLounge}
+  thelounge: {name: The Lounge, logo: false}
+  transmission:
+    env: {USER: admin, PASS: "${APP_PASSWORD}"}
+    login: {username: admin, password: "${APP_PASSWORD}"}
+  vlc: {name: VLC}
+  wps-office: {name: WPS Office}
+  xbackbone: {name: XBackBone, logo: false}

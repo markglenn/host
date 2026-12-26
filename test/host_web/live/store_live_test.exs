@@ -36,6 +36,29 @@ defmodule HostWeb.StoreLiveTest do
     assert render(view) =~ "pull access denied"
   end
 
+  test "finds apps by category and by searching all of them", %{conn: conn} do
+    {:ok, view, _html} = live(conn, ~p"/store")
+    assert has_element?(view, "#app-sonarr")
+    refute has_element?(view, "#app-firefox")
+
+    form = element(view, "#store-filter")
+    render_change(form, %{search: "", category: "Desktop apps"})
+    assert has_element?(view, "#app-firefox")
+    refute has_element?(view, "#app-sonarr")
+
+    render_change(form, %{search: "SONARR", category: "Desktop apps"})
+    assert has_element?(view, "#app-sonarr")
+    refute has_element?(view, "#app-firefox")
+  end
+
+  test "installs an app of LinuxServer.io", %{conn: conn} do
+    {:ok, view, _html} = live(conn, ~p"/store/sonarr")
+    view |> element("button", "Install") |> render_click()
+    assert_receive {:app_finished, "sonarr", :install, :ok}, 5_000
+    assert has_element?(view, "button", "Uninstall")
+    assert [%{id: "sonarr", source: :linuxserver}] = Apps.list_installed()
+  end
+
   test "goes to the store for an unknown app", %{conn: conn} do
     assert {:error, {:live_redirect, %{to: "/store"}}} = live(conn, ~p"/store/unknown")
   end

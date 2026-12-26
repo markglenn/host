@@ -5,6 +5,7 @@ defmodule HostWeb.StoreLive.Index do
   import HostWeb.ContainerLive.Components, only: [app_url: 2]
 
   alias Host.Apps
+  alias Host.Apps.App
   alias Host.Containers.Container
   alias HostWeb.ContainerLive.Actions
 
@@ -23,7 +24,9 @@ defmodule HostWeb.StoreLive.Index do
        operations: Apps.list_operations(),
        errors: %{},
        confirm_uninstall: false,
-       show_password: false
+       show_password: false,
+       search: "",
+       category: "web"
      )
      |> load_apps()
      |> Actions.load()}
@@ -45,6 +48,9 @@ defmodule HostWeb.StoreLive.Index do
   end
 
   @impl true
+  def handle_event("filter", %{"search" => search, "category" => category}, socket),
+    do: {:noreply, assign(socket, search: search, category: category)}
+
   def handle_event("install", %{"id" => id}, socket) do
     {:noreply, socket |> clear_error(id) |> put_result(Apps.install(id))}
   end
@@ -80,6 +86,8 @@ defmodule HostWeb.StoreLive.Index do
     end
   end
 
+  def handle_info(:catalog_changed, socket), do: {:noreply, load_apps(socket)}
+
   def handle_info(:containers_refresh, socket), do: {:noreply, Actions.load(socket)}
 
   def handle_info({:container_status_update, {id, status}}, socket),
@@ -95,6 +103,31 @@ defmodule HostWeb.StoreLive.Index do
       |> Enum.sort_by(&String.downcase(&1.name))
 
     assign(socket, apps: apps, installed: Map.new(installed, &{&1.id, &1}))
+  end
+
+  # A search is for every app, whichever category is selected
+  defp visible(%{search: search, category: category, apps: apps}) do
+    case String.trim(search) do
+      "" -> Enum.filter(apps, &in_category?(&1, category))
+      search -> Enum.filter(apps, &matches?(&1, String.downcase(search)))
+    end
+  end
+
+  defp in_category?(app, "web"), do: App.desktop_category() not in app.categories
+  defp in_category?(app, category), do: category in app.categories
+
+  defp matches?(app, search) do
+    [app.name, app.tagline | app.categories]
+    |> Enum.any?(&(&1 |> String.downcase() |> String.contains?(search)))
+  end
+
+  defp category_options(apps) do
+    desktop = App.desktop_category()
+    categories = apps |> Enum.flat_map(& &1.categories) |> Enum.uniq() |> Enum.sort()
+
+    [{"Web apps", "web"}] ++
+      if(desktop in categories, do: [{desktop, desktop}], else: []) ++
+      for(category <- categories, category != desktop, do: {category, category})
   end
 
   defp clear_error(socket, id), do: update(socket, :errors, &Map.delete(&1, id))
@@ -113,7 +146,7 @@ defmodule HostWeb.StoreLive.Index do
 
   @impl true
   def render(assigns) do
-    assigns = assign(assigns, :selected, selected(assigns))
+    assigns = assign(assigns, selected: selected(assigns), visible: visible(assigns))
 
     ~H"""
     <main class="panel flex w-full max-w-[1296px] flex-col gap-5 px-5 py-6 sm:px-7">
@@ -134,21 +167,47 @@ defmodule HostWeb.StoreLive.Index do
       />
 
       <div :if={!@selected}>
-        <h1 class="text-[30px] font-semibold leading-tight tracking-[-0.01em]">Store</h1>
-        <p :if={@apps == []} class="mt-5 text-soft">There are no apps in the catalog.</p>
+        <div class="flex flex-wrap items-center gap-x-6 gap-y-3">
+          <h1 class="text-[30px] font-semibold leading-tight tracking-[-0.01em]">Store</h1>
+          <form
+            id="store-filter"
+            phx-change="filter"
+            phx-submit="filter"
+            class="flex flex-1 flex-wrap justify-end gap-3"
+          >
+            <input
+              type="search"
+              name="search"
+              value={@search}
+              phx-debounce="150"
+              placeholder="Search all apps"
+              aria-label="Search all apps"
+              autocomplete="off"
+              class="min-h-[44px] min-w-0 flex-[0_1_280px] rounded-xl border-white/30 bg-white/10 text-white placeholder:text-soft"
+            />
+            <select
+              name="category"
+              aria-label="Category"
+              class="min-h-[44px] rounded-xl border-white/30 bg-[#1d2c3f] text-white"
+            >
+              {Phoenix.HTML.Form.options_for_select(category_options(@apps), @category)}
+            </select>
+          </form>
+        </div>
+        <p :if={@visible == []} class="mt-5 text-soft">No apps found.</p>
         <div class="mt-5 grid grid-cols-[repeat(auto-fill,minmax(min(340px,100%),1fr))] gap-4">
           <.link
-            :for={app <- @apps}
+            :for={app <- @visible}
             id={"app-#{app.id}"}
             patch={~p"/store/#{app.id}"}
             class="card flex items-center gap-5 p-5 hover:bg-white/[.12]"
           >
             <span class="-m-3 flex-none scale-[.72]">
-              <.app_icon name={app.name} image={app.id} />
+              <.app_icon name={app.name} image={app.id} logo={app.logo} />
             </span>
             <span class="min-w-0">
               <span class="block text-lg font-semibold">{app.name}</span>
-              <span class="block text-soft">{app.tagline}</span>
+              <span class="line-clamp-2 text-soft">{app.tagline}</span>
               <span class="mt-1.5 block text-sm font-medium">
                 <%= cond do %>
                   <% operation = @operations[app.id] -> %>
@@ -183,7 +242,7 @@ defmodule HostWeb.StoreLive.Index do
       <.icon name="hero-chevron-left-mini" /> Store
     </.link>
     <div class="flex flex-wrap items-center gap-x-7 gap-y-5">
-      <.app_icon name={@app.name} image={@app.id} />
+      <.app_icon name={@app.name} image={@app.id} logo={@app.logo} />
       <div class="min-w-0 flex-[1_1_300px]">
         <h1 class="text-[30px] font-semibold leading-tight tracking-[-0.01em]">{@app.name}</h1>
         <p class="mt-1 text-lg text-soft">{@app.tagline}</p>
@@ -270,8 +329,8 @@ defmodule HostWeb.StoreLive.Index do
     <section :if={login = @installed && Apps.login(@installed)} class="card px-5 py-4">
       <h2 class="font-semibold">Sign in to {@app.name}</h2>
       <dl class="mt-2 grid grid-cols-[auto_1fr] items-center gap-x-5 gap-y-1">
-        <dt class="text-soft">Username</dt>
-        <dd class="font-mono text-sm">{login.username}</dd>
+        <dt :if={login.username != ""} class="text-soft">Username</dt>
+        <dd :if={login.username != ""} class="font-mono text-sm">{login.username}</dd>
         <dt class="text-soft">Password</dt>
         <dd class="font-mono text-sm [overflow-wrap:anywhere]">
           <span :if={@show_password}>{login.password}</span>
@@ -287,6 +346,11 @@ defmodule HostWeb.StoreLive.Index do
       </dl>
     </section>
 
+    <p :if={@app.note} class="card px-5 py-4">{@app.note}</p>
+    <p :if={@app.folders != []} class="card px-5 py-4">
+      This app can work with folders on this machine, but the store can't connect them yet: <span class="font-mono text-sm">{Enum.join(@app.folders, ", ")}</span>.
+    </p>
+
     <p :if={@app.description} class="max-w-[70ch] text-base">{@app.description}</p>
     <p class="text-soft">
       Version {(@installed || @app).version}
@@ -299,6 +363,16 @@ defmodule HostWeb.StoreLive.Index do
       >
         Website
       </a>
+      <a
+        :if={@app.setup_url}
+        href={@app.setup_url}
+        target="_blank"
+        rel="noopener"
+        class="ml-4 underline"
+      >
+        Setup instructions
+      </a>
+      <span :if={@app.source == :linuxserver} class="ml-4">From LinuxServer.io</span>
     </p>
     """
   end

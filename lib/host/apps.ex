@@ -14,6 +14,7 @@ defmodule Host.Apps do
 
   alias Host.Apps.App
   alias Host.Apps.Compose
+  alias Host.Apps.LinuxServer
   alias Host.Apps.Operation
   alias Phoenix.PubSub
 
@@ -25,10 +26,16 @@ defmodule Host.Apps do
   def broadcast(message), do: PubSub.broadcast(Host.PubSub, @topic, message)
 
   @doc """
-  Lists the apps that can be installed. Invalid ones are logged and left out.
+  Lists the apps that can be installed: those in the catalog folder, and those
+  of LinuxServer.io that it doesn't have. Invalid ones are logged and left out.
   """
   @spec list_catalog() :: [App.t()]
-  def list_catalog, do: read_apps(config(:catalog_dir))
+  def list_catalog do
+    apps = read_apps(config(:catalog_dir))
+    ids = MapSet.new(apps, & &1.id)
+
+    sort(apps ++ Enum.reject(LinuxServer.list(), &(&1.id in ids)))
+  end
 
   @doc """
   Lists the installed apps, in the version that is installed.
@@ -58,6 +65,7 @@ defmodule Host.Apps do
     variables = read_variables(app.id)
 
     Map.new(login, fn {key, text} ->
+      text = text || ""
       {key, Regex.replace(~r/\$\{(\w+)\}/, text, fn _, name -> variables[name] || "" end)}
     end)
   end
@@ -101,9 +109,15 @@ defmodule Host.Apps do
     File.rm_rf!(path)
     File.mkdir_p!(path)
 
-    variables = variables(app)
-    write_private!(Path.join(path, ".env"), encode_variables(variables))
-    File.cp!(Path.join(app.path, "docker-compose.yml"), Path.join(path, "docker-compose.yml"))
+    # Apps can be installed at the same time, and must not pick the same port
+    variables =
+      :global.trans({__MODULE__, self()}, fn ->
+        variables = variables(app)
+        write_private!(Path.join(path, ".env"), encode_variables(variables))
+        variables
+      end)
+
+    App.write_compose!(app, path)
 
     downloading = %{progress | step: :downloading, percent: 0}
     report.(downloading)
@@ -111,7 +125,7 @@ defmodule Host.Apps do
     with :ok <- pull(app.id, variables, &report.(%{downloading | percent: &1})),
          :ok = report.(%{progress | step: :starting}),
          :ok <- compose(app.id, variables, ["up", "--detach", "--remove-orphans"]) do
-      File.cp!(Path.join(app.path, App.manifest()), Path.join(path, App.manifest()))
+      App.write_manifest!(app, path)
     else
       {:error, message} ->
         # Volumes are left alone, they can be from an earlier install
@@ -167,9 +181,19 @@ defmodule Host.Apps do
     %{
       "APP_BIND" => config(:bind),
       "APP_PORT" => to_string(free_port(app.port)),
+      "APP_TIMEZONE" => timezone(),
       "APP_PASSWORD" => app.id |> secret("password") |> binary_part(0, 24),
       "APP_SECRET" => secret(app.id, "secret")
     }
+  end
+
+  defp timezone do
+    with {:ok, path} <- File.read_link("/etc/localtime"),
+         [_, zone] <- Regex.run(~r{zoneinfo/([\w+/-]+)\z}, path) do
+      zone
+    else
+      _ -> "Etc/UTC"
+    end
   end
 
   defp encode_variables(variables),
@@ -188,9 +212,11 @@ defmodule Host.Apps do
     end
   end
 
-  # A stopped app still needs its port later, so those are taken as well
+  # A port is also taken by an app that is stopped or still being installed
   defp free_port(preferred) do
-    taken = for app <- list_installed(), do: read_variables(app.id)["APP_PORT"]
+    taken =
+      for path <- Path.wildcard(Path.join(config(:data_dir), "*/.env"), match_dot: true),
+          do: read_variables(path |> Path.dirname() |> Path.basename())["APP_PORT"]
 
     Enum.find(preferred..65_535, preferred, fn port ->
       to_string(port) not in taken and available?(port)
@@ -246,8 +272,10 @@ defmodule Host.Apps do
           []
       end
     end)
-    |> Enum.sort_by(&String.downcase(&1.name))
+    |> sort()
   end
+
+  defp sort(apps), do: Enum.sort_by(apps, &String.downcase(&1.name))
 
   defp find(apps, id), do: Enum.find(apps, &(&1.id == id))
 

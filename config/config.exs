@@ -68,7 +68,8 @@ config :tesla, :adapter, {Tesla.Adapter.Finch, name: Host.Finch}
 # Apps are only reachable from this machine, unless `bind` is another address.
 config :host, Host.Apps,
   compose: ["docker", "compose"],
-  bind: "127.0.0.1"
+  bind: "127.0.0.1",
+  linuxserver_url: "https://api.linuxserver.io/api/v1/images?include_config=true"
 
 # Import environment specific config. This must remain at the bottom
 # of this file so it overrides the configuration defined above.

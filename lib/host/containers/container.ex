@@ -98,8 +98,12 @@ defmodule Host.Containers.Container do
   The published port that most likely serves the container's web page.
   """
   @spec web_port(t()) :: PortBinding.t() | nil
-  def web_port(%__MODULE__{ports: ports}) do
+  def web_port(%__MODULE__{ports: ports} = container) do
+    # Apps from the store with more than one port have a label with the right one
+    web_port = web_port_label(container)
+
     ports
+    |> Enum.filter(&(is_nil(web_port) or to_string(&1.container_port) == web_port))
     |> Enum.filter(
       &(&1.host_port && &1.protocol == :tcp &&
           to_string(&1.container_port) not in @other_services)
@@ -153,6 +157,23 @@ defmodule Host.Containers.Container do
   """
   @spec helper?(t()) :: boolean()
   def helper?(%__MODULE__{raw: raw}), do: labels(raw)["host.helper"] == "true"
+
+  @doc """
+  The container port that is labeled as the web page, which is served over HTTP.
+  """
+  @spec web_port_label(t()) :: String.t() | nil
+  def web_port_label(%__MODULE__{raw: raw}), do: labels(raw)["host.web_port"]
+
+  @doc """
+  The address of the app's logo, for apps from the store.
+  """
+  @spec logo(t()) :: String.t() | nil
+  def logo(%__MODULE__{raw: raw}) do
+    case labels(raw)["host.logo"] do
+      "https://" <> _ = url -> url
+      _ -> nil
+    end
+  end
 
   # Apps from the store have a label with a name that is nicer to read
   defp get_name(container, name),

@@ -18,6 +18,8 @@ defmodule Host.Application do
       # {Host.Worker, arg},
       {Registry, keys: :unique, name: Host.Apps.Registry},
       {DynamicSupervisor, name: Host.Apps.Supervisor},
+      {Task.Supervisor, name: Host.Apps.TaskSupervisor},
+      Host.Apps.LinuxServer,
       {Host.Docker.EventWatcher, "/var/run/docker.sock"},
       # Start to serve requests, typically the last entry
       HostWeb.Endpoint

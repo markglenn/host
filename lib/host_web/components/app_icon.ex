@@ -3,7 +3,7 @@ defmodule HostWeb.AppIcon do
   The icon of an app on the home screen.
 
   Well-known apps have their own artwork, picked by image name. Any other app
-  gets its first letter on a color that stays the same for its name.
+  gets its logo, or its first letter on a color that stays the same for its name.
   """
   use Phoenix.Component
 
@@ -29,12 +29,15 @@ defmodule HostWeb.AppIcon do
 
   attr :name, :string, required: true
   attr :image, :string, required: true
+  attr :logo, :string, default: nil, doc: "the address of a logo"
   attr :dimmed, :boolean, default: false, doc: "shows the app as not running"
   attr :alert, :boolean, default: false, doc: "adds a badge for an app with a problem"
 
   def app_icon(assigns) do
     app = identify(assigns.image)
-    assigns = assign(assigns, app: app, background: background(app, assigns.name))
+    logo = if is_nil(app), do: assigns.logo
+    background = if logo, do: "#f4f7fb", else: background(app, assigns.name)
+    assigns = assign(assigns, app: app, logo: logo, background: background)
 
     ~H"""
     <span class="tile relative block h-[108px] w-[108px]">
@@ -42,7 +45,15 @@ defmodule HostWeb.AppIcon do
         class={["app-tile block h-full w-full", @dimmed && "brightness-[.62] grayscale"]}
         style={"background: #{@background}"}
       >
-        <.artwork app={@app} name={@name} />
+        <img
+          :if={@logo}
+          src={@logo}
+          alt=""
+          loading="lazy"
+          referrerpolicy="no-referrer"
+          class="h-full w-full object-contain p-[18px]"
+        />
+        <.artwork :if={!@logo} app={@app} name={@name} />
       </span>
       <span
         :if={@alert}

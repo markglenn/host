@@ -35,6 +35,19 @@ defmodule Host.Containers.ContainerTest do
     assert Container.problem(container("running", "Up 2 hours (healthy)")) == nil
   end
 
+  test "web_port/1 prefers the port in the label" do
+    ports = [port(6881, 6881), port(8080, 8081)]
+    assert Container.web_port(container("running", "", ports)).host_port == 6881
+
+    labeled =
+      Container.new(%{
+        container("running", "", ports).raw
+        | "Labels" => %{"host.web_port" => "8080"}
+      })
+
+    assert Container.web_port(labeled).host_port == 8081
+  end
+
   test "web_port/1 skips unpublished ports and ports of other services" do
     ssh = port(22, 2222)
     unpublished = %{"PrivatePort" => 80, "Type" => "tcp"}

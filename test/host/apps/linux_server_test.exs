@@ -1,0 +1,90 @@
+defmodule Host.Apps.LinuxServerTest do
+  use ExUnit.Case, async: true
+
+  alias Host.Apps.App
+  alias Host.Apps.LinuxServer
+
+  @json File.read!("test/support/linuxserver.json")
+
+  defp apps(json \\ @json) do
+    {:ok, apps} = LinuxServer.parse(json)
+    Map.new(apps, &{&1.id, &1})
+  end
+
+  defp server(app), do: Jason.decode!(app.compose)["services"]["server"]
+
+  # Changes the data of one image
+  defp change(name, fun) do
+    @json
+    |> Jason.decode!()
+    |> update_in(["data", "repositories", "linuxserver"], fn images ->
+      for image <- images, image["name"] == name, do: fun.(image)
+    end)
+    |> Jason.encode!()
+  end
+
+  test "leaves out images that need more, or have no web page" do
+    # bookstack needs a database, jellyfin needs folders, mariadb has no page
+    assert apps() |> Map.keys() |> Enum.sort() ==
+             ~w(changedetection-io code-server firefox pairdrop qbittorrent sonarr)
+  end
+
+  test "generates a Compose file with a pinned version" do
+    app = apps()["sonarr"]
+    assert %App{name: "Sonarr", port: 8989, source: :linuxserver} = app
+
+    server = server(app)
+    assert server["image"] == "lscr.io/linuxserver/sonarr:#{app.version}"
+    assert server["ports"] == ["${APP_BIND}:${APP_PORT}:8989"]
+    assert server["volumes"] == ["config:/config"]
+
+    refute Map.has_key?(server(apps()["pairdrop"]), "volumes")
+  end
+
+  test "makes a tagline of the description" do
+    tagline = fn description ->
+      apps(change("sonarr", &%{&1 | "description" => description}))["sonarr"].tagline
+    end
+
+    assert tagline.("sonarr (once NZBdrone) is a PVR. It can do more.") == "PVR"
+    assert tagline.("[Sonarr] - is an app") == "App"
+    assert tagline.("sonarr allows you to watch") == "Sonarr allows you to watch"
+    assert tagline.("") == "Sonarr"
+  end
+
+  test "always sets a password when there is a terminal" do
+    firefox = apps()["firefox"]
+    assert App.desktop_category() in firefox.categories
+
+    assert %{"CUSTOM_USER" => "admin", "PASSWORD" => "${APP_PASSWORD}"} =
+             server(firefox)["environment"]
+
+    assert firefox.login == %{username: "admin", password: "${APP_PASSWORD}"}
+
+    assert server(apps()["code-server"])["environment"]["PASSWORD"] == "${APP_PASSWORD}"
+  end
+
+  test "ignores data that could run something else" do
+    assert apps(change("sonarr", &%{&1 | "version" => "1 @evil"})) == %{}
+    assert apps(change("sonarr", &%{&1 | "name" => "../evil/image"})) == %{}
+    assert apps(change("sonarr", &put_in(&1, ["config", "privileged"], true))) == %{}
+
+    logo = change("sonarr", &%{&1 | "project_logo" => "https://x/${APP_SECRET}"})
+    assert server(apps(logo)["sonarr"])["labels"]["host.logo"] == "https://x/$${APP_SECRET}"
+  end
+
+  test "reports a response that isn't a list of images" do
+    assert {:error, _} = LinuxServer.parse("<html>")
+    assert {:error, _} = LinuxServer.parse("{}")
+  end
+
+  @tag :tmp_dir
+  test "has manifests that are read back the same", %{tmp_dir: tmp_dir} do
+    for {id, app} <- apps() do
+      dir = Path.join(tmp_dir, id)
+      File.mkdir_p!(dir)
+      App.write_manifest!(app, dir)
+      assert App.read(dir) == {:ok, %{app | path: dir, compose: nil}}
+    end
+  end
+end

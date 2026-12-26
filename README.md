@@ -16,7 +16,10 @@ Host stores its data in SQLite, so there is no database server to run. Developme
 The apps in the store are the folders in `priv/catalog`. Each has an `app.yml` that describes the app, and a `docker-compose.yml` that runs it with these variables:
 
   * `APP_BIND` and `APP_PORT`: the address and port to publish the web page on
+  * `APP_TIMEZONE`: the timezone of the machine
   * `APP_PASSWORD` and `APP_SECRET`: generated for each app, and the same when it is installed again
+
+The store also has the images of [LinuxServer.io](https://www.linuxserver.io) that need no more than a `/config` folder. The list comes from their API and is refreshed daily. `priv/linuxserver.yml` has what their data lacks, such as the variables for a password. An app in `priv/catalog` replaces theirs with the same id.
 
 Containers are named by their `host.name` label. Add `host.helper: "true"` to those that shouldn't be on the home screen, such as a database. Keep data in named volumes, so it can be kept when the app is uninstalled.
 
