@@ -1,50 +1,91 @@
 defmodule HostWeb.ContainerLive.Components do
-  use Phoenix.LiveComponent
-  import HostWeb.CoreComponents
+  use Phoenix.Component
 
-  attr :ports, :list, required: true, doc: "The list of ports to display."
+  alias Host.Containers.Container
 
-  def container_ports(assigns) do
-    ~H"""
-    <ul>
-      <%= for port_binding <- Enum.take(@ports, 2) do %>
-        <li>
-          {port_binding.container_port} / {port_binding.host_port}
-        </li>
-      <% end %>
-    </ul>
-    """
-  end
-
-  attr :status, :string, required: true, doc: "The status of the container."
+  attr :container, Container, required: true
 
   def container_status(assigns) do
+    assigns = assign(assigns, :state, Container.state(assigns.container))
+
     ~H"""
-    <div class="flex items-center">
-      <div class="w-8 h-6 flex-shrink-0">
-        <.container_status_icon status={@status} />
-      </div>
-      {String.capitalize(@status)}
-    </div>
+    <span class="inline-flex items-center gap-2 whitespace-nowrap">
+      <span
+        aria-hidden="true"
+        class={[
+          "box-border h-2.5 w-2.5 rounded-full border-2",
+          @state == :running && "border-ok bg-ok",
+          @state == :crashing && "border-warn bg-warn",
+          @state == :busy && "animate-pulse border-ok",
+          @state == :stopped && "border-[#b7c4d2]"
+        ]}
+      />
+      {status_label(@container)}
+    </span>
     """
   end
 
-  defp container_status_icon(%{status: "running"} = assigns),
-    do: ~H"""
-    <.icon name="hero-play" class="text-green-500" />
-    """
+  def status_label(container) do
+    case Container.state(container) do
+      :crashing -> "Crashing"
+      :stopped when container.status == "exited" -> "Stopped"
+      _ -> String.capitalize(container.status)
+    end
+  end
 
-  defp container_status_icon(%{status: status} = assigns)
-       when status in ["restarting", "stopping", "starting"],
-       do: ~H"""
-       <.icon name="hero-arrow-path-mini" class="animate-spin-slow" />
-       """
+  @doc """
+  Describes a problem from `Container.problem/1` as a title and an explanation.
+  """
+  def problem_text(container) do
+    case Container.problem(container) do
+      :crashing -> {"#{container.name} keeps restarting", exit_text(container)}
+      :failed -> {"#{container.name} stopped with an error", exit_text(container)}
+      :unhealthy -> {"#{container.name} is unhealthy", "Its health check is failing"}
+      nil -> nil
+    end
+  end
 
-  defp container_status_icon(%{status: "exited"} = assigns),
-    do: ~H"""
-    <.icon name="hero-x-circle" class="text-red-300" />
-    """
+  defp exit_text(container) do
+    case Container.last_exit_code(container) do
+      nil -> "Check the logs"
+      code -> "Exited with code #{code}"
+    end
+  end
 
-  defp container_status_icon(assigns),
-    do: ~H""
+  @doc """
+  The address of the container's web page, on the host that serves this page.
+  """
+  def app_url(container, host) do
+    with :running <- Container.state(container),
+         %{host_port: port} = binding <- Container.web_port(container) do
+      scheme = if to_string(binding.container_port) in ["443", "8443"], do: "https", else: "http"
+
+      URI.to_string(%URI{
+        scheme: scheme,
+        host: host,
+        port: port |> to_string() |> String.to_integer()
+      })
+    else
+      _ -> nil
+    end
+  end
+
+  def format_percent(nil), do: "–"
+  def format_percent(percent), do: "#{:erlang.float_to_binary(percent / 1, decimals: 1)}%"
+
+  @doc """
+  Formats bytes with the units used for disks, where 1 GB is 1000 MB.
+  """
+  def format_bytes(nil), do: "–"
+
+  def format_bytes(bytes) when bytes < 999_500_000, do: "#{round(bytes / 1_000_000)} MB"
+
+  # Decimals stop being useful for larger sizes
+  def format_bytes(bytes) when bytes < 99_950_000_000,
+    do: "#{:erlang.float_to_binary(bytes / 1_000_000_000, decimals: 1)} GB"
+
+  def format_bytes(bytes) when bytes < 999_500_000_000, do: "#{round(bytes / 1_000_000_000)} GB"
+
+  def format_bytes(bytes),
+    do: "#{:erlang.float_to_binary(bytes / 1_000_000_000_000, decimals: 1)} TB"
 end

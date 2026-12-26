@@ -42,6 +42,20 @@ defmodule Host.Docker.Client do
     end
   end
 
+  @spec get_stats(Container.id()) :: {:error, any()} | {:ok, map()}
+  def get_stats(container_id) do
+    case get("/containers/#{container_id}/stats", query: [stream: false]) do
+      {:ok, %{status: 200, body: body}} ->
+        {:ok, body}
+
+      {:ok, response} ->
+        {:error, response.body}
+
+      {:error, reason} ->
+        {:error, reason}
+    end
+  end
+
   @spec restart_container(Container.id()) :: {:error, any()} | {:ok, any()}
   def restart_container(container_id) do
     case post("/containers/#{container_id}/restart", %{}) do

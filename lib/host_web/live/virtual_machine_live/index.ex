@@ -6,7 +6,10 @@ defmodule HostWeb.VirtualMachineLive.Index do
 
   @impl true
   def mount(_params, _session, socket) do
-    {:ok, stream(socket, :virtual_machines, VirtualMachines.list_virtual_machines())}
+    {:ok,
+     socket
+     |> assign(:active_tab, :vms)
+     |> stream(:virtual_machines, VirtualMachines.list_virtual_machines())}
   end
 
   @impl true
@@ -16,19 +19,19 @@ defmodule HostWeb.VirtualMachineLive.Index do
 
   defp apply_action(socket, :edit, %{"id" => id}) do
     socket
-    |> assign(:page_title, "Edit Virtual machine")
+    |> assign(:page_title, "Edit VM")
     |> assign(:virtual_machine, VirtualMachines.get_virtual_machine!(id))
   end
 
   defp apply_action(socket, :new, _params) do
     socket
-    |> assign(:page_title, "New Virtual machine")
+    |> assign(:page_title, "New VM")
     |> assign(:virtual_machine, %VirtualMachine{})
   end
 
   defp apply_action(socket, :index, _params) do
     socket
-    |> assign(:page_title, "Listing Virtual machines")
+    |> assign(:page_title, "VMs")
     |> assign(:virtual_machine, nil)
   end
 

@@ -1,41 +1,209 @@
-<.header>
-  Listing Containers
-</.header>
-
-<.table
-  id="containers"
-  rows={@containers}
-  row_click={fn container -> JS.navigate(~p"/containers/#{container}") end}
->
-  <:col :let={container} label="Name">
-    <div>
-      {container.name}
-      <div class="pt-1 text-xs"><.container_status status={container.status} /></div>
+<main class="panel flex w-full max-w-[1296px] flex-col gap-5 px-5 py-6 sm:px-7">
+  <div class="flex flex-wrap items-center gap-x-6 gap-y-3">
+    <h1 class="text-[30px] font-semibold leading-tight tracking-[-0.01em]">Apps</h1>
+    <div role="group" aria-label="Filter apps" class="flex gap-1">
+      <button
+        :for={{filter, label} <- filters()}
+        type="button"
+        phx-click="filter"
+        phx-value-filter={filter}
+        aria-pressed={to_string(@filter == filter)}
+        class={[
+          "min-h-[44px] rounded-xl px-3.5 font-medium",
+          if(@filter == filter, do: "bg-white/20", else: "text-soft hover:bg-white/10")
+        ]}
+      >
+        {label} {length(filter(@containers, filter))}
+      </button>
     </div>
-  </:col>
-  <:col :let={container} label="Ports"><.container_ports ports={container.ports} /></:col>
+  </div>
 
-  <:action :let={container}>
-    <%= if container.status == "exited" do %>
-      <.link phx-click={JS.push("start", value: %{id: container.id})}>Start</.link>
-    <% else %>
-      <span class="text-sm font-semibold leading-6 text-zinc-300">Start</span>
-    <% end %>
-  </:action>
+  <p :if={@docker_error} role="alert" class="card px-5 py-4 text-warn">
+    Can't reach Docker. Check that it is running and that Host may use its socket.
+  </p>
 
-  <:action :let={container}>
-    <%= if container.status == "running" do %>
-      <.link phx-click={JS.push("stop", value: %{id: container.id})}>Stop</.link>
-    <% else %>
-      <span class="text-sm font-semibold leading-6 text-zinc-300">Stop</span>
-    <% end %>
-  </:action>
+  <div class="flex flex-wrap items-start gap-5">
+    <section aria-label="App list" class="card min-w-0 flex-[999_1_560px] overflow-x-auto">
+      <table class="w-full min-w-[720px] text-left">
+        <thead class="border-b border-white/20 text-[13px] text-soft">
+          <tr>
+            <th scope="col" class="w-[34%] px-5 py-3 font-medium">App</th>
+            <th scope="col" class="w-[17%] px-2 py-3 font-medium">Status</th>
+            <th scope="col" class="w-[11%] px-2 py-3 font-medium">Port</th>
+            <th scope="col" class="w-[9%] px-2 py-3 text-right font-medium">CPU</th>
+            <th scope="col" class="w-[12%] px-2 py-3 text-right font-medium">Memory</th>
+            <th scope="col" class="w-[17%] py-3 pl-2 pr-5 text-right font-medium">Actions</th>
+          </tr>
+        </thead>
+        <tbody id="containers" class="divide-y divide-white/10">
+          <tr :if={filter(@containers, @filter) == []}>
+            <td colspan="6" class="px-5 py-10 text-center text-soft">No apps to show</td>
+          </tr>
+          <tr
+            :for={container <- filter(@containers, @filter)}
+            id={"container-#{container.id}"}
+            class={@selected.id == container.id && "bg-white/[.12]"}
+          >
+            <th scope="row" class="py-2 pl-5 pr-3 font-normal">
+              <.link
+                patch={~p"/containers/#{container.id}"}
+                aria-current={@selected.id == container.id && "true"}
+                class="flex min-h-[56px] w-full flex-col justify-center"
+              >
+                <span class="text-base font-semibold [overflow-wrap:anywhere]">
+                  {container.name}
+                </span>
+                <span class="font-mono text-[12.5px] text-soft [overflow-wrap:anywhere]">
+                  {container.image}
+                </span>
+              </.link>
+            </th>
+            <td class="p-2"><.container_status container={container} /></td>
+            <td class="p-2 font-mono text-sm">{port_text(container)}</td>
+            <td class="p-2 text-right tabular-nums">
+              {format_percent(
+                (running?(container) && @stats[container.id] && @stats[container.id].cpu_percent) ||
+                  nil
+              )}
+            </td>
+            <td class="whitespace-nowrap p-2 text-right tabular-nums">
+              {format_bytes(
+                (running?(container) && @stats[container.id] && @stats[container.id].memory) ||
+                  nil
+              )}
+            </td>
+            <td class="py-2 pl-2 pr-5 text-right">
+              <% action = if Container.state(container) == :stopped, do: "start", else: "stop" %>
+              <.button
+                type="button"
+                variant="secondary"
+                class="min-w-[76px] text-sm"
+                phx-click={action}
+                phx-value-id={container.id}
+                disabled={Container.state(container) == :busy}
+                aria-label={"#{String.capitalize(action)} #{container.name}"}
+              >
+                {String.capitalize(action)}
+              </.button>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
 
-  <:action :let={container}>
-    <%= if container.status == "running" do %>
-      <.link phx-click={JS.push("restart", value: %{id: container.id})}>Restart</.link>
-    <% else %>
-      <span class="text-sm font-semibold leading-6 text-zinc-300">Restart</span>
-    <% end %>
-  </:action>
-</.table>
+    <section
+      :if={@selected}
+      aria-label="Selected app"
+      class="card min-w-0 flex-[1_1_400px] overflow-hidden"
+    >
+      <div class="flex flex-col gap-4 p-5">
+        <div>
+          <h2 class="text-[21px] font-semibold leading-snug [overflow-wrap:anywhere]">
+            {@selected.name}
+          </h2>
+          <p class="mt-0.5 text-soft">{summary(@selected)}</p>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <a
+            :if={url = app_url(@selected, @host)}
+            href={url}
+            target="_blank"
+            rel="noopener"
+            class={button_class("primary")}
+          >
+            Open
+          </a>
+          <.button
+            type="button"
+            variant="secondary"
+            phx-click="restart"
+            phx-value-id={@selected.id}
+            disabled={Container.state(@selected) not in [:running, :crashing]}
+          >
+            Restart
+          </.button>
+          <a
+            :if={running?(@selected)}
+            id={"terminal-link-#{@selected.id}"}
+            href={~p"/containers/#{@selected.id}/shell"}
+            phx-hook="PopoutHook"
+            data-width="800"
+            data-height="600"
+            class={button_class("secondary")}
+          >
+            Terminal
+          </a>
+        </div>
+      </div>
+      <div class="flex items-center gap-5 px-5">
+        <div role="group" aria-label="Details" class="flex gap-5">
+          <button
+            :for={{pane, label} <- [{"logs", "Logs"}, {"details", "Details"}]}
+            type="button"
+            phx-click="pane"
+            phx-value-pane={pane}
+            aria-pressed={to_string(@pane == pane)}
+            class={[
+              "min-h-[44px] border-b-[3px] font-medium",
+              if(@pane == pane, do: "border-accent-light", else: "border-transparent")
+            ]}
+          >
+            {label}
+          </button>
+        </div>
+        <a
+          :if={@pane == "logs"}
+          id={"logs-link-#{@selected.id}"}
+          href={~p"/containers/#{@selected.id}/logs"}
+          phx-hook="PopoutHook"
+          data-width="800"
+          data-height="600"
+          aria-label="Open logs in a new window"
+          class="ml-auto flex h-11 w-11 items-center justify-center rounded-xl text-soft hover:text-white"
+        >
+          <.icon name="hero-arrow-top-right-on-square-mini" />
+        </a>
+      </div>
+      <div class="h-[412px] bg-[rgba(4,11,20,.66)]">
+        <div :if={@pane == "logs"} class="h-full py-4 pl-5 pr-2">
+          <div
+            id={"logs-#{@log_topic}"}
+            phx-hook="TerminalHook"
+            phx-update="ignore"
+            data-embedded
+            data-type="logs"
+            data-topic={@log_topic}
+            data-container-id={@selected.id}
+            class="h-full w-full overflow-hidden"
+          >
+          </div>
+        </div>
+        <dl :if={@pane == "details"} class="flex h-full flex-col gap-4 overflow-auto p-5">
+          <div>
+            <dt class="text-[13px] text-soft">Image</dt>
+            <dd class="font-mono text-sm [overflow-wrap:anywhere]">{@selected.image}</dd>
+          </div>
+          <div :if={@selected.compose_project}>
+            <dt class="text-[13px] text-soft">Compose project</dt>
+            <dd class="font-mono text-sm [overflow-wrap:anywhere]">
+              {@selected.compose_project}
+            </dd>
+          </div>
+          <div>
+            <dt class="text-[13px] text-soft">Ports</dt>
+            <dd :if={@selected.ports == []}>None</dd>
+            <dd :for={port <- all_ports(@selected)} class="font-mono text-sm">{port}</dd>
+          </div>
+          <div>
+            <dt class="text-[13px] text-soft">Docker status</dt>
+            <dd>{Container.status_text(@selected)}</dd>
+          </div>
+          <div>
+            <dt class="text-[13px] text-soft">Container ID</dt>
+            <dd class="font-mono text-sm">{String.slice(@selected.id, 0, 12)}</dd>
+          </div>
+        </dl>
+      </div>
+    </section>
+  </div>
+</main>

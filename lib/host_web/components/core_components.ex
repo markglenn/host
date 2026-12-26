@@ -50,7 +50,7 @@ defmodule HostWeb.CoreComponents do
       data-cancel={JS.exec(@on_cancel, "phx-remove")}
       class="relative z-50 hidden"
     >
-      <div id={"#{@id}-bg"} class="bg-zinc-50/90 fixed inset-0 transition-opacity" aria-hidden="true" />
+      <div id={"#{@id}-bg"} class="bg-night/80 fixed inset-0 transition-opacity" aria-hidden="true" />
       <div
         class="fixed inset-0 overflow-y-auto"
         aria-labelledby={"#{@id}-title"}
@@ -66,7 +66,7 @@ defmodule HostWeb.CoreComponents do
               phx-window-keydown={JS.exec("data-cancel", to: "##{@id}")}
               phx-key="escape"
               phx-click-away={JS.exec("data-cancel", to: "##{@id}")}
-              class="shadow-zinc-700/10 ring-zinc-700/10 relative hidden rounded-2xl bg-white p-14 shadow-lg ring-1 transition"
+              class="relative hidden rounded-[28px] bg-[#142235] p-10 shadow-2xl ring-1 ring-white/20 transition"
             >
               <div class="absolute top-6 right-5">
                 <button
@@ -115,19 +115,21 @@ defmodule HostWeb.CoreComponents do
       phx-click={JS.push("lv:clear-flash", value: %{key: @kind}) |> hide("##{@id}")}
       role="alert"
       class={[
-        "fixed top-2 right-2 mr-2 w-80 sm:w-96 z-50 rounded-lg p-3 ring-1",
-        @kind == :info && "bg-emerald-50 text-emerald-800 ring-emerald-500 fill-cyan-900",
-        @kind == :error && "bg-rose-50 text-rose-900 shadow-md ring-rose-500 fill-rose-900"
+        "toast fixed inset-x-0 bottom-32 z-50 mx-auto w-80 py-3 pl-6 pr-12 sm:w-96"
       ]}
       {@rest}
     >
-      <p :if={@title} class="flex items-center gap-1.5 text-sm font-semibold leading-6">
-        <.icon :if={@kind == :info} name="hero-information-circle-mini" class="h-4 w-4" />
-        <.icon :if={@kind == :error} name="hero-exclamation-circle-mini" class="h-4 w-4" />
+      <p :if={@title} class="flex items-center gap-1.5 font-semibold">
+        <.icon :if={@kind == :info} name="hero-information-circle-mini" class="h-4 w-4 text-accent" />
+        <.icon
+          :if={@kind == :error}
+          name="hero-exclamation-circle-mini"
+          class="h-4 w-4 text-rose-700"
+        />
         {@title}
       </p>
-      <p class="mt-2 text-sm leading-5">{msg}</p>
-      <button type="button" class="group absolute top-1 right-1 p-2" aria-label={gettext("close")}>
+      <p>{msg}</p>
+      <button type="button" class="group absolute right-3 top-2 p-2" aria-label={gettext("close")}>
         <.icon name="hero-x-mark-solid" class="h-5 w-5 opacity-40 group-hover:opacity-70" />
       </button>
     </div>
@@ -202,7 +204,7 @@ defmodule HostWeb.CoreComponents do
   def simple_form(assigns) do
     ~H"""
     <.form :let={f} for={@for} as={@as} {@rest}>
-      <div class="mt-10 space-y-8 bg-white">
+      <div class="mt-6 space-y-6">
         {render_slot(@inner_block, f)}
         <div :for={action <- @actions} class="mt-2 flex items-center justify-between gap-6">
           {render_slot(action, f)}
@@ -221,6 +223,7 @@ defmodule HostWeb.CoreComponents do
       <.button phx-click="go" class="ml-2">Send!</.button>
   """
   attr :type, :string, default: nil
+  attr :variant, :string, default: "primary", values: ~w(primary secondary)
   attr :class, :string, default: nil
   attr :rest, :global, include: ~w(disabled form name value)
 
@@ -230,16 +233,26 @@ defmodule HostWeb.CoreComponents do
     ~H"""
     <button
       type={@type}
-      class={[
-        "phx-submit-loading:opacity-75 rounded-lg bg-zinc-900 hover:bg-zinc-700 py-2 px-3",
-        "text-sm font-semibold leading-6 text-white active:text-white/80",
-        @class
-      ]}
+      class={[button_class(@variant), "phx-submit-loading:opacity-75", @class]}
       {@rest}
     >
       {render_slot(@inner_block)}
     </button>
     """
+  end
+
+  @doc """
+  The classes of a button, for links that should look like one.
+  """
+  def button_class("primary"),
+    do: [button_base(), "bg-accent hover:bg-[#1f57c2]"]
+
+  def button_class("secondary"),
+    do: [button_base(), "border border-white/30 bg-white/10 hover:bg-white/20"]
+
+  defp button_base do
+    "inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl px-4 font-medium " <>
+      "text-white disabled:cursor-not-allowed disabled:opacity-50"
   end
 
   @doc """
@@ -312,7 +325,7 @@ defmodule HostWeb.CoreComponents do
 
     ~H"""
     <div>
-      <label class="flex items-center gap-4 text-sm leading-6 text-zinc-600">
+      <label class="flex items-center gap-4">
         <input type="hidden" name={@name} value="false" />
         <input
           type="checkbox"
@@ -320,7 +333,7 @@ defmodule HostWeb.CoreComponents do
           name={@name}
           value="true"
           checked={@checked}
-          class="rounded border-zinc-300 text-zinc-900 focus:ring-0"
+          class="rounded border-white/50 bg-white/10 text-accent focus:ring-white"
           {@rest}
         />
         {@label}
@@ -337,7 +350,7 @@ defmodule HostWeb.CoreComponents do
       <select
         id={@id}
         name={@name}
-        class="mt-2 block w-full rounded-md border border-gray-300 bg-white shadow-sm focus:border-zinc-400 focus:ring-0 sm:text-sm"
+        class="mt-1.5 block min-h-[44px] w-full rounded-xl border border-white/50 bg-[#223147] text-white focus:border-white focus:ring-white"
         multiple={@multiple}
         {@rest}
       >
@@ -357,10 +370,10 @@ defmodule HostWeb.CoreComponents do
         id={@id}
         name={@name}
         class={[
-          "mt-2 block w-full rounded-lg text-zinc-900 focus:ring-0 sm:text-sm sm:leading-6",
+          "mt-1.5 block min-h-[44px] w-full rounded-xl bg-white/10 text-white focus:ring-white",
           "min-h-[6rem]",
-          @errors == [] && "border-zinc-300 focus:border-zinc-400",
-          @errors != [] && "border-rose-400 focus:border-rose-400"
+          @errors == [] && "border-white/50 focus:border-white",
+          @errors != [] && "border-warn focus:border-warn"
         ]}
         {@rest}
       ><%= Phoenix.HTML.Form.normalize_value("textarea", @value) %></textarea>
@@ -380,9 +393,9 @@ defmodule HostWeb.CoreComponents do
         id={@id}
         value={Phoenix.HTML.Form.normalize_value(@type, @value)}
         class={[
-          "mt-2 block w-full rounded-lg text-zinc-900 focus:ring-0 sm:text-sm sm:leading-6",
-          @errors == [] && "border-zinc-300 focus:border-zinc-400",
-          @errors != [] && "border-rose-400 focus:border-rose-400"
+          "mt-1.5 block min-h-[44px] w-full rounded-xl bg-white/10 text-white focus:ring-white",
+          @errors == [] && "border-white/50 focus:border-white",
+          @errors != [] && "border-warn focus:border-warn"
         ]}
         {@rest}
       />
@@ -399,7 +412,7 @@ defmodule HostWeb.CoreComponents do
 
   def label(assigns) do
     ~H"""
-    <label for={@for} class="block text-sm font-semibold leading-6 text-zinc-800">
+    <label for={@for} class="block font-medium">
       {render_slot(@inner_block)}
     </label>
     """
@@ -412,7 +425,7 @@ defmodule HostWeb.CoreComponents do
 
   def error(assigns) do
     ~H"""
-    <p class="mt-3 flex gap-3 text-sm leading-6 text-rose-600">
+    <p class="mt-2 flex gap-2 text-warn">
       <.icon name="hero-exclamation-circle-mini" class="mt-0.5 h-5 w-5 flex-none" />
       {render_slot(@inner_block)}
     </p>
@@ -432,10 +445,10 @@ defmodule HostWeb.CoreComponents do
     ~H"""
     <header class={[@actions != [] && "flex items-center justify-between gap-6", @class]}>
       <div>
-        <h1 class="text-lg font-semibold leading-8 text-zinc-800">
+        <h1 class="text-[30px] font-semibold leading-tight tracking-[-0.01em]">
           {render_slot(@inner_block)}
         </h1>
-        <p :if={@subtitle != []} class="mt-2 text-sm leading-6 text-zinc-600">
+        <p :if={@subtitle != []} class="mt-1 text-soft">
           {render_slot(@subtitle)}
         </p>
       </div>
@@ -470,6 +483,7 @@ defmodule HostWeb.CoreComponents do
   end
 
   slot :action, doc: "the slot for showing user actions in the last table column"
+  slot :empty, doc: "the slot for showing that there are no rows"
 
   def table(assigns) do
     assigns =
@@ -478,14 +492,14 @@ defmodule HostWeb.CoreComponents do
       end
 
     ~H"""
-    <div class="border rounded-lg divide-y divide-gray-200 dark:border-neutral-700 dark:divide-neutral-700">
-      <table class="min-w-full divide-y divide-gray-200 dark:divide-neutral-700">
-        <thead class="bg-gray-50 dark:bg-neutral-700">
+    <div class="card overflow-x-auto">
+      <table class="w-full text-left">
+        <thead class="border-b border-white/20 text-[13px] text-soft">
           <tr>
             <th
               :for={col <- @col}
               scope="col"
-              class="px-6 py-3 text-start text-xs font-medium text-gray-500 uppercase dark:text-neutral-500"
+              class="px-5 py-3 font-medium"
             >
               {col[:label]}
               <%= if @sort_column == col[:label] do %>
@@ -497,7 +511,7 @@ defmodule HostWeb.CoreComponents do
             </th>
             <th
               :if={@action != []}
-              class="px-6 py-3 text-end text-xs font-medium text-gray-500 uppercase dark:text-neutral-500"
+              class="px-5 py-3 text-end font-medium"
             >
               <span class="sr-only">{gettext("Actions")}</span>
             </th>
@@ -506,23 +520,28 @@ defmodule HostWeb.CoreComponents do
         <tbody
           id={@id}
           phx-update={match?(%Phoenix.LiveView.LiveStream{}, @rows) && "stream"}
-          class="divide-y divide-gray-200 dark:divide-neutral-700"
+          class="divide-y divide-white/10"
         >
-          <tr :for={row <- @rows} id={@row_id && @row_id.(row)} class="group hover:bg-zinc-50">
+          <tr :if={@empty != []} id={"#{@id}-empty"} class="hidden only:table-row">
+            <td colspan={length(@col) + 1} class="px-5 py-10 text-center text-soft">
+              {render_slot(@empty)}
+            </td>
+          </tr>
+          <tr :for={row <- @rows} id={@row_id && @row_id.(row)} class="group hover:bg-white/5">
             <td
               :for={{col, _i} <- Enum.with_index(@col)}
               phx-click={@row_click && @row_click.(row)}
               class={[
-                "px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-800 dark:text-neutral-200",
+                "whitespace-nowrap px-5 py-4 font-medium",
                 @row_click && "hover:cursor-pointer"
               ]}
             >
               {render_slot(col, @row_item.(row))}
             </td>
-            <td :if={@action != []} class="px-6 py-4 whitespace-nowrap text-end text-sm font-medium">
+            <td :if={@action != []} class="whitespace-nowrap px-5 py-4 text-end font-medium">
               <span
                 :for={action <- @action}
-                class="relative ml-4 font-semibold leading-6 text-zinc-900 hover:text-zinc-700"
+                class="relative ml-4 text-[#a9d0ff] hover:text-white"
               >
                 {render_slot(action, @row_item.(row))}
               </span>
@@ -550,11 +569,11 @@ defmodule HostWeb.CoreComponents do
 
   def list(assigns) do
     ~H"""
-    <div class="mt-14">
-      <dl class="-my-4 divide-y divide-zinc-100">
-        <div :for={item <- @item} class="flex gap-4 py-4 text-sm leading-6 sm:gap-8">
-          <dt class="w-1/4 flex-none text-zinc-500">{item.title}</dt>
-          <dd class="text-zinc-700">{render_slot(item)}</dd>
+    <div class="card px-5">
+      <dl class="divide-y divide-white/10">
+        <div :for={item <- @item} class="flex gap-4 py-4 sm:gap-8">
+          <dt class="w-1/4 flex-none text-soft">{item.title}</dt>
+          <dd class="min-w-0 break-words">{render_slot(item)}</dd>
         </div>
       </dl>
     </div>
@@ -573,10 +592,10 @@ defmodule HostWeb.CoreComponents do
 
   def back(assigns) do
     ~H"""
-    <div class="mt-16">
+    <div>
       <.link
         navigate={@navigate}
-        class="text-sm font-semibold leading-6 text-zinc-900 hover:text-zinc-700"
+        class="font-medium text-[#a9d0ff] hover:text-white"
       >
         <.icon name="hero-arrow-left-solid" class="h-3 w-3" />
         {render_slot(@inner_block)}

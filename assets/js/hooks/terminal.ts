@@ -6,8 +6,13 @@ import { Channel, Socket } from 'phoenix';
 class TerminalHook extends Hook {
   terminal?: Terminal;
   channel?: Channel;
+  observer?: ResizeObserver;
 
   mounted() {
+    // An embedded terminal is part of a page, instead of having its own window
+    const embedded = 'embedded' in this.el.dataset;
+    const readOnly = this.el.dataset.type === "logs";
+
     // Connect to the terminal channel
     this.channel = window.userSocket.channel(`terminal:${this.el.dataset.type}:${this.el.dataset.topic}`, {
       container_id: this.el.dataset.containerId
@@ -25,7 +30,14 @@ class TerminalHook extends Hook {
       .receive("error", resp => { console.log("Unable to join", resp) });
 
     this.terminal = new Terminal({
-      convertEol: true
+      convertEol: true,
+      disableStdin: readOnly,
+      cursorInactiveStyle: readOnly ? 'none' : 'outline',
+      allowTransparency: true,
+      fontFamily: 'monospace',
+      fontSize: 13,
+      lineHeight: 1.4,
+      theme: { background: '#00000000', foreground: '#e4ecf5' }
     });
 
     const fitAddon = new FitAddon();
@@ -35,14 +47,23 @@ class TerminalHook extends Hook {
 
     fitAddon.fit();
 
+    // The size of a character is only measured when the font is set
+    document.fonts.load('13px "IBM Plex Mono"').then(() => {
+      if (!this.terminal || !this.el.isConnected) return;
+
+      this.terminal.options.fontFamily = '"IBM Plex Mono", monospace';
+      fitAddon.fit();
+    });
+
     if (this.el.dataset.type === "shell") {
       this.terminal.onData(data => this.channel?.push("write", { data }));
     }
 
     this.channel.on("read", (content: ArrayBuffer) => this.terminal?.write(new Uint8Array(content)));
-    this.channel.on("closed", () => window.close());
-
-    this.terminal.focus();
+    if (!embedded) {
+      this.channel.on("closed", () => window.close());
+      this.terminal.focus();
+    }
 
     // On cmd + k clear the terminal
     this.terminal.attachCustomKeyEventHandler(e => {
@@ -53,11 +74,12 @@ class TerminalHook extends Hook {
       return true;
     });
 
-    const observer = new ResizeObserver(() => fitAddon.fit());
-    observer.observe(this.el);
+    this.observer = new ResizeObserver(() => fitAddon.fit());
+    this.observer.observe(this.el);
   }
 
   destroyed() {
+    this.observer?.disconnect();
     this.channel?.leave();
     this.terminal?.dispose();
   }

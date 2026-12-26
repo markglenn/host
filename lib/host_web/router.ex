@@ -18,10 +18,10 @@ defmodule HostWeb.Router do
   scope "/", HostWeb do
     pipe_through :browser
 
-    get "/", PageController, :home
+    live "/", HomeLive, :index
 
     live "/containers", ContainerLive.Index, :index
-    live "/containers/:id", ContainerLive.Show, :show
+    live "/containers/:id", ContainerLive.Index, :show
     live "/containers/:id/shell", ContainerLive.Shell, :show
     live "/containers/:id/logs", ContainerLive.Logs, :show
 

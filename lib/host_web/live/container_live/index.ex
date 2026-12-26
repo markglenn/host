@@ -4,70 +4,154 @@ defmodule HostWeb.ContainerLive.Index do
   import HostWeb.ContainerLive.Components
 
   alias Host.Containers
-  alias Host.Docker.Workers
-  alias Phoenix.PubSub
+  alias Host.Containers.Container
+  alias HostWeb.ContainerLive.Actions
 
-  require Logger
+  @refresh_after :timer.seconds(4)
+
+  @filters [{"all", "All"}, {"running", "Running"}, {"stopped", "Not running"}]
 
   @impl true
   def mount(_params, _session, socket) do
-    if connected?(socket) do
-      PubSub.subscribe(Host.PubSub, "containers:status")
-    end
+    if connected?(socket), do: Actions.subscribe()
 
-    {:ok, assign(socket, :containers, Containers.list_containers())}
+    {:ok,
+     socket
+     |> assign(
+       active_tab: :manage,
+       page_title: "Apps",
+       filter: "all",
+       pane: "logs",
+       stats: %{},
+       selected_id: nil,
+       selected: nil,
+       log_topic: nil,
+       timer: nil
+     )
+     |> Actions.load()
+     |> refresh()}
   end
 
   @impl true
-  def handle_params(params, _url, socket) do
-    {:noreply, apply_action(socket, socket.assigns.live_action, params)}
-  end
-
-  defp apply_action(socket, :index, _params) do
-    socket
-    |> assign(:page_title, "Listing Containers")
-    |> assign(:container, nil)
+  def handle_params(params, uri, socket) do
+    {:noreply,
+     socket
+     |> assign(host: URI.parse(uri).host, selected_id: params["id"])
+     |> select()}
   end
 
   @impl true
-  def handle_event("restart", %{"id" => id}, socket) do
-    {:ok, _} =
-      Supervisor.start_link([{Workers.RestartContainerWorker, id}], strategy: :one_for_one)
+  def handle_event("filter", %{"filter" => filter}, socket),
+    do: {:noreply, assign(socket, :filter, filter)}
 
-    {:noreply, socket}
-  end
+  def handle_event("pane", %{"pane" => pane}, socket),
+    do: {:noreply, assign(socket, :pane, pane)}
 
-  def handle_event("stop", %{"id" => id}, socket) do
-    {:ok, _} = Supervisor.start_link([{Workers.StopContainerWorker, id}], strategy: :one_for_one)
-    {:noreply, socket}
-  end
-
-  def handle_event("start", %{"id" => id}, socket) do
-    {:ok, _} = Supervisor.start_link([{Workers.StartContainerWorker, id}], strategy: :one_for_one)
+  def handle_event(action, %{"id" => id}, socket) when action in ["start", "stop", "restart"] do
+    :ok = Actions.run(action, id)
     {:noreply, socket}
   end
 
   @impl true
-  def handle_info({HostWeb.ContainerLive.FormComponent, {:saved, container}}, socket) do
-    {:noreply, stream_insert(socket, :containers, container)}
-  end
-
   # Docker was reconnected, so status updates may have been missed
-  def handle_info(:containers_refresh, socket) do
-    {:noreply, assign(socket, :containers, Containers.list_containers())}
+  def handle_info(:containers_refresh, socket),
+    do: {:noreply, socket |> Actions.load() |> select()}
+
+  def handle_info({:container_status_update, {id, status}}, socket),
+    do: {:noreply, socket |> Actions.put_status(id, status) |> select() |> refresh()}
+
+  def handle_info(:refresh, socket), do: {:noreply, refresh(socket)}
+
+  @impl true
+  def handle_async(:refresh, {:ok, {stats, result}}, socket) do
+    {:noreply,
+     socket
+     |> assign(:stats, stats)
+     |> Actions.put_fetched(result)
+     |> select()
+     |> schedule_refresh()}
   end
 
-  def handle_info({:container_status_update, {container_id, status}}, socket) do
-    containers =
-      socket.assigns.containers
-      |> Enum.map(fn container ->
-        if container.id == container_id do
-          %{container | status: to_string(status)}
-        else
-          container
-        end
-      end)
+  def handle_async(:refresh, {:exit, _reason}, socket), do: {:noreply, schedule_refresh(socket)}
 
-    {:noreply, assign(socket, :containers, containers)}
+  # A newer refresh replaces one that is still running
+  defp refresh(socket) do
+    if connected?(socket) do
+      containers = socket.assigns.containers
+
+      socket
+      |> cancel_timer()
+      |> start_async(:refresh, fn ->
+        # The stats are slow, so get the status after them to have it up to date
+        stats = Containers.list_stats(containers)
+        {stats, Containers.fetch_containers()}
+      end)
+    else
+      socket
+    end
+  end
+
+  defp schedule_refresh(socket) do
+    socket = cancel_timer(socket)
+    assign(socket, :timer, Process.send_after(self(), :refresh, @refresh_after))
+  end
+
+  defp cancel_timer(socket) do
+    if socket.assigns.timer, do: Process.cancel_timer(socket.assigns.timer)
+    assign(socket, :timer, nil)
+  end
+
+  # Without a container in the URL, or when it was removed, the first is shown
+  defp select(socket) do
+    %{containers: containers, selected_id: id, selected: previous} = socket.assigns
+    selected = Enum.find(containers, List.first(containers), &(&1.id == id))
+
+    # The logs end when the container stops, so read them again once it started
+    new_logs? =
+      selected &&
+        (is_nil(previous) or previous.id != selected.id or
+           (selected.status == "running" and previous.status != "running"))
+
+    socket = assign(socket, :selected, selected)
+    if new_logs?, do: assign(socket, :log_topic, Ecto.UUID.generate()), else: socket
+  end
+
+  defp filters, do: @filters
+
+  defp filter(containers, "all"), do: containers
+  defp filter(containers, "running"), do: Enum.filter(containers, &running?/1)
+  defp filter(containers, "stopped"), do: Enum.reject(containers, &running?/1)
+
+  defp running?(container), do: Container.state(container) == :running
+
+  defp port_text(container) do
+    case Container.web_port(container) || Enum.find(container.ports, & &1.host_port) do
+      nil -> "–"
+      port -> port.host_port
+    end
+  end
+
+  defp summary(container) do
+    case {Container.state(container), Container.problem(container)} do
+      {:crashing, _} -> "Keeps restarting. Check the logs below."
+      {_, :failed} -> "Stopped with an error. Check the logs below."
+      {_, :unhealthy} -> "Running, but its health check is failing."
+      {:running, _} -> running_summary(port_text(container))
+      {:stopped, _} -> "Stopped"
+      {:busy, _} -> status_label(container)
+    end
+  end
+
+  defp running_summary("–"), do: "Running"
+  defp running_summary(port), do: "Running on port #{port}"
+
+  # Docker lists a port once for IPv4 and once for IPv6
+  defp all_ports(container) do
+    container.ports
+    |> Enum.map(fn port ->
+      published = if port.host_port, do: "#{port.host_port} → ", else: ""
+      "#{published}#{port.container_port}/#{port.protocol}"
+    end)
+    |> Enum.uniq()
   end
 end

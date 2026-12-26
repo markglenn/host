@@ -5,7 +5,7 @@ defmodule HostWeb.VirtualMachineLive.Show do
 
   @impl true
   def mount(_params, _session, socket) do
-    {:ok, socket}
+    {:ok, assign(socket, :active_tab, :vms)}
   end
 
   @impl true
@@ -16,6 +16,6 @@ defmodule HostWeb.VirtualMachineLive.Show do
      |> assign(:virtual_machine, VirtualMachines.get_virtual_machine!(id))}
   end
 
-  defp page_title(:show), do: "Show Virtual machine"
-  defp page_title(:edit), do: "Edit Virtual machine"
+  defp page_title(:show), do: "VM"
+  defp page_title(:edit), do: "Edit VM"
 end

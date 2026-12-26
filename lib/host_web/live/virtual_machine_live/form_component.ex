@@ -9,7 +9,6 @@ defmodule HostWeb.VirtualMachineLive.FormComponent do
     <div>
       <.header>
         {@title}
-        <:subtitle>Use this form to manage virtual_machine records in your database.</:subtitle>
       </.header>
 
       <.simple_form
@@ -21,7 +20,7 @@ defmodule HostWeb.VirtualMachineLive.FormComponent do
       >
         <.input field={@form[:name]} type="text" label="Name" />
         <:actions>
-          <.button phx-disable-with="Saving...">Save Virtual machine</.button>
+          <.button phx-disable-with="Saving...">Save</.button>
         </:actions>
       </.simple_form>
     </div>

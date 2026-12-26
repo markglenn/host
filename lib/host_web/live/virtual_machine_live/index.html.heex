@@ -1,33 +1,34 @@
-<.header>
-  Listing Virtual machines
-  <:actions>
-    <.link patch={~p"/vms/new"}>
-      <.button>New Virtual machine</.button>
-    </.link>
-  </:actions>
-</.header>
+<main class="panel flex w-full max-w-[1296px] flex-col gap-5 px-5 py-6 sm:px-7">
+  <.header>
+    VMs
+    <:actions>
+      <.link patch={~p"/vms/new"} class={button_class("primary")}>New VM</.link>
+    </:actions>
+  </.header>
 
-<.table
-  id="virtual_machines"
-  rows={@streams.virtual_machines}
-  row_click={fn {_id, virtual_machine} -> JS.navigate(~p"/vms/#{virtual_machine}") end}
->
-  <:col :let={{_id, virtual_machine}} label="Name">{virtual_machine.name}</:col>
-  <:action :let={{_id, virtual_machine}}>
-    <div class="sr-only">
-      <.link navigate={~p"/vms/#{virtual_machine}"}>Show</.link>
-    </div>
-    <.link patch={~p"/vms/#{virtual_machine}/edit"}>Edit</.link>
-  </:action>
-  <:action :let={{id, virtual_machine}}>
-    <.link
-      phx-click={JS.push("delete", value: %{id: virtual_machine.id}) |> hide("##{id}")}
-      data-confirm="Are you sure?"
-    >
-      Delete
-    </.link>
-  </:action>
-</.table>
+  <.table
+    id="virtual_machines"
+    rows={@streams.virtual_machines}
+    row_click={fn {_id, virtual_machine} -> JS.navigate(~p"/vms/#{virtual_machine}") end}
+  >
+    <:col :let={{_id, virtual_machine}} label="Name">{virtual_machine.name}</:col>
+    <:action :let={{_id, virtual_machine}}>
+      <div class="sr-only">
+        <.link navigate={~p"/vms/#{virtual_machine}"}>Show</.link>
+      </div>
+      <.link patch={~p"/vms/#{virtual_machine}/edit"}>Edit</.link>
+    </:action>
+    <:action :let={{id, virtual_machine}}>
+      <.link
+        phx-click={JS.push("delete", value: %{id: virtual_machine.id}) |> hide("##{id}")}
+        data-confirm="Are you sure?"
+      >
+        Delete
+      </.link>
+    </:action>
+    <:empty>No VMs yet</:empty>
+  </.table>
+</main>
 
 <.modal
   :if={@live_action in [:new, :edit]}

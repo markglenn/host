@@ -26,14 +26,14 @@ defmodule HostWeb.ContainerLive.Shell do
   @impl true
   def render(assigns) do
     ~H"""
-    <div class="h-screen p-4 box-border flex bg-black">
+    <div class="h-screen p-4 box-border flex bg-[#070e18]">
       <div
         id="terminal-emulator-container"
         data-container-id={@container.id}
         data-topic={@uuid}
         data-type="shell"
         phx-hook="TerminalHook"
-        class="bg-black flex w-full"
+        class="flex w-full"
       >
       </div>
     </div>

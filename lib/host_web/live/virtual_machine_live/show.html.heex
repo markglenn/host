@@ -1,18 +1,21 @@
-<.header>
-  Virtual machine {@virtual_machine.id}
-  <:subtitle>This is a virtual_machine record from your database.</:subtitle>
-  <:actions>
-    <.link patch={~p"/vms/#{@virtual_machine}/show/edit"} phx-click={JS.push_focus()}>
-      <.button>Edit virtual_machine</.button>
-    </.link>
-  </:actions>
-</.header>
+<main class="panel flex w-full max-w-[1296px] flex-col gap-5 px-5 py-6 sm:px-7">
+  <.header>
+    {@virtual_machine.name}
+    <:actions>
+      <.link
+        patch={~p"/vms/#{@virtual_machine}/show/edit"}
+        phx-click={JS.push_focus()}
+        class={button_class("secondary")}
+      >Edit</.link>
+    </:actions>
+  </.header>
 
-<.list>
-  <:item title="Name">{@virtual_machine.name}</:item>
-</.list>
+  <.list>
+    <:item title="Name">{@virtual_machine.name}</:item>
+  </.list>
 
-<.back navigate={~p"/vms"}>Back to virtual_machines</.back>
+  <.back navigate={~p"/vms"}>Back to VMs</.back>
+</main>
 
 <.modal
   :if={@live_action == :edit}

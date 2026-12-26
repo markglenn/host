@@ -73,6 +73,81 @@ defmodule Host.Containers.Container do
     }
   end
 
+  @doc """
+  Groups the Docker statuses into what they mean for the user.
+
+  Docker reports `restarting` while it waits to restart a container that
+  exited. Restarting a container from Host has the same status, but isn't a
+  crash.
+  """
+  @spec state(t()) :: :running | :crashing | :busy | :stopped
+  def state(%__MODULE__{status: "running"}), do: :running
+  def state(%__MODULE__{status: "dead"}), do: :crashing
+
+  def state(%__MODULE__{status: "restarting", raw: %{"State" => "restarting"}}), do: :crashing
+
+  def state(%__MODULE__{status: status}) when status in ["restarting", "starting", "stopping"],
+    do: :busy
+
+  def state(%__MODULE__{}), do: :stopped
+
+  # Published ports of these are never a web page
+  @other_services ~w(21 22 25 53 445 1433 1883 3306 5432 5672 6379 11211 27017)
+
+  @doc """
+  The published port that most likely serves the container's web page.
+  """
+  @spec web_port(t()) :: PortBinding.t() | nil
+  def web_port(%__MODULE__{ports: ports}) do
+    ports
+    |> Enum.filter(
+      &(&1.host_port && &1.protocol == :tcp &&
+          to_string(&1.container_port) not in @other_services)
+    )
+    |> Enum.min_by(&(&1.host_port |> to_string() |> String.to_integer()), fn -> nil end)
+  end
+
+  @doc """
+  What is wrong with the container, or `nil` when nothing is.
+  """
+  @spec problem(t()) :: :crashing | :failed | :unhealthy | nil
+  def problem(%__MODULE__{} = container) do
+    case state(container) do
+      :crashing ->
+        :crashing
+
+      # 137 and 143 are from being stopped
+      :stopped ->
+        if last_exit_code(container) not in [nil, 0, 137, 143], do: :failed
+
+      :running ->
+        if status_text(container) =~ "(unhealthy)", do: :unhealthy
+
+      :busy ->
+        nil
+    end
+  end
+
+  @doc """
+  The exit code from a listed container, which Docker only has as text.
+  """
+  @spec last_exit_code(t()) :: integer() | nil
+  def last_exit_code(%__MODULE__{exit_code: nil} = container) do
+    case Regex.run(~r/^(?:Exited|Restarting) \((\d+)\)/, status_text(container)) do
+      [_, code] -> String.to_integer(code)
+      nil -> nil
+    end
+  end
+
+  def last_exit_code(%__MODULE__{exit_code: exit_code}), do: exit_code
+
+  @doc """
+  Docker's own description, such as `Up 3 hours`.
+  """
+  @spec status_text(t()) :: String.t()
+  def status_text(%__MODULE__{raw: %{"Status" => status}}) when is_binary(status), do: status
+  def status_text(%__MODULE__{}), do: ""
+
   defp get_compose_info(container) do
     labels = get_in(container, ["Config", "Labels"]) || get_in(container, ["Labels"])
 
