@@ -120,7 +120,7 @@ if Code.ensure_loaded?(Finch) do
         Task.async(fn ->
           case Finch.stream(req, name, nil, fun, opts) do
             {:ok, _acc} -> send(owner, {ref, :eof})
-            {:error, error} -> send(owner, {ref, {:error, error}})
+            {:error, error, _acc} -> send(owner, {ref, {:error, error}})
           end
         end)
 
@@ -135,6 +135,10 @@ if Code.ensure_loaded?(Finch) do
                 {^ref, :eof} ->
                   Task.await(task)
                   nil
+
+                {^ref, {:error, _error}} ->
+                  Task.await(task)
+                  nil
               after
                 opts[:receive_timeout] ->
                   Task.shutdown(task, :brutal_kill)
@@ -143,6 +147,10 @@ if Code.ensure_loaded?(Finch) do
             end)
 
           {:ok, %Finch.Response{status: status, headers: headers, body: body}}
+
+        {^ref, {:error, error}} ->
+          Task.await(task)
+          {:error, error}
       after
         opts[:receive_timeout] ->
           {:error, :timeout}

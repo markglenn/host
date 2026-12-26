@@ -51,7 +51,10 @@ defmodule Host.Docker.EventWatcher do
             {Host.Docker.FinchAdapter, name: Host.Finch, unix_socket: socket}
           )
 
-        case Tesla.get(client, "http://localhost/events", opts: [adapter: [response: :stream]]) do
+        # Docker sends nothing while idle, so the stream must not time out
+        adapter_opts = [response: :stream, receive_timeout: :infinity]
+
+        case Tesla.get(client, "http://localhost/events", opts: [adapter: adapter_opts]) do
           {:ok, env} ->
             env.body
             |> Stream.each(&container_event/1)
@@ -64,7 +67,11 @@ defmodule Host.Docker.EventWatcher do
     end
   end
 
-  defp container_event(%{"Action" => "stop", "id" => container_id}) do
+  defp container_event(%{
+         "Type" => "container",
+         "Action" => "stop",
+         "Actor" => %{"ID" => container_id}
+       }) do
     Logger.info("Container stopped: #{container_id}")
 
     PubSub.broadcast(
@@ -74,7 +81,11 @@ defmodule Host.Docker.EventWatcher do
     )
   end
 
-  defp container_event(%{"Action" => "kill", "id" => container_id}) do
+  defp container_event(%{
+         "Type" => "container",
+         "Action" => "kill",
+         "Actor" => %{"ID" => container_id}
+       }) do
     Logger.info("Container stopping: #{container_id}")
 
     PubSub.broadcast(
@@ -84,7 +95,9 @@ defmodule Host.Docker.EventWatcher do
     )
   end
 
-  defp container_event(%{"Action" => "start", "id" => container_id} = e) do
+  defp container_event(
+         %{"Type" => "container", "Action" => "start", "Actor" => %{"ID" => container_id}} = e
+       ) do
     Logger.info("Container started: #{container_id}: #{inspect(e)}")
 
     PubSub.broadcast(
@@ -94,7 +107,11 @@ defmodule Host.Docker.EventWatcher do
     )
   end
 
-  defp container_event(%{"Action" => "die", "id" => container_id}) do
+  defp container_event(%{
+         "Type" => "container",
+         "Action" => "die",
+         "Actor" => %{"ID" => container_id}
+       }) do
     Logger.info("Container stopped: #{container_id}")
 
     PubSub.broadcast(
