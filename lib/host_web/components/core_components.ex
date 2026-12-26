@@ -611,14 +611,6 @@ defmodule HostWeb.CoreComponents do
     """
   end
 
-  attr :datetime, :map, required: true
-
-  def datetime(assigns) do
-    ~H"""
-    <%= Timex.format!(@datetime, "{M}/{D}/{YYYY} {h12}:{m} {AM}") %>
-    """
-  end
-
   ## JS Commands
 
   def show(js \\ %JS{}, selector) do

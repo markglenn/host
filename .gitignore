@@ -35,9 +35,9 @@ host-*.tar
 npm-debug.log
 /assets/node_modules/
 
-# Artifacts from rustler
-/target
-/priv/native
+# SQLite databases
+*.db
+*.db-*
 
 /tasks.txt
 

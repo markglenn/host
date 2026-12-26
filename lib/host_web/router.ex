@@ -30,12 +30,6 @@ defmodule HostWeb.Router do
     live "/vms/:id/edit", VirtualMachineLive.Index, :edit
     live "/vms/:id", VirtualMachineLive.Show, :show
     live "/vms/:id/show/edit", VirtualMachineLive.Show, :edit
-
-    get "/files/raw/*path", FileController, :show
-
-    live "/files", FileLive.Index, :index
-    live "/files/listing/*path", FileLive.Index, :index
-    live "/files/preview/*path", FileLive.Show, :show
   end
 
   # Other scopes may use custom stacks.

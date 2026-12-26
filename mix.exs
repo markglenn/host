@@ -35,7 +35,7 @@ defmodule Host.MixProject do
       {:phoenix, "~> 1.7.12"},
       {:phoenix_ecto, "~> 4.4"},
       {:ecto_sql, "~> 3.10"},
-      {:postgrex, ">= 0.0.0"},
+      {:ecto_sqlite3, "~> 0.27"},
       {:phoenix_html, "~> 4.0"},
       {:phoenix_live_reload, "~> 1.2", only: :dev},
       {:phoenix_live_view, "~> 0.20.2"},
@@ -59,9 +59,7 @@ defmodule Host.MixProject do
       {:dns_cluster, "~> 0.1.1"},
       {:bandit, "~> 1.2"},
       {:tesla, "~> 1.9"},
-      {:hackney, "~> 1.20"},
-      {:rustler, "~> 0.33.0", runtime: false},
-      {:timex, "~> 3.7"}
+      {:hackney, "~> 1.20"}
     ]
   end
 

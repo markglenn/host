@@ -7,6 +7,10 @@ To start your Phoenix server:
 
 Now you can visit [`localhost:5000`](http://localhost:5000) from your browser.
 
+## Database
+
+Host stores its data in SQLite, so there is no database server to run. Development uses `host_dev.db` in the project root. In production, set `DATABASE_PATH` to a file outside the release directory, such as `/var/lib/host/host.db`.
+
 Ready to run in production? Please [check our deployment guides](https://hexdocs.pm/phoenix/deployment.html).
 
 ## Learn more
