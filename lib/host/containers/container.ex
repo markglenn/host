@@ -40,7 +40,7 @@ defmodule Host.Containers.Container do
 
     %__MODULE__{
       id: id,
-      name: String.replace_leading(name, "/", ""),
+      name: get_name(container, name),
       compose_project: compose_project,
       image: image,
       status: status,
@@ -64,7 +64,7 @@ defmodule Host.Containers.Container do
 
     %__MODULE__{
       id: id,
-      name: String.replace_leading(name, "/", ""),
+      name: get_name(container, name),
       compose_project: compose_project,
       image: image,
       status: status,
@@ -148,9 +148,18 @@ defmodule Host.Containers.Container do
   def status_text(%__MODULE__{raw: %{"Status" => status}}) when is_binary(status), do: status
   def status_text(%__MODULE__{}), do: ""
 
-  defp get_compose_info(container) do
-    labels = get_in(container, ["Config", "Labels"]) || get_in(container, ["Labels"])
+  @doc """
+  Whether the container only supports another one, such as an app's database.
+  """
+  @spec helper?(t()) :: boolean()
+  def helper?(%__MODULE__{raw: raw}), do: labels(raw)["host.helper"] == "true"
 
-    Map.get(labels, "com.docker.compose.project")
-  end
+  # Apps from the store have a label with a name that is nicer to read
+  defp get_name(container, name),
+    do: labels(container)["host.name"] || String.replace_leading(name, "/", "")
+
+  defp get_compose_info(container), do: labels(container)["com.docker.compose.project"]
+
+  defp labels(container),
+    do: get_in(container, ["Config", "Labels"]) || container["Labels"] || %{}
 end

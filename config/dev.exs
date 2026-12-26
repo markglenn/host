@@ -7,6 +7,8 @@ config :host, Host.Repo,
   show_sensitive_data_on_connection_error: true,
   pool_size: 5
 
+config :host, Host.Apps, data_dir: Path.expand("../apps_dev", __DIR__)
+
 # For development, we disable any cache and enable
 # debugging and code reloading.
 #

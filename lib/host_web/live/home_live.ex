@@ -103,10 +103,18 @@ defmodule HostWeb.HomeLive do
           Can't reach Docker. Check that it is running and that Host may use its socket.
         </p>
         <p :if={@containers == [] and not @docker_error} class="glass px-6 py-5">
-          No apps yet. Containers show up here once Docker has them.
+          No apps yet. Install one from the <.link
+            navigate={~p"/store"}
+            class="font-semibold underline"
+          >store</.link>.
         </p>
         <div class="grid grid-cols-[repeat(auto-fit,minmax(min(150px,40%),1fr))] gap-x-5 gap-y-8 [text-shadow:0_1px_8px_rgba(4,14,26,.65)]">
-          <.app :for={container <- @containers} container={container} host={@host} />
+          <.app
+            :for={container <- @containers}
+            :if={not Container.helper?(container)}
+            container={container}
+            host={@host}
+          />
         </div>
       </div>
 

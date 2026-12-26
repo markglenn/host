@@ -1,0 +1,10 @@
+id: gitea
+name: Gitea
+version: "28.5.0"
+tagline: Host your own Git repositories
+description: >-
+  Repositories, issues, pull requests and code review on your own machine. It
+  walks you through its setup when you first open it. Repositories are cloned
+  over HTTP, as SSH is turned off.
+website: https://about.gitea.com
+port: 3000

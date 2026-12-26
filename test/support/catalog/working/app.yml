@@ -1,0 +1,8 @@
+id: working
+name: The working app
+version: "1.0"
+tagline: For tests
+port: 41000
+login:
+  username: admin
+  password: ${APP_PASSWORD}

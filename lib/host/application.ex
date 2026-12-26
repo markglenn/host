@@ -16,6 +16,8 @@ defmodule Host.Application do
       {Finch, name: Host.Finch},
       # Start a worker by calling: Host.Worker.start_link(arg)
       # {Host.Worker, arg},
+      {Registry, keys: :unique, name: Host.Apps.Registry},
+      {DynamicSupervisor, name: Host.Apps.Supervisor},
       {Host.Docker.EventWatcher, "/var/run/docker.sock"},
       # Start to serve requests, typically the last entry
       HostWeb.Endpoint

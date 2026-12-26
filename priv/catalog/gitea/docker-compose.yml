@@ -1,0 +1,15 @@
+services:
+  server:
+    image: gitea/gitea:28.5.0
+    restart: unless-stopped
+    environment:
+      GITEA__server__DISABLE_SSH: "true"
+    ports:
+      - "${APP_BIND}:${APP_PORT}:3000"
+    volumes:
+      - data:/data
+    labels:
+      host.name: Gitea
+
+volumes:
+  data:

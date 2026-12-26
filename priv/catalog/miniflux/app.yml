@@ -1,0 +1,12 @@
+id: miniflux
+name: Miniflux
+version: "2.3.7"
+tagline: A fast and simple feed reader
+description: >-
+  Follow blogs and news sites in one place, without ads or trackers. Runs with
+  its own PostgreSQL database.
+website: https://miniflux.app
+port: 8080
+login:
+  username: admin
+  password: ${APP_PASSWORD}

@@ -1,0 +1,37 @@
+services:
+  server:
+    image: miniflux/miniflux:2.3.7
+    restart: unless-stopped
+    depends_on:
+      database:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://miniflux:${APP_SECRET}@database/miniflux?sslmode=disable
+      RUN_MIGRATIONS: "1"
+      CREATE_ADMIN: "1"
+      ADMIN_USERNAME: admin
+      ADMIN_PASSWORD: ${APP_PASSWORD}
+    ports:
+      - "${APP_BIND}:${APP_PORT}:8080"
+    labels:
+      host.name: Miniflux
+
+  database:
+    image: postgres:18.7
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: miniflux
+      POSTGRES_PASSWORD: ${APP_SECRET}
+      POSTGRES_DB: miniflux
+    volumes:
+      - database:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "--username", "miniflux"]
+      interval: 5s
+      start_period: 30s
+    labels:
+      host.name: Miniflux database
+      host.helper: "true"
+
+volumes:
+  database:

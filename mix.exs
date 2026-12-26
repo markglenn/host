@@ -58,7 +58,8 @@ defmodule Host.MixProject do
       {:jason, "~> 1.2"},
       {:dns_cluster, "~> 0.1.1"},
       {:bandit, "~> 1.2"},
-      {:tesla, "~> 1.9"}
+      {:tesla, "~> 1.9"},
+      {:yaml_elixir, "~> 2.13"}
     ]
   end
 

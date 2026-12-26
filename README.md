@@ -11,6 +11,17 @@ Now you can visit [`localhost:5000`](http://localhost:5000) from your browser.
 
 Host stores its data in SQLite, so there is no database server to run. Development uses `host_dev.db` in the project root. In production, set `DATABASE_PATH` to a file outside the release directory, such as `/var/lib/host/host.db`.
 
+## App store
+
+The apps in the store are the folders in `priv/catalog`. Each has an `app.yml` that describes the app, and a `docker-compose.yml` that runs it with these variables:
+
+  * `APP_BIND` and `APP_PORT`: the address and port to publish the web page on
+  * `APP_PASSWORD` and `APP_SECRET`: generated for each app, and the same when it is installed again
+
+Containers are named by their `host.name` label. Add `host.helper: "true"` to those that shouldn't be on the home screen, such as a database. Keep data in named volumes, so it can be kept when the app is uninstalled.
+
+Installed apps are in `apps_dev` in development. In production they are in `apps` next to the database, or in `APPS_PATH`. Apps can only be opened from the machine itself, unless `APPS_BIND` is set to another address, such as `0.0.0.0`. Host has no login yet, so don't expose it to a network you don't trust.
+
 Ready to run in production? Please [check our deployment guides](https://hexdocs.pm/phoenix/deployment.html).
 
 ## Learn more

@@ -39,6 +39,9 @@ npm-debug.log
 *.db
 *.db-*
 
+# Apps installed from the store in development
+/apps_dev/
+
 /tasks.txt
 
 /example

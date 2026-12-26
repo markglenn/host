@@ -23,6 +23,16 @@ defmodule HostWeb.Layouts do
           fill="currentColor"
         />
       </.dock_link>
+      <.dock_link navigate={~p"/store"} active={@active == :store} label="Store">
+        <path d="M6 11h20l-1.500 14a3 3 0 0 1-3 2.600h-11a3 3 0 0 1-3-2.600z" fill="currentColor" />
+        <path
+          d="M11 14V9.500a5 5 0 0 1 10 0V14"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2.500"
+          stroke-linecap="round"
+        />
+      </.dock_link>
       <.dock_link navigate={~p"/containers"} active={@active == :manage} label="Manage">
         <rect x="4" y="5" width="24" height="9" rx="3" fill="currentColor" />
         <rect x="4" y="18" width="24" height="9" rx="3" fill="currentColor" />

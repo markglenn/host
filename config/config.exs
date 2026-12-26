@@ -63,6 +63,13 @@ config :phoenix, :json_library, Jason
 
 config :tesla, :adapter, {Tesla.Adapter.Finch, name: Host.Finch}
 
+# The app store. Every environment sets the folder that apps are installed in.
+#
+# Apps are only reachable from this machine, unless `bind` is another address.
+config :host, Host.Apps,
+  compose: ["docker", "compose"],
+  bind: "127.0.0.1"
+
 # Import environment specific config. This must remain at the bottom
 # of this file so it overrides the configuration defined above.
 import_config "#{config_env()}.exs"
