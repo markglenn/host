@@ -14,7 +14,14 @@ class TerminalHook extends Hook {
     });
 
     this.channel.join()
-      .receive("ok", resp => { console.log("Joined successfully", resp) })
+      .receive("ok", resp => {
+        console.log("Joined successfully", resp);
+
+        // This also runs after a reconnect, when the server sends the logs again
+        if (this.el.dataset.type === "logs") {
+          this.terminal?.reset();
+        }
+      })
       .receive("error", resp => { console.log("Unable to join", resp) });
 
     this.terminal = new Terminal({
@@ -32,7 +39,7 @@ class TerminalHook extends Hook {
       this.terminal.onData(data => this.channel?.push("write", { data }));
     }
 
-    this.channel.on("read", ({ content }) => this.terminal?.write(content));
+    this.channel.on("read", (content: ArrayBuffer) => this.terminal?.write(new Uint8Array(content)));
     this.channel.on("closed", () => window.close());
 
     this.terminal.focus();
@@ -51,6 +58,7 @@ class TerminalHook extends Hook {
   }
 
   destroyed() {
+    this.channel?.leave();
     this.terminal?.dispose();
   }
 }

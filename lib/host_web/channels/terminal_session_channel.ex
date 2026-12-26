@@ -43,7 +43,8 @@ defmodule HostWeb.TerminalSessionChannel do
 
   @impl true
   def handle_info({:terminal_read, data}, socket) do
-    broadcast!(socket, "read", %{content: data})
+    # Output can be any bytes, and may split a character, so don't send it as JSON
+    broadcast!(socket, "read", {:binary, data})
     {:noreply, socket}
   end
 

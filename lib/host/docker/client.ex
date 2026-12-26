@@ -10,6 +10,10 @@ defmodule Host.Docker.Client do
   @exec_command ["/bin/sh", "-c", "eval $(grep ^$(id -un): /etc/passwd | cut -d : -f 7-)"]
 
   alias Host.Containers.Container
+  alias Host.Docker.LogStream
+
+  # The terminal in the browser keeps 1000 lines of history
+  @log_tail 1000
 
   adapter(Host.Docker.FinchAdapter, name: Host.Finch, unix_socket: "/var/run/docker.sock")
 
@@ -79,16 +83,25 @@ defmodule Host.Docker.Client do
 
     pid =
       spawn_link(fn ->
-        url = Tesla.build_url("/containers/#{container_id}/logs", stdout: "true", follow: "true")
+        url =
+          Tesla.build_url("/containers/#{container_id}/logs",
+            stdout: "true",
+            stderr: "true",
+            follow: "true",
+            tail: @log_tail
+          )
 
-        case get(url, opts: [adapter: [response: :stream]]) do
-          {:ok, env} ->
-            env.body
-            |> Stream.each(&send(current, {:terminal_read, &1}))
-            |> Stream.run()
+        # A quiet container sends nothing, so the stream must not time out
+        adapter_opts = [response: :stream, receive_timeout: :infinity]
 
-          _ ->
-            Logger.error("Failed to get logs for container: #{container_id}")
+        with {:ok, %{"Config" => %{"Tty" => tty}}} <- get_container(container_id),
+             {:ok, %{status: 200, body: body}} <- get(url, opts: [adapter: adapter_opts]) do
+          # Only containers without a TTY have their output wrapped in frames
+          output = if tty, do: body, else: LogStream.demultiplex(body)
+
+          Enum.each(output, &send(current, {:terminal_read, &1}))
+        else
+          _ -> Logger.error("Failed to get logs for container: #{container_id}")
         end
       end)
 
