@@ -1,7 +1,7 @@
 <.header>
-  Container <%= @container.name %>
+  Container {@container.name}
   <:subtitle>
-    <%= String.capitalize(@container.status) %>
+    {String.capitalize(@container.status)}
 
     <span class="font-semibold inline-flex justify-between gap-2 ml-2">
       <a
@@ -30,8 +30,8 @@
 </.header>
 
 <.list>
-  <:item title="Project"><%= @container.compose_project %></:item>
-  <:item title="Name"><%= @container.name %></:item>
+  <:item title="Project">{@container.compose_project}</:item>
+  <:item title="Name">{@container.name}</:item>
   <:item title="Ports"><.container_ports ports={@container.ports} /></:item>
 </.list>
 

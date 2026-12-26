@@ -23,7 +23,9 @@ defmodule Host.VirtualMachinesTest do
     test "create_virtual_machine/1 with valid data creates a virtual_machine" do
       valid_attrs = %{name: "some name"}
 
-      assert {:ok, %VirtualMachine{} = virtual_machine} = VirtualMachines.create_virtual_machine(valid_attrs)
+      assert {:ok, %VirtualMachine{} = virtual_machine} =
+               VirtualMachines.create_virtual_machine(valid_attrs)
+
       assert virtual_machine.name == "some name"
     end
 
@@ -35,20 +37,28 @@ defmodule Host.VirtualMachinesTest do
       virtual_machine = virtual_machine_fixture()
       update_attrs = %{name: "some updated name"}
 
-      assert {:ok, %VirtualMachine{} = virtual_machine} = VirtualMachines.update_virtual_machine(virtual_machine, update_attrs)
+      assert {:ok, %VirtualMachine{} = virtual_machine} =
+               VirtualMachines.update_virtual_machine(virtual_machine, update_attrs)
+
       assert virtual_machine.name == "some updated name"
     end
 
     test "update_virtual_machine/2 with invalid data returns error changeset" do
       virtual_machine = virtual_machine_fixture()
-      assert {:error, %Ecto.Changeset{}} = VirtualMachines.update_virtual_machine(virtual_machine, @invalid_attrs)
+
+      assert {:error, %Ecto.Changeset{}} =
+               VirtualMachines.update_virtual_machine(virtual_machine, @invalid_attrs)
+
       assert virtual_machine == VirtualMachines.get_virtual_machine!(virtual_machine.id)
     end
 
     test "delete_virtual_machine/1 deletes the virtual_machine" do
       virtual_machine = virtual_machine_fixture()
       assert {:ok, %VirtualMachine{}} = VirtualMachines.delete_virtual_machine(virtual_machine)
-      assert_raise Ecto.NoResultsError, fn -> VirtualMachines.get_virtual_machine!(virtual_machine.id) end
+
+      assert_raise Ecto.NoResultsError, fn ->
+        VirtualMachines.get_virtual_machine!(virtual_machine.id)
+      end
     end
 
     test "change_virtual_machine/1 returns a virtual_machine changeset" do

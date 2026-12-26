@@ -9,7 +9,7 @@ defmodule HostWeb.ContainerLive.Components do
     <ul>
       <%= for port_binding <- Enum.take(@ports, 2) do %>
         <li>
-          <%= port_binding.container_port %> / <%= port_binding.host_port %>
+          {port_binding.container_port} / {port_binding.host_port}
         </li>
       <% end %>
     </ul>
@@ -24,7 +24,7 @@ defmodule HostWeb.ContainerLive.Components do
       <div class="w-8 h-6 flex-shrink-0">
         <.container_status_icon status={@status} />
       </div>
-      <%= String.capitalize(@status) %>
+      {String.capitalize(@status)}
     </div>
     """
   end

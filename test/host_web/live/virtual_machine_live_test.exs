@@ -49,7 +49,9 @@ defmodule HostWeb.VirtualMachineLiveTest do
     test "updates virtual_machine in listing", %{conn: conn, virtual_machine: virtual_machine} do
       {:ok, index_live, _html} = live(conn, ~p"/virtual_machines")
 
-      assert index_live |> element("#virtual_machines-#{virtual_machine.id} a", "Edit") |> render_click() =~
+      assert index_live
+             |> element("#virtual_machines-#{virtual_machine.id} a", "Edit")
+             |> render_click() =~
                "Edit Virtual machine"
 
       assert_patch(index_live, ~p"/virtual_machines/#{virtual_machine}/edit")
@@ -72,7 +74,10 @@ defmodule HostWeb.VirtualMachineLiveTest do
     test "deletes virtual_machine in listing", %{conn: conn, virtual_machine: virtual_machine} do
       {:ok, index_live, _html} = live(conn, ~p"/virtual_machines")
 
-      assert index_live |> element("#virtual_machines-#{virtual_machine.id} a", "Delete") |> render_click()
+      assert index_live
+             |> element("#virtual_machines-#{virtual_machine.id} a", "Delete")
+             |> render_click()
+
       refute has_element?(index_live, "#virtual_machines-#{virtual_machine.id}")
     end
   end

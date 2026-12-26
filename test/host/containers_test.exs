@@ -35,7 +35,9 @@ defmodule Host.ContainersTest do
       container = container_fixture()
       update_attrs = %{name: "some updated name"}
 
-      assert {:ok, %Container{} = container} = Containers.update_container(container, update_attrs)
+      assert {:ok, %Container{} = container} =
+               Containers.update_container(container, update_attrs)
+
       assert container.name == "some updated name"
     end
 

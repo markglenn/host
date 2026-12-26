@@ -8,7 +8,7 @@ defmodule HostWeb.VirtualMachineLive.FormComponent do
     ~H"""
     <div>
       <.header>
-        <%= @title %>
+        {@title}
         <:subtitle>Use this form to manage virtual_machine records in your database.</:subtitle>
       </.header>
 
@@ -53,7 +53,10 @@ defmodule HostWeb.VirtualMachineLive.FormComponent do
   end
 
   defp save_virtual_machine(socket, :edit, virtual_machine_params) do
-    case VirtualMachines.update_virtual_machine(socket.assigns.virtual_machine, virtual_machine_params) do
+    case VirtualMachines.update_virtual_machine(
+           socket.assigns.virtual_machine,
+           virtual_machine_params
+         ) do
       {:ok, virtual_machine} ->
         notify_parent({:saved, virtual_machine})
 

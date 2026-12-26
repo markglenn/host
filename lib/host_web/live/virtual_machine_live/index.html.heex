@@ -12,7 +12,7 @@
   rows={@streams.virtual_machines}
   row_click={fn {_id, virtual_machine} -> JS.navigate(~p"/vms/#{virtual_machine}") end}
 >
-  <:col :let={{_id, virtual_machine}} label="Name"><%= virtual_machine.name %></:col>
+  <:col :let={{_id, virtual_machine}} label="Name">{virtual_machine.name}</:col>
   <:action :let={{_id, virtual_machine}}>
     <div class="sr-only">
       <.link navigate={~p"/vms/#{virtual_machine}"}>Show</.link>
