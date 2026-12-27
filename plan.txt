@@ -50,13 +50,15 @@ B. Install by pasting a Compose file (done)
 C. Edit the file, its variables, folders and ports (done)
    - Go back to the old ones when the app doesn't start
    - Change the port of an app of the store
-D. Adopt running Compose projects
+D. Adopt running Compose projects (done, except for backups)
    - Docker knows where their files are, and nothing restarts
    - "Stop managing" changes nothing
    - Read the file again every time, as others can change it
    - When Host runs in a container, let Compose read the files where Host sees
      them, and convert the folders to those of the machine
    - Containers without Compose stay as they are now
+   - Still to do: backups of adopted apps. Restoring has to leave files that
+     others changed alone
 E. Install from a link to a Compose file
 
 

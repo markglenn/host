@@ -5,6 +5,9 @@ defmodule Host.Apps.Compose do
 
   @max_line 65_536
 
+  @typedoc "Where to run Compose, and the options that say which files to use"
+  @type command :: %{cd: Path.t(), options: [String.t()]}
+
   # What Docker itself needs. Others that Host was started with, such as its
   # secret key, mustn't end up in an app that uses the same name.
   @kept ~w(PATH HOME USER LANG TMPDIR XDG_RUNTIME_DIR XDG_CONFIG_HOME SSL_CERT_FILE SSL_CERT_DIR
@@ -18,7 +21,25 @@ defmodule Host.Apps.Compose do
   """
   @spec run(Path.t(), String.t(), map(), [String.t()], (map() -> any())) ::
           :ok | {:error, String.t()}
-  def run(path, project, variables, args, fun \\ fn _event -> :ok end) do
+  def run(path, project, variables, args, fun \\ &ignore/1),
+    do: path |> command(project) |> exec(variables, args, fun)
+
+  defp ignore(_event), do: :ok
+
+  @doc """
+  How to run Compose for the file in a folder.
+  """
+  @spec command(Path.t(), String.t()) :: command()
+  def command(path, project) do
+    file = ["--file", Path.join(path, "docker-compose.yml")]
+    %{cd: path, options: ["--project-name", project] ++ project_directory(path) ++ file}
+  end
+
+  @doc """
+  Like `run/5`, with the options to use before the Compose command.
+  """
+  @spec exec(command(), map(), [String.t()], (map() -> any())) :: :ok | {:error, String.t()}
+  def exec(%{cd: cd, options: options}, variables, args, fun \\ &ignore/1) do
     [command | command_args] = Application.fetch_env!(:host, Host.Apps)[:compose]
 
     case System.find_executable(command) do
@@ -26,18 +47,14 @@ defmodule Host.Apps.Compose do
         {:error, "#{command} is not installed"}
 
       executable ->
-        options =
-          ["--progress", "json", "--project-name", project] ++
-            project_directory(path) ++ ["--file"]
-
         port =
           Port.open({:spawn_executable, executable}, [
             :binary,
             :exit_status,
             :stderr_to_stdout,
             {:line, @max_line},
-            args: command_args ++ options ++ [Path.join(path, "docker-compose.yml") | args],
-            cd: path,
+            args: command_args ++ ["--progress", "json"] ++ options ++ args,
+            cd: cd,
             env:
               for {name, value} <- environment(variables) do
                 {to_charlist(name), if(value, do: to_charlist(value), else: false)}
@@ -49,24 +66,59 @@ defmodule Host.Apps.Compose do
   end
 
   @doc """
-  Runs a Compose command that has an answer, for a file that isn't installed.
+  Downloads images, calling `report` with the percentage that is done.
+
+  The layers are all known early on, but their sizes only once they start
+  downloading. So every layer counts the same.
   """
-  @spec output(Path.t(), String.t(), map(), [String.t()]) ::
+  @spec pull(command(), map(), [String.t()], (0..100 -> any())) :: :ok | {:error, String.t()}
+  def pull(command, variables, args, report) do
+    layers = :ets.new(:layers, [:private])
+    highest = :counters.new(1, [])
+
+    try do
+      exec(command, variables, args, fn
+        %{"parent_id" => parent, "id" => layer} = event ->
+          percent = if event["status"] == "Done", do: 100, else: event["percent"] || 0
+          :ets.insert(layers, {{parent, layer}, percent})
+          percents = for {_layer, percent} <- :ets.tab2list(layers), do: percent
+          percent = div(Enum.sum(percents), length(percents))
+
+          # A layer that shows up late would otherwise move the progress back
+          report.(
+            :counters.get(highest, 1)
+            |> max(percent)
+            |> tap(&:counters.put(highest, 1, &1))
+          )
+
+        _event ->
+          :ok
+      end)
+    after
+      :ets.delete(layers)
+    end
+  end
+
+  @doc """
+  Runs a Compose command that has an answer. A file is needed for its errors.
+  """
+  @spec output(command(), map(), [String.t()], Path.t()) ::
           {:ok, String.t()} | {:error, String.t()}
-  def output(path, project, variables, args) do
+  def output(%{cd: cd, options: options}, variables, args, errors) do
     [command | command_args] = Application.fetch_env!(:host, Host.Apps)[:compose]
-    options = ["--project-name", project, "--file", "docker-compose.yml"]
 
     # Warnings would otherwise be in the middle of the answer
-    script = ~s(exec "$@" 2> .errors)
+    script = ~s(errors=$1; shift; exec "$@" 2> "$errors")
 
     if System.find_executable(command) do
-      case System.cmd("sh", ["-c", script, "sh", command | command_args ++ options ++ args],
-             cd: path,
+      case System.cmd(
+             "sh",
+             ["-c", script, "sh", errors, command | command_args ++ options ++ args],
+             cd: cd,
              env: environment(variables) |> Enum.to_list()
            ) do
         {output, 0} -> {:ok, output}
-        {_output, status} -> {:error, error(path, status)}
+        {_output, status} -> {:error, error(errors, status)}
       end
     else
       {:error, "#{command} is not installed"}
@@ -76,17 +128,16 @@ defmodule Host.Apps.Compose do
   @doc """
   The last lines that a service logged.
   """
-  @spec last_logs(Path.t(), String.t(), map(), String.t()) :: String.t()
-  def last_logs(path, project, variables, service) do
+  @spec last_logs(command(), map(), String.t()) :: String.t()
+  def last_logs(%{cd: cd, options: options}, variables, service) do
     [command | command_args] = Application.fetch_env!(:host, Host.Apps)[:compose]
 
     args =
-      ["--project-name", project, "--file", "docker-compose.yml", "logs"] ++
-        ["--no-color", "--no-log-prefix", "--tail", "5", service]
+      options ++ ["logs", "--no-color", "--no-log-prefix", "--tail", "5", service]
 
     {output, _status} =
       System.cmd(command, command_args ++ args,
-        cd: path,
+        cd: cd,
         env: environment(variables) |> Enum.to_list(),
         stderr_to_stdout: true
       )
@@ -94,9 +145,8 @@ defmodule Host.Apps.Compose do
     output |> String.replace_invalid() |> String.trim() |> String.slice(0, 2_000)
   end
 
-  defp error(path, status) do
-    path
-    |> Path.join(".errors")
+  defp error(errors, status) do
+    errors
     |> File.read!()
     |> String.split("\n", trim: true)
     |> Enum.reject(&(&1 =~ "level=warning"))
@@ -105,7 +155,7 @@ defmodule Host.Apps.Compose do
         "Exited with code #{status}"
 
       lines ->
-        lines |> Enum.join("\n") |> String.replace("#{path}/docker-compose.yml", "the file")
+        Enum.join(lines, "\n")
     end
   end
 

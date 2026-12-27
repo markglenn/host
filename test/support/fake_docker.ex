@@ -10,7 +10,12 @@ defmodule Host.FakeDocker do
 
   @spec start((String.t(), String.t() -> {pos_integer(), any()})) :: :ok
   def start(respond) do
-    path = Path.join(System.tmp_dir!(), "host-#{System.unique_integer([:positive])}.sock")
+    path =
+      Path.join(
+        System.tmp_dir!(),
+        "host-#{System.pid()}-#{System.unique_integer([:positive])}.sock"
+      )
+
     {:ok, listener} = :gen_tcp.listen(0, [:binary, active: false, ifaddr: {:local, path}])
     test = self()
     start_supervised!({Task, fn -> accept(listener, respond, test) end})

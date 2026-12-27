@@ -124,7 +124,7 @@ defmodule Host.Apps.ComposeFile do
   defp run(path, project, values, app, choices) do
     with {:ok, variables} <- variables(path, project) do
       with {:ok, json} <-
-             Compose.output(path, project, values, ["config", "--format", "json"]),
+             output(path, project, values, ["config", "--format", "json"]),
            {:ok, config} <- Jason.decode(json),
            :ok <- validate_config(config, path),
            {:ok, review} <- describe(config, path, app, choices) do
@@ -138,9 +138,17 @@ defmodule Host.Apps.ComposeFile do
     end
   end
 
+  defp output(path, project, values, args) do
+    file = Path.join(path, "docker-compose.yml")
+    command = %{cd: path, options: ["--project-name", project, "--file", file]}
+
+    with {:error, message} <- Compose.output(command, values, args, Path.join(path, ".errors")),
+         do: {:error, String.replace(message, file, "the file")}
+  end
+
   defp variables(path, project) do
     with {:ok, json} <-
-           Compose.output(path, project, %{}, ["config", "--variables", "--format", "json"]) do
+           output(path, project, %{}, ["config", "--variables", "--format", "json"]) do
       case Jason.decode(json) do
         {:ok, variables} when is_map(variables) ->
           {:ok,

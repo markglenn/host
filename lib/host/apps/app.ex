@@ -28,6 +28,7 @@ defmodule Host.Apps.App do
     variables: %{},
     chosen_folders: %{},
     chosen_ports: %{},
+    adopted: nil,
     source: :host,
     categories: [],
     folders: []
@@ -47,7 +48,8 @@ defmodule Host.Apps.App do
           variables: map(),
           chosen_folders: Host.Apps.ComposeFile.choices(),
           chosen_ports: Host.Apps.ComposeFile.port_choices(),
-          source: :host | :linuxserver | :compose,
+          source: :host | :linuxserver | :compose | :adopted,
+          adopted: map() | nil,
           categories: [String.t()],
           folders: [String.t()],
           setup_url: String.t() | nil,
@@ -150,6 +152,7 @@ defmodule Host.Apps.App do
     with :ok <- validate_id(manifest["id"], path),
          :ok <- validate_texts(manifest, ~w(name version tagline)),
          :ok <- validate_port(manifest["port"], manifest["source"]),
+         :ok <- validate_adopted(manifest["source"], manifest["adopted"]),
          {:ok, login} <- login(manifest["login"]) do
       {:ok,
        %__MODULE__{
@@ -171,6 +174,7 @@ defmodule Host.Apps.App do
          folders: manifest["folders"] || [],
          chosen_folders: manifest["chosen_folders"] || %{},
          chosen_ports: manifest["chosen_ports"] || %{},
+         adopted: manifest["adopted"],
          login: login
        }}
     end
@@ -192,12 +196,25 @@ defmodule Host.Apps.App do
 
   defp source("linuxserver"), do: :linuxserver
   defp source("compose"), do: :compose
+  defp source("adopted"), do: :adopted
   defp source(_other), do: :host
 
   # The file of the user says which ports it has, if any
-  defp validate_port(_port, "compose"), do: :ok
+  defp validate_port(_port, source) when source in ["compose", "adopted"], do: :ok
   defp validate_port(port, _source) when port in 1024..65_535, do: :ok
   defp validate_port(_port, _source), do: {:error, "port must be from 1024 to 65535"}
+
+  defp validate_adopted("adopted", %{
+         "project" => project,
+         "dir" => dir,
+         "files" => [_ | _],
+         "env_files" => env_files
+       })
+       when is_binary(project) and is_binary(dir) and is_list(env_files),
+       do: :ok
+
+  defp validate_adopted("adopted", _adopted), do: {:error, "must say where its files are"}
+  defp validate_adopted(_source, _adopted), do: :ok
 
   defp login(nil), do: {:ok, nil}
 

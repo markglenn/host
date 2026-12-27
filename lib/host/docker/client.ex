@@ -228,6 +228,21 @@ defmodule Host.Docker.Client do
   end
 
   @doc """
+  Gives an image a name, which another image may have now.
+  """
+  @spec tag_image(String.t(), String.t()) :: :ok | {:error, String.t()}
+  def tag_image(id, name) do
+    # A colon before the last slash is of a port
+    [_, repo, tag] =
+      Regex.run(
+        ~r{\A(.+?)(?::([^:/]+))?\z},
+        name <> if(name =~ ~r{:[^:/]+\z}, do: "", else: ":latest")
+      )
+
+    client() |> Tesla.post("/images/#{id}/tag", nil, query: [repo: repo, tag: tag]) |> result()
+  end
+
+  @doc """
   Deletes a container with its unnamed volumes, if it is there.
   """
   @spec delete_container(String.t()) :: :ok | {:error, String.t()}

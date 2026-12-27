@@ -24,7 +24,9 @@ defmodule HostWeb.Router do
 
       live "/store", StoreLive.Index, :index
       live "/store/new", StoreLive.Compose, :new
+      live "/store/adopt", StoreLive.Adopt, :adopt
       live "/store/:id", StoreLive.Index, :show
+      live "/store/:id/files", StoreLive.Files, :edit
       live "/store/:id/edit", StoreLive.Compose, :edit
 
       live "/manage", ContainerLive.Index, :index

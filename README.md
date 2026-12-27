@@ -150,6 +150,12 @@ Host runs a copy of the file with the variables filled in. You can pick another 
 
 "Edit" on the app's page changes all of this later, and is how to update such an app. If a container stops within a few seconds, Host goes back to the old file and images. It doesn't undo changes to the app's data, so make a backup first.
 
+### Adopting apps
+
+"Adopt apps" in the store lists what already runs with Docker Compose. Host can then update it and edit its files. They stay where they are, nothing restarts, and "Stop managing" leaves everything as it is. You can keep using `docker compose` yourself, as Host reads the files again every time.
+
+Updating or saving a file downloads the newest images and restarts what changed. Host goes back to the old files and images when a container stops within a few seconds. Images that you build yourself aren't updated, and Host can't make backups of adopted apps yet. When Host runs in a container, it needs access to the folder of the app, and may write there to edit its files.
+
 ### Backups
 
 An app's page in the store can back it up, and go back to a backup. A backup has the app's volumes, what it keeps in its own folder, its settings and its version. It doesn't have the folders that you connected. The app is stopped while its volumes are copied, as a copy of a database that is in use may not work.

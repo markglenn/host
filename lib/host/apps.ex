@@ -12,6 +12,7 @@ defmodule Host.Apps do
 
   require Logger
 
+  alias Host.Apps.Adopted
   alias Host.Apps.App
   alias Host.Apps.Backup
   alias Host.Apps.Compose
@@ -20,6 +21,7 @@ defmodule Host.Apps do
   alias Host.Apps.LinuxServer
   alias Host.Apps.Mounts
   alias Host.Apps.Operation
+  alias Host.Apps.Project
   alias Host.Containers
   alias Host.Containers.Container
   alias Host.Docker.Client
@@ -51,7 +53,14 @@ defmodule Host.Apps do
   Lists the installed apps, in the version that is installed.
   """
   @spec list_installed() :: [App.t()]
-  def list_installed, do: read_apps(config(:data_dir))
+  def list_installed,
+    do: Enum.reject(read_apps(config(:data_dir)), &(&1.source == :adopted))
+
+  @doc """
+  Lists the Compose projects that Host manages, but didn't install.
+  """
+  @spec list_adopted() :: [App.t()]
+  def list_adopted, do: Enum.filter(read_apps(config(:data_dir)), &(&1.source == :adopted))
 
   @doc """
   The apps being installed or uninstalled, with their progress.
@@ -62,7 +71,9 @@ defmodule Host.Apps do
   @doc """
   The name of the app's Compose project, prefixed to stay clear of others.
   """
-  @spec project(App.id()) :: String.t()
+  @spec project(App.id() | App.t()) :: String.t()
+  def project(%App{source: :adopted, adopted: adopted}), do: adopted["project"]
+  def project(%App{id: id}), do: project(id)
   def project(id), do: "host-" <> id
 
   @doc """
@@ -332,10 +343,10 @@ defmodule Host.Apps do
         :ok
 
       # A page of the store
-      id == "new" ->
+      id in ["new", "adopt"] ->
         {:error, "Use another name"}
 
-      find(list_installed(), id) ->
+      find(list_installed() ++ list_adopted(), id) ->
         {:error, "There is already an app named #{name}"}
 
       find(list_catalog(), id) ->
@@ -579,7 +590,11 @@ defmodule Host.Apps do
 
   # An app that was stopped by the user shouldn't start by changing it
   defp up(id) do
-    ["up", if(stopped?(id), do: "--no-start", else: "--detach"), "--remove-orphans"]
+    [
+      "up",
+      if(Project.stopped?(project(id)), do: "--no-start", else: "--detach"),
+      "--remove-orphans"
+    ]
   end
 
   @doc """
@@ -645,6 +660,8 @@ defmodule Host.Apps do
   """
   @spec resume_interrupted() :: :ok
   def resume_interrupted do
+    Adopted.resume_interrupted()
+
     Enum.each(Backup.list_interrupted(), fn
       {id, {:backup, running?}} ->
         Logger.warning("Host was stopped while it made a backup of #{id}")
@@ -1035,7 +1052,8 @@ defmodule Host.Apps do
   defp run_edit(app, progress, report) do
     path = app_dir(app.id)
     previous = read_files(path)
-    start? = not stopped?(app.id)
+    images = Project.images(project(app.id))
+    start? = not Project.stopped?(project(app.id))
     up = up(app.id)
 
     result =
@@ -1062,10 +1080,12 @@ defmodule Host.Apps do
         :ok
 
       {:not_replaced, message} ->
+        Project.restore_images(images)
         write_files!(path, previous)
         {:error, message}
 
       {:error, message} ->
+        Project.restore_images(images)
         write_files!(path, previous)
 
         case compose(app.id, read_variables(app.id), up) do
@@ -1075,43 +1095,9 @@ defmodule Host.Apps do
     end
   end
 
-  # Docker is done when a container was started, also when it stops right after
-  defp check_started(app, waited \\ 0) do
-    with {:ok, containers} <- Containers.fetch_containers() do
-      failed =
-        Enum.find(containers, fn container ->
-          container.compose_project == project(app.id) and
-            (container.raw["State"] in ["restarting", "dead"] or
-               to_string(container.raw["Status"]) =~ ~r/\AExited \([^0]/)
-        end)
-
-      cond do
-        failed ->
-          service = failed.raw["Labels"]["com.docker.compose.service"]
-          logs = Compose.last_logs(app_dir(app.id), project(app.id), app.variables, service)
-          {:error, String.trim("#{service} stopped right after it was started\n#{logs}")}
-
-        waited >= config(:start_check) ->
-          :ok
-
-        true ->
-          Process.sleep(500)
-          check_started(app, waited + 500)
-      end
-    else
-      {:error, reason} -> {:error, Client.error_message(reason)}
-    end
-  end
-
-  defp stopped?(id) do
-    case Containers.fetch_containers() do
-      {:ok, containers} ->
-        containers = Enum.filter(containers, &(&1.compose_project == project(id)))
-        containers != [] and Enum.all?(containers, &(Container.state(&1) == :stopped))
-
-      {:error, _reason} ->
-        false
-    end
+  defp check_started(app) do
+    command = Compose.command(app_dir(app.id), project(app.id))
+    Project.check_started(project(app.id), &Compose.last_logs(command, app.variables, &1))
   end
 
   # Every update would otherwise take up more space. The images of other sources
@@ -1149,37 +1135,11 @@ defmodule Host.Apps do
     end
   end
 
-  # The layers are all known early on, but their sizes only once they start
-  # downloading. So every layer counts the same.
   defp pull(id, variables, report),
     do: pull(app_dir(id), project(id), variables, ["pull"], report)
 
-  defp pull(path, project, variables, args, report) do
-    layers = :ets.new(:layers, [:private])
-    highest = :counters.new(1, [])
-
-    try do
-      Compose.run(path, project, variables, args, fn
-        %{"parent_id" => parent, "id" => layer} = event ->
-          percent = if event["status"] == "Done", do: 100, else: event["percent"] || 0
-          :ets.insert(layers, {{parent, layer}, percent})
-          percents = for {_layer, percent} <- :ets.tab2list(layers), do: percent
-          percent = div(Enum.sum(percents), length(percents))
-
-          # A layer that shows up late would otherwise move the progress back
-          report.(
-            :counters.get(highest, 1)
-            |> max(percent)
-            |> tap(&:counters.put(highest, 1, &1))
-          )
-
-        _event ->
-          :ok
-      end)
-    after
-      :ets.delete(layers)
-    end
-  end
+  defp pull(path, project, variables, args, report),
+    do: path |> Compose.command(project) |> Compose.pull(variables, args, report)
 
   defp compose(id, variables, args),
     do: Compose.run(app_dir(id), project(id), variables, args)
@@ -1309,7 +1269,8 @@ defmodule Host.Apps do
 
   defp find(apps, id), do: Enum.find(apps, &(&1.id == id))
 
-  defp app_dir(id), do: Path.join(config(:data_dir), id)
+  @doc false
+  def app_dir(id), do: Path.join(config(:data_dir), id)
 
   defp compose_path(id), do: Path.join(app_dir(id), "docker-compose.yml")
 
