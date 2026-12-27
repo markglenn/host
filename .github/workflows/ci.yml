@@ -1,0 +1,94 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  ELIXIR_VERSION: "1.20.5"
+  OTP_VERSION: "29"
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    env:
+      MIX_ENV: test
+    steps:
+      - uses: actions/checkout@v7
+      - uses: erlef/setup-beam@v1
+        with:
+          elixir-version: ${{ env.ELIXIR_VERSION }}
+          otp-version: ${{ env.OTP_VERSION }}
+      - uses: actions/cache@v6
+        with:
+          path: |
+            deps
+            _build
+          key: test-${{ env.OTP_VERSION }}-${{ env.ELIXIR_VERSION }}-${{ hashFiles('mix.lock') }}
+      - run: mix deps.get --check-locked
+      - run: mix format --check-formatted
+      - run: mix test
+
+  # Built on an older system, as a release only runs on the same or a newer one
+  release:
+    strategy:
+      matrix:
+        include:
+          - runner: ubuntu-22.04
+            arch: x86_64
+          - runner: ubuntu-22.04-arm
+            arch: aarch64
+    runs-on: ${{ matrix.runner }}
+    env:
+      MIX_ENV: prod
+    steps:
+      - uses: actions/checkout@v7
+      - uses: erlef/setup-beam@v1
+        with:
+          elixir-version: ${{ env.ELIXIR_VERSION }}
+          otp-version: ${{ env.OTP_VERSION }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+      - name: Check that the tag is the version in mix.exs
+        if: github.ref_type == 'tag'
+        run: |
+          grep -qF "version: \"${GITHUB_REF_NAME#v}\"" mix.exs
+      - run: mix deps.get --only prod --check-locked
+      - run: npm ci --prefix assets
+      - run: mix do assets.setup + compile + assets.deploy
+      - run: mix release
+      - name: Check that it starts
+        run: |
+          PHX_SERVER=true DATABASE_PATH="$RUNNER_TEMP/host.db" SECRET_KEY_BASE="$(openssl rand -hex 32)" \
+            _build/prod/rel/host/bin/host start &
+          curl -fsS --retry 20 --retry-delay 1 --retry-connrefused -o /dev/null http://localhost:5000
+      - name: Pack
+        run: |
+          name="host-linux-${{ matrix.arch }}.tar.gz"
+          mv _build/prod/host-*.tar.gz "$name"
+          sha256sum "$name" > "$name.sha256"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: host-linux-${{ matrix.arch }}
+          path: host-linux-*
+
+  publish:
+    if: github.ref_type == 'tag'
+    needs: [test, release]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          merge-multiple: true
+      - run: gh release create "$GITHUB_REF_NAME" host-linux-* --verify-tag --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}

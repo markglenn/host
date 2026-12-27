@@ -9,7 +9,8 @@ defmodule Host.MixProject do
       elixirc_paths: elixirc_paths(Mix.env()),
       start_permanent: Mix.env() == :prod,
       aliases: aliases(),
-      deps: deps()
+      deps: deps(),
+      releases: [host: [include_executables_for: [:unix], steps: [:assemble, :tar]]]
     ]
   end
 

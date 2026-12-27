@@ -16,7 +16,28 @@ Open a terminal in a container:
 
 ![A shell in a container](docs/screenshots/terminal.webp)
 
-## Getting started
+## Install on a server
+
+There is no release yet, so for now you need to [build one yourself](#development) and give its file to `install.sh`. Once there is, this is how to install it.
+
+This needs Linux with systemd, and [Docker](https://docs.docker.com/engine/install) with its Compose plugin. Run it with `sudo` as the user that Host should run as, as apps get access to folders of that user:
+
+```sh
+curl -fsSLO https://raw.githubusercontent.com/markglenn/host/main/install.sh
+sudo sh install.sh
+```
+
+Host is then at [`localhost:5000`](http://localhost:5000), and starts with the machine. Run the script again to update it. When the new version doesn't start, the previous one is put back.
+
+**Host has no login yet.** Anyone who can open it controls the machine, so it can only be opened from the machine itself. To use it from another one, make a tunnel with `ssh -L 5000:localhost:5000 your-server`. On a network that you trust, you can instead change these settings in `/etc/host/host.env`, and run `sudo systemctl restart host`:
+
+  * `BIND`: the address to listen on, `0.0.0.0` for all
+  * `PHX_HOST`: the names and addresses that you open Host with in the browser, separated by commas
+  * `APPS_BIND`: the same as `BIND`, for the apps that you install
+
+Host keeps its data in `/var/lib/host`, and its log is in `journalctl -u host`. To remove it, run `sudo sh install.sh --uninstall`. That keeps the data, the settings, and the apps that you installed.
+
+## Development
 
 To start your Phoenix server:
 
@@ -24,6 +45,8 @@ To start your Phoenix server:
   * Start Phoenix endpoint with `mix phx.server` or inside IEx with `iex -S mix phx.server`
 
 Now you can visit [`localhost:5000`](http://localhost:5000) from your browser.
+
+To release a version, change it in `mix.exs`, and push a tag with the same version, such as `v0.1.0`. GitHub then tests, builds and publishes it. To install a build of your own, run `MIX_ENV=prod mix do assets.deploy + release` and give the `.tar.gz` file in `_build/prod` to `install.sh`.
 
 ## Database
 
@@ -46,8 +69,6 @@ Installed apps are updated from the store, to the version in the catalog. An upd
 Containers are named by their `host.name` label. Add `host.helper: "true"` to those that shouldn't be on the home screen, such as a database. Keep data in named volumes, so it can be kept when the app is uninstalled.
 
 Installed apps are in `apps_dev` in development. In production they are in `apps` next to the database, or in `APPS_PATH`. Apps can only be opened from the machine itself, unless `APPS_BIND` is set to another address, such as `0.0.0.0`. Host has no login yet, so don't expose it to a network you don't trust.
-
-Ready to run in production? Please [check our deployment guides](https://hexdocs.pm/phoenix/deployment.html).
 
 ## Learn more
 

@@ -52,21 +52,22 @@ if config_env() == :prod do
       You can generate one by calling: mix phx.gen.secret
       """
 
-  host = System.get_env("PHX_HOST") || "example.com"
   port = String.to_integer(System.get_env("PORT") || "5000")
+
+  # The names and addresses that Host is opened with in the browser. The first is
+  # the main one. Others can't connect, as a website could otherwise pose as Host.
+  hosts = String.split(System.get_env("PHX_HOST") || "localhost", ",", trim: true)
+
+  # There is no login, so other machines only get access when this is changed
+  {:ok, ip} =
+    (System.get_env("BIND") || "127.0.0.1") |> String.to_charlist() |> :inet.parse_address()
 
   config :host, :dns_cluster_query, System.get_env("DNS_CLUSTER_QUERY")
 
   config :host, HostWeb.Endpoint,
-    url: [host: host, port: 443, scheme: "https"],
-    http: [
-      # Enable IPv6 and bind on all interfaces.
-      # Set it to  {0, 0, 0, 0, 0, 0, 0, 1} for local network only access.
-      # See the documentation on https://hexdocs.pm/bandit/Bandit.html#t:options/0
-      # for details about using IPv6 vs IPv4 and loopback vs public addresses.
-      ip: {0, 0, 0, 0, 0, 0, 0, 0},
-      port: port
-    ],
+    url: [host: hd(hosts), port: port],
+    check_origin: Enum.map(Enum.uniq(hosts ++ ["localhost", "127.0.0.1"]), &"//#{&1}"),
+    http: [ip: ip, port: port],
     secret_key_base: secret_key_base
 
   # ## SSL Support

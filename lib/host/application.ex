@@ -10,6 +10,8 @@ defmodule Host.Application do
     children = [
       HostWeb.Telemetry,
       Host.Repo,
+      # A release has no Mix to run the migrations with
+      {Ecto.Migrator, repos: [Host.Repo], skip: is_nil(System.get_env("RELEASE_NAME"))},
       {DNSCluster, query: Application.get_env(:host, :dns_cluster_query) || :ignore},
       {Phoenix.PubSub, name: Host.PubSub},
       # Start the Finch HTTP client for sending emails
