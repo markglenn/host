@@ -1,4 +1,9 @@
-# Host
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/logo/dark.svg">
+    <img src="docs/logo/light.svg" alt="Host" height="80">
+  </picture>
+</h1>
 
 A web dashboard for the Docker containers on a home server. Open your apps, install new ones from a store, and see what needs attention.
 

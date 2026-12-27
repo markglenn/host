@@ -295,6 +295,7 @@ defmodule HostWeb.SettingsLive do
   defp section(%{id: "about"} = assigns) do
     ~H"""
     <.intro title="About">A dashboard for the containers on your own server.</.intro>
+    <HostWeb.Logo.logo class="mb-6 h-14 w-auto self-start" />
     <dl class="card max-w-[640px] divide-y divide-ink/10 px-5">
       <div :for={{name, value} <- @facts} class="flex min-h-[52px] items-center justify-between gap-4">
         <dt class="text-soft">{name}</dt>
