@@ -12,6 +12,7 @@ config :host, Host.Repo,
 
 # The app store runs a script in place of Docker
 config :host, Host.Apps,
+  docker: Path.expand("../test/support/fake_compose.sh", __DIR__),
   compose: [Path.expand("../test/support/fake_compose.sh", __DIR__)],
   linuxserver_url: nil,
   linuxserver_cache: Path.expand("../test/support/linuxserver.json", __DIR__),

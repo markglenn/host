@@ -38,6 +38,16 @@ defmodule Host.Apps.Compose do
     end
   end
 
+  @doc """
+  Removes an image, unless a container still uses it.
+  """
+  @spec remove_image(Path.t(), String.t()) :: :ok
+  def remove_image(path, image) do
+    docker = Application.fetch_env!(:host, Host.Apps)[:docker]
+    System.cmd(docker, ["image", "rm", image], cd: path, stderr_to_stdout: true)
+    :ok
+  end
+
   defp receive_output(port, fun, last_message) do
     receive do
       {^port, {:data, {_eol, line}}} ->

@@ -1,8 +1,14 @@
 #!/bin/sh
 # Stands in for `docker compose`. It keeps its arguments in a file next to the
 # app's folder. It can't pull the image of the broken app, or start an app with
-# a folder named unmountable.
+# a folder named unmountable. It also stands in for `docker`.
 echo "$*" >> "../$(basename "$PWD").log"
+
+# Lets a test have one version that can't be pulled
+if [ -e ../unavailable ] && echo "$*" | grep -q " pull$"; then
+  echo "manifest unknown"
+  exit 1
+fi
 
 case "$*" in
   *"--project-name host-broken"*" pull")

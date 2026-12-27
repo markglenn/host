@@ -88,6 +88,37 @@ defmodule HostWeb.StoreLiveTest do
     refute has_element?(view, "#folders", Path.join(root, "Shows"))
   end
 
+  test "updates apps", %{conn: conn} do
+    data_dir = Application.fetch_env!(:host, Apps)[:data_dir]
+
+    for id <- ["working", "sonarr"] do
+      :ok = Apps.install(id)
+      assert_receive {:app_finished, ^id, :install, :ok}, 5_000
+    end
+
+    make_older = fn id ->
+      manifest = Path.join([data_dir, id, "app.yml"])
+      version = Enum.find(Apps.list_installed(), &(&1.id == id)).version
+      File.write!(manifest, manifest |> File.read!() |> String.replace(version, "0.9"))
+    end
+
+    Enum.each(["working", "sonarr"], make_older)
+
+    {:ok, view, _html} = live(conn, ~p"/store")
+    assert has_element?(view, "#updates", "2 updates available")
+    assert has_element?(view, "#app-working", "Update available")
+    view |> element("button", "Update all") |> render_click()
+    assert_receive {:app_finished, "working", :update, :ok}, 5_000
+    assert_receive {:app_finished, "sonarr", :update, :ok}, 5_000
+    refute has_element?(view, "#updates")
+
+    make_older.("working")
+    {:ok, view, _html} = live(conn, ~p"/store/working")
+    view |> element("#update button", "Update") |> render_click()
+    assert_receive {:app_finished, "working", :update, :ok}, 5_000
+    refute has_element?(view, "#update")
+  end
+
   test "goes to the store for an unknown app", %{conn: conn} do
     assert {:error, {:live_redirect, %{to: "/store"}}} = live(conn, ~p"/store/unknown")
   end

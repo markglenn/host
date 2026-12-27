@@ -6,4 +6,5 @@ description: >-
   Write down a thought in Markdown and find it again by tag or date. You create
   an account when you first open it.
 website: https://usememos.com
+changes_url: https://github.com/usememos/memos/releases
 port: 5230

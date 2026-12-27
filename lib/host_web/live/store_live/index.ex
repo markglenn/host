@@ -59,6 +59,16 @@ defmodule HostWeb.StoreLive.Index do
      socket |> clear_error(id) |> put_result(id, Apps.install(id, socket.assigns.mounts))}
   end
 
+  def handle_event("update", %{"id" => id}, socket),
+    do: {:noreply, socket |> clear_error(id) |> put_result(id, Apps.update(id))}
+
+  def handle_event("update-all", _params, socket) do
+    {:noreply,
+     Enum.reduce(updatable(socket.assigns), socket, fn app, socket ->
+       socket |> clear_error(app.id) |> put_result(app.id, Apps.update(app.id))
+     end)}
+  end
+
   def handle_event("pick-folder", %{"target" => target}, socket),
     do: {:noreply, assign(socket, :picking, target)}
 
@@ -127,7 +137,18 @@ defmodule HostWeb.StoreLive.Index do
       |> Enum.uniq_by(& &1.id)
       |> Enum.sort_by(&String.downcase(&1.name))
 
-    assign(socket, apps: apps, installed: Map.new(installed, &{&1.id, &1}))
+    assign(socket,
+      apps: apps,
+      installed: Map.new(installed, &{&1.id, &1}),
+      updates: Apps.list_updates()
+    )
+  end
+
+  # The apps that can be updated and aren't being changed already
+  defp updatable(%{apps: apps, updates: updates, operations: operations}) do
+    Enum.filter(apps, fn app ->
+      match?({:available, _}, updates[app.id]) and not is_map_key(operations, app.id)
+    end)
   end
 
   # A search is for every app, whichever category is selected
@@ -183,7 +204,12 @@ defmodule HostWeb.StoreLive.Index do
 
   @impl true
   def render(assigns) do
-    assigns = assign(assigns, selected: selected(assigns), visible: visible(assigns))
+    assigns =
+      assign(assigns,
+        selected: selected(assigns),
+        visible: visible(assigns),
+        updatable: updatable(assigns)
+      )
 
     ~H"""
     <main class="panel flex w-full max-w-[1296px] flex-col gap-5 px-5 py-6 sm:px-7">
@@ -196,6 +222,7 @@ defmodule HostWeb.StoreLive.Index do
         app={@selected}
         installed={@installed[@selected.id]}
         operation={@operations[@selected.id]}
+        update={@updates[@selected.id]}
         error={@errors[@selected.id]}
         container={container(@containers, @selected)}
         host={@host}
@@ -240,6 +267,27 @@ defmodule HostWeb.StoreLive.Index do
             </select>
           </form>
         </div>
+        <section
+          :if={@updatable != []}
+          id="updates"
+          class="card mt-5 flex flex-wrap items-center gap-x-5 gap-y-3 px-5 py-4"
+        >
+          <div class="min-w-0 flex-[1_1_300px]">
+            <h2 class="font-semibold">
+              {if length(@updatable) == 1, do: "1 update", else: "#{length(@updatable)} updates"} available
+            </h2>
+            <p class="mt-1">
+              <.link
+                :for={app <- @updatable}
+                patch={~p"/store/#{app.id}"}
+                class="mr-4 inline-flex min-h-[32px] items-center underline"
+              >
+                {app.name}
+              </.link>
+            </p>
+          </div>
+          <.button type="button" phx-click="update-all">Update all</.button>
+        </section>
         <p :if={@visible == []} class="mt-5 text-soft">No apps found.</p>
         <div class="mt-5 grid grid-cols-[repeat(auto-fill,minmax(min(340px,100%),1fr))] gap-4">
           <.link
@@ -260,6 +308,8 @@ defmodule HostWeb.StoreLive.Index do
                     {progress_text(operation)}
                   <% @errors[app.id] -> %>
                     <span class="text-warn">Something went wrong</span>
+                  <% match?({:available, _}, @updates[app.id]) -> %>
+                    <span class="text-warn">Update available</span>
                   <% @installed[app.id] -> %>
                     <span class="text-ok">Installed</span>
                   <% true -> %>
@@ -276,6 +326,7 @@ defmodule HostWeb.StoreLive.Index do
   attr :app, Apps.App, required: true
   attr :installed, :any, required: true
   attr :operation, :any, required: true
+  attr :update, :any, required: true
   attr :error, :any, required: true
   attr :container, :any, required: true
   attr :host, :string, required: true
@@ -352,6 +403,36 @@ defmodule HostWeb.StoreLive.Index do
       <p class="font-medium text-warn">Something went wrong</p>
       <p class="mt-1 font-mono text-sm [overflow-wrap:anywhere]">{@error}</p>
     </div>
+
+    <section
+      :if={@update && !@operation}
+      id="update"
+      class="card flex flex-wrap items-center gap-x-5 gap-y-3 px-5 py-4"
+    >
+      <% {status, new} = @update %>
+      <div class="min-w-0 flex-[1_1_300px]">
+        <h2 class="font-semibold">Version {new.version} is available</h2>
+        <p :if={status == :available} class="mt-1 max-w-[70ch] text-soft">
+          Your settings, folders and data are kept. You can't go back to version {@installed.version} afterwards, so make a backup first of data you can't lose.
+        </p>
+        <p :if={status == :blocked} class="mt-1 max-w-[70ch] text-soft">
+          You have version {@installed.version}. {@app.name} can't skip a major version, so the
+          store can't update it.
+        </p>
+        <a
+          :if={new.changes_url}
+          href={new.changes_url}
+          target="_blank"
+          rel="noopener"
+          class="mt-1 inline-flex min-h-[32px] items-center underline"
+        >
+          What's new
+        </a>
+      </div>
+      <.button :if={status == :available} type="button" phx-click="update" phx-value-id={@app.id}>
+        Update
+      </.button>
+    </section>
 
     <section
       :if={@confirm_uninstall && @installed && !@operation}

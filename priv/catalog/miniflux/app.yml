@@ -6,6 +6,7 @@ description: >-
   Follow blogs and news sites in one place, without ads or trackers. Runs with
   its own PostgreSQL database.
 website: https://miniflux.app
+changes_url: https://github.com/miniflux/v2/releases
 port: 8080
 login:
   username: admin

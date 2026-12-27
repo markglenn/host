@@ -150,6 +150,8 @@ defmodule Host.Apps.LinuxServer do
         setup_url: https(config["application_setup"]),
         logo: if(extra["logo"] != false, do: https(image["project_logo"])),
         note: extra["note"],
+        changes_url: changes_url(image),
+        major_steps: extra["major_steps"] == true,
         folders: folders(config),
         login: login(extra["login"], desktop?)
       }
@@ -289,6 +291,10 @@ defmodule Host.Apps.LinuxServer do
   defp more_than_a_sentence?(description), do: length(sentences(String.trim(description))) > 1
 
   defp sentences(text), do: String.split(text, ~r/(?<=[.!?])\s|\n/, parts: 2)
+
+  defp changes_url(image) do
+    if url = https(image["github_url"]), do: String.trim_trailing(url, "/") <> "/releases"
+  end
 
   defp https("https://" <> _ = url), do: url
   defp https(_url), do: nil

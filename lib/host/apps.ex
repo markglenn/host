@@ -17,6 +17,8 @@ defmodule Host.Apps do
   alias Host.Apps.LinuxServer
   alias Host.Apps.Mounts
   alias Host.Apps.Operation
+  alias Host.Containers
+  alias Host.Containers.Container
   alias Host.Folders
   alias Phoenix.PubSub
 
@@ -116,6 +118,39 @@ defmodule Host.Apps do
     end
   end
 
+  @doc """
+  The installed apps that have another version in the catalog, and whether they
+  can be updated to it.
+  """
+  @spec list_updates() :: %{App.id() => {:available | :blocked, App.t()}}
+  def list_updates do
+    catalog = Map.new(list_catalog(), &{&1.id, &1})
+
+    for installed <- list_installed(),
+        update = App.update(installed, catalog[installed.id]),
+        into: %{},
+        do: {installed.id, {update, catalog[installed.id]}}
+  end
+
+  @doc """
+  Updates an installed app to the version in the catalog, in the background.
+  """
+  @spec update(App.id()) :: :ok | {:error, :busy | :not_found | String.t()}
+  def update(id) do
+    case list_updates()[id] do
+      {:available, app} ->
+        installed = find(list_installed(), id)
+        progress = %{action: :update, step: :downloading, percent: 0}
+        Operation.start(id, progress, &run_update(installed, app, progress, &1))
+
+      {:blocked, app} ->
+        {:error, "#{app.name} can't skip a major version"}
+
+      nil ->
+        {:error, :not_found}
+    end
+  end
+
   defp validate_mounts(app, mounts) do
     targets = Enum.map(app.folders, &Mounts.target/1)
 
@@ -173,12 +208,7 @@ defmodule Host.Apps do
         variables
       end)
 
-    App.write_compose!(app, path)
-
-    if mounts != %{} do
-      compose = File.read!(compose_path(app.id))
-      File.write!(compose_path(app.id), Mounts.connect(compose, app.folders, mounts))
-    end
+    write_compose!(app, mounts)
 
     downloading = %{progress | step: :downloading, percent: 0}
     report.(downloading)
@@ -195,6 +225,76 @@ defmodule Host.Apps do
         {:error, message}
     end
   end
+
+  defp write_compose!(app, mounts) do
+    App.write_compose!(app, app_dir(app.id))
+
+    if mounts != %{} do
+      compose = File.read!(compose_path(app.id))
+      File.write!(compose_path(app.id), Mounts.connect(compose, app.folders, mounts))
+    end
+  end
+
+  # Until its containers are replaced, the app keeps running while the new
+  # version is downloaded
+  defp run_update(installed, app, progress, report) do
+    env_path = Path.join(app_dir(app.id), ".env")
+    previous = File.read!(compose_path(app.id))
+    previous_env = File.read!(env_path)
+
+    restore = fn ->
+      File.write!(compose_path(app.id), previous)
+      write_private!(env_path, previous_env)
+    end
+
+    # The port and passwords stay, but newer versions can use more variables
+    variables = Map.merge(variables(app), read_variables(app.id))
+    write_private!(env_path, encode_variables(variables))
+    write_compose!(app, connected_folders(installed))
+
+    with :ok <- pull(app.id, variables, &report.(%{progress | percent: &1})) do
+      report.(%{progress | step: :restarting, percent: nil})
+      up = if stopped?(app.id), do: ["up", "--no-start"], else: ["up", "--detach"]
+      up = up ++ ["--remove-orphans"]
+
+      with {:error, message} <- compose(app.id, variables, up) do
+        restore.()
+        compose(app.id, read_variables(app.id), up)
+        {:error, message}
+      else
+        :ok ->
+          App.write_manifest!(app, app_dir(app.id))
+          remove_replaced_image(app, previous)
+      end
+    else
+      {:error, message} ->
+        restore.()
+        {:error, message}
+    end
+  end
+
+  # An app that was stopped by the user shouldn't start by updating it
+  defp stopped?(id) do
+    case Containers.fetch_containers() do
+      {:ok, containers} ->
+        containers = Enum.filter(containers, &(&1.compose_project == project(id)))
+        containers != [] and Enum.all?(containers, &(Container.state(&1) == :stopped))
+
+      {:error, _reason} ->
+        false
+    end
+  end
+
+  # Every update would otherwise take up more space. The images of other sources
+  # are common ones, that could be there for something else.
+  defp remove_replaced_image(%{source: :linuxserver} = app, previous) do
+    with {:ok, %{"services" => %{"server" => %{"image" => image}}}} <- Jason.decode(previous),
+         do: Compose.remove_image(app_dir(app.id), image)
+
+    :ok
+  end
+
+  defp remove_replaced_image(_app, _previous), do: :ok
 
   defp run_uninstall(id, delete_data?) do
     args = ["down", "--remove-orphans"] ++ if(delete_data?, do: ["--volumes"], else: [])

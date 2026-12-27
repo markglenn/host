@@ -22,6 +22,8 @@ defmodule Host.Apps.App do
     :logo,
     :note,
     :login,
+    :changes_url,
+    major_steps: false,
     source: :host,
     categories: [],
     folders: []
@@ -41,6 +43,8 @@ defmodule Host.Apps.App do
           categories: [String.t()],
           folders: [String.t()],
           setup_url: String.t() | nil,
+          changes_url: String.t() | nil,
+          major_steps: boolean(),
           logo: String.t() | nil,
           note: String.t() | nil,
           description: String.t() | nil,
@@ -56,6 +60,36 @@ defmodule Host.Apps.App do
   The category of programs with a desktop, instead of a web page.
   """
   def desktop_category, do: "Desktop apps"
+
+  @doc """
+  What updating an installed app to the one in the catalog would do.
+
+  It is `:blocked` for an app that can't skip a major version, when it would.
+  """
+  @spec update(t(), t() | nil) :: :available | :blocked | nil
+  def update(_installed, nil), do: nil
+  def update(%{version: version}, %{version: version}), do: nil
+
+  # Another package of the same app keeps its data in another way
+  def update(%{source: source}, %{source: other}) when source != other, do: nil
+
+  def update(installed, app) do
+    with true <- app.major_steps,
+         {from, to} when is_integer(from) and is_integer(to) <-
+           {major(installed.version), major(app.version)},
+         true <- to > from + 1 do
+      :blocked
+    else
+      _ -> :available
+    end
+  end
+
+  defp major(version) do
+    case version |> String.trim_leading("v") |> Integer.parse() do
+      {major, _rest} -> major
+      :error -> nil
+    end
+  end
 
   @doc """
   Writes the app's Compose file to a folder.
@@ -109,6 +143,8 @@ defmodule Host.Apps.App do
          description: manifest["description"],
          website: manifest["website"],
          setup_url: manifest["setup_url"],
+         changes_url: manifest["changes_url"],
+         major_steps: manifest["major_steps"] == true,
          logo: manifest["logo"],
          note: manifest["note"],
          source: if(manifest["source"] == "linuxserver", do: :linuxserver, else: :host),

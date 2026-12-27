@@ -7,4 +7,5 @@ description: >-
   walks you through its setup when you first open it. Repositories are cloned
   over HTTP, as SSH is turned off.
 website: https://about.gitea.com
+changes_url: https://github.com/go-gitea/gitea/releases
 port: 3000

@@ -92,6 +92,107 @@ defmodule Host.AppsTest do
     assert ports == Enum.uniq(ports)
   end
 
+  describe "updates" do
+    # Makes it look like an older version was installed
+    defp install_older(id, data_dir, version \\ "0.9") do
+      install(id)
+      path = Path.join(data_dir, id)
+      [app] = Apps.list_installed()
+
+      for file <- ["app.yml", "docker-compose.yml"] do
+        file = Path.join(path, file)
+        File.write!(file, file |> File.read!() |> String.replace(app.version, version))
+      end
+
+      path
+    end
+
+    defp update(id) do
+      assert :ok = Apps.update(id)
+      assert_receive {:app_finished, ^id, :update, result}, 5_000
+      result
+    end
+
+    test "aren't there for the same version" do
+      install("working")
+      assert Apps.list_updates() == %{}
+      assert {:error, :not_found} = Apps.update("working")
+    end
+
+    test "keep the port, passwords and folders", %{data_dir: data_dir} do
+      [root] = Application.fetch_env!(:host, Host.Folders)[:roots]
+      File.mkdir_p!(Path.join(root, "tv"))
+      on_exit(fn -> File.rm_rf!(root) end)
+      tv = %{"/tv" => Path.join(root, "tv")}
+
+      path = install_older("sonarr", data_dir)
+      assert :ok = Apps.connect_folders("sonarr", tv)
+      assert_receive {:app_finished, "sonarr", :connect, :ok}, 5_000
+
+      # As installed by a version of Host that didn't have this variable
+      env = File.read!(Path.join(path, ".env"))
+      File.write!(Path.join(path, ".env"), String.replace(env, ~r/APP_UID=\d+\n/, ""))
+
+      assert %{"sonarr" => {:available, %App{version: version}}} = Apps.list_updates()
+      assert :ok = update("sonarr")
+
+      assert [%App{version: ^version} = app] = Apps.list_installed()
+      assert Apps.list_updates() == %{}
+      assert Apps.connected_folders(app) == tv
+      assert File.read!(Path.join(path, ".env")) == env
+      assert File.read!(Path.join(path, "docker-compose.yml")) =~ "sonarr:#{version}"
+
+      log = commands(data_dir, "sonarr")
+      assert log =~ "image rm lscr.io/linuxserver/sonarr:0.9\n"
+      refute log =~ "down"
+    end
+
+    test "leave the app alone when the download fails", %{data_dir: data_dir} do
+      path = install_older("sonarr", data_dir)
+      files = for file <- ["app.yml", "docker-compose.yml", ".env"], do: Path.join(path, file)
+      before = Enum.map(files, &File.read!/1)
+      File.write!(Path.join(data_dir, "unavailable"), "")
+      log = commands(data_dir, "sonarr")
+
+      assert {:error, "manifest unknown"} = update("sonarr")
+      assert Enum.map(files, &File.read!/1) == before
+
+      # It wasn't restarted
+      assert commands(data_dir, "sonarr") |> String.replace_prefix(log, "") =~ ~r/\A.* pull\n\z/
+      assert %{"sonarr" => {:available, _}} = Apps.list_updates()
+    end
+
+    test "go back when the new version can't start", %{data_dir: data_dir} do
+      [root] = Application.fetch_env!(:host, Host.Folders)[:roots]
+      File.mkdir_p!(Path.join(root, "unmountable"))
+      on_exit(fn -> File.rm_rf!(root) end)
+      path = install_older("sonarr", data_dir)
+
+      compose = Path.join(path, "docker-compose.yml")
+      mounts = %{"/tv" => Path.join(root, "unmountable")}
+      older = Host.Apps.Mounts.connect(File.read!(compose), ["/tv"], mounts)
+      File.write!(compose, older)
+
+      assert {:error, "invalid mount config"} = update("sonarr")
+      assert File.read!(compose) == older
+      assert [%App{version: "0.9"}] = Apps.list_installed()
+      refute commands(data_dir, "sonarr") =~ "image rm"
+    end
+
+    test "don't skip a major version for apps that can't" do
+      app = %App{id: "a", name: "A", version: "v33.0.2-ls4", tagline: "", port: 1}
+      to = &%{app | version: &1, major_steps: true}
+
+      assert App.update(app, to.("34.1.0")) == :available
+      assert App.update(app, to.("33.0.3")) == :available
+      assert App.update(app, to.("35.0.0")) == :blocked
+      assert App.update(app, %{to.("35.0.0") | major_steps: false}) == :available
+      assert App.update(app, %{to.("34.0.0") | source: :linuxserver}) == nil
+      assert App.update(app, app) == nil
+      assert App.update(app, nil) == nil
+    end
+  end
+
   describe "folders" do
     setup do
       [root] = Application.fetch_env!(:host, Host.Folders)[:roots]
