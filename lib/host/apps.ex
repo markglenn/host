@@ -73,20 +73,6 @@ defmodule Host.Apps do
     do: Enum.find(list_installed() ++ list_adopted(), &(project(&1) == container.compose_project))
 
   @doc """
-  Whether a container of an installed app has a port on this machine. Docker
-  doesn't list the ports of one that is stopped.
-  """
-  @spec has_port?(App.t(), Container.t()) :: boolean()
-  def has_port?(app, container) do
-    service = Project.label(container, "service")
-
-    case YamlElixir.read_from_file(compose_path(app.id)) do
-      {:ok, %{"services" => %{^service => %{"ports" => [_ | _]}}}} -> true
-      _ -> false
-    end
-  end
-
-  @doc """
   The apps being installed or uninstalled, with their progress.
   """
   @spec list_operations() :: %{App.id() => Operation.progress()}

@@ -67,7 +67,7 @@ defmodule HostWeb.ContainerLiveTest do
     end
   end
 
-  describe "Change port" do
+  describe "Configure" do
     setup do
       dir = Application.fetch_env!(:host, Host.Apps)[:data_dir]
       File.rm_rf!(dir)
@@ -91,13 +91,9 @@ defmodule HostWeb.ContainerLiveTest do
         Map.merge(%{id: id, name: "Shop", version: "1", tagline: "Sells", port: 8080}, manifest)
 
       File.write!(Path.join([dir, id, "app.yml"]), Jason.encode!(manifest))
-
-      File.write!(Path.join([dir, id, "docker-compose.yml"]), """
-      services: {web: {image: shop, ports: ["8080:80"]}, db: {image: postgres}}
-      """)
     end
 
-    test "leads to where an app has its port", %{conn: conn, dir: dir} do
+    test "leads to the settings of an app", %{conn: conn, dir: dir} do
       put_app(dir, "shop", %{})
 
       start_project(%{
@@ -106,19 +102,19 @@ defmodule HostWeb.ContainerLiveTest do
       })
 
       {:ok, view, _html} = live(conn, ~p"/manage")
-      assert has_element?(view, ~s(a[href="/store/shop#port"]), "Change port")
+      assert has_element?(view, ~s(a[href="/store/shop"]), "Configure")
 
       put_app(dir, "shop", %{source: "compose"})
       {:ok, view, _html} = live(conn, ~p"/manage")
-      assert has_element?(view, ~s(a[href="/store/shop/edit"]), "Change port")
+      assert has_element?(view, ~s(a[href="/store/shop/edit"]), "Configure")
 
       adopted = %{project: "host-shop", dir: "/srv", files: ["/srv/compose.yml"], env_files: []}
       put_app(dir, "shop", %{source: "adopted", adopted: adopted})
       {:ok, view, _html} = live(conn, ~p"/manage")
-      assert has_element?(view, ~s(a[href="/store/shop/files"]), "Change port")
+      assert has_element?(view, ~s(a[href="/store/shop/files"]), "Configure")
     end
 
-    test "has none for a part of an app without a port", %{conn: conn, dir: dir} do
+    test "is also there for a part of an app, such as its database", %{conn: conn, dir: dir} do
       put_app(dir, "shop", %{})
 
       start_project(%{
@@ -127,13 +123,13 @@ defmodule HostWeb.ContainerLiveTest do
       })
 
       {:ok, view, _html} = live(conn, ~p"/manage")
-      refute has_element?(view, "a", "Change port")
+      assert has_element?(view, ~s(a[href="/store/shop"]), "Configure")
     end
 
     test "says what to do for other containers", %{conn: conn} do
       start_project(%{"com.docker.compose.project" => "theirs"})
       {:ok, view, _html} = live(conn, ~p"/manage")
-      refute has_element?(view, "a", "Change port")
+      refute has_element?(view, "a", "Configure")
       view |> element("button", "Details") |> render_click()
       assert has_element?(view, ~s(a[href="/store/adopt"]), "adopt this app")
     end
@@ -141,7 +137,7 @@ defmodule HostWeb.ContainerLiveTest do
     test "explains why a container without Compose has none", %{conn: conn} do
       start_project(%{})
       {:ok, view, _html} = live(conn, ~p"/manage")
-      refute has_element?(view, "a", "Change port")
+      refute has_element?(view, "a", "Configure")
       view |> element("button", "Details") |> render_click()
       assert has_element?(view, "dd", "Docker can't change the ports")
     end

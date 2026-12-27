@@ -48,13 +48,17 @@
           <tr
             :for={container <- filter(@containers, @filter)}
             id={"container-#{container.id}"}
-            class={@selected.id == container.id && "bg-ink/[.12]"}
+            class={[
+              "relative",
+              if(@selected.id == container.id, do: "bg-ink/[.12]", else: "hover:bg-ink/[.06]")
+            ]}
           >
+            <%!-- The link covers the whole row, except for the button --%>
             <th scope="row" class="py-2 pl-5 pr-3 font-normal">
               <.link
                 patch={~p"/manage/#{container.id}"}
                 aria-current={@selected.id == container.id && "true"}
-                class="flex min-h-[56px] w-full flex-col justify-center"
+                class="flex min-h-[56px] w-full flex-col justify-center after:absolute after:inset-0 after:content-['']"
               >
                 <span class="text-base font-semibold [overflow-wrap:anywhere]">
                   {container.name}
@@ -83,7 +87,7 @@
               <.button
                 type="button"
                 variant="secondary"
-                class="min-w-[76px] text-sm"
+                class="relative z-10 min-w-[76px] text-sm"
                 phx-click={action}
                 phx-value-id={container.id}
                 disabled={
@@ -105,32 +109,48 @@
       aria-label="Selected app"
       class="card min-w-0 flex-[1_1_400px] overflow-hidden"
     >
-      <div class="flex flex-col gap-4 p-5">
-        <div>
-          <h2 class="text-[21px] font-semibold leading-snug [overflow-wrap:anywhere]">
-            {@selected.name}
-          </h2>
-          <p class="mt-0.5 text-soft">{summary(@selected)}</p>
-        </div>
-        <div class="flex flex-wrap gap-2">
+      <div class="flex flex-col gap-5 p-5">
+        <div class="flex items-center gap-4">
+          <span class="h-14 w-14 flex-none">
+            <span class="block origin-top-left scale-[.5185]">
+              <.app_icon
+                name={@selected.name}
+                image={@selected.image}
+                logo={Container.logo(@selected)}
+                dimmed={Container.state(@selected) == :stopped}
+              />
+            </span>
+          </span>
+          <div class="min-w-0 flex-1">
+            <h2 class="text-[21px] font-semibold leading-snug [overflow-wrap:anywhere]">
+              {@selected.name}
+            </h2>
+            <p class="mt-0.5 text-soft">{summary(@selected)}</p>
+          </div>
           <a
             :if={url = app_url(@selected, @host)}
             href={url}
             target="_blank"
             rel="noopener"
-            class={button_class("primary")}
+            class={[button_class("primary"), "flex-none"]}
           >
             Open
           </a>
-          <.button
+        </div>
+        <div
+          role="group"
+          aria-label="Actions"
+          class="grid auto-cols-fr grid-flow-col divide-x divide-ink/15 overflow-hidden rounded-xl border border-ink/20 bg-ink/[.06]"
+        >
+          <button
             type="button"
-            variant="secondary"
             phx-click="restart"
             phx-value-id={@selected.id}
             disabled={Container.state(@selected) not in [:running, :crashing]}
+            class={action_class()}
           >
-            Restart
-          </.button>
+            <.icon name="hero-arrow-path" class="h-[22px] w-[22px]" /> Restart
+          </button>
           <a
             :if={running?(@selected)}
             id={"terminal-link-#{@selected.id}"}
@@ -138,16 +158,20 @@
             phx-hook="PopoutHook"
             data-width="800"
             data-height="600"
-            class={button_class("secondary")}
+            class={action_class()}
           >
-            Terminal
+            <.icon name="hero-command-line" class="h-[22px] w-[22px]" /> Terminal
           </a>
+          <%!-- Keeps its place, so the others don't move when the app stops --%>
+          <button :if={!running?(@selected)} type="button" disabled class={action_class()}>
+            <.icon name="hero-command-line" class="h-[22px] w-[22px]" /> Terminal
+          </button>
           <.link
-            :if={match?({:link, _}, @port_change)}
-            navigate={elem(@port_change, 1)}
-            class={button_class("secondary")}
+            :if={match?({:link, _}, @configure)}
+            navigate={elem(@configure, 1)}
+            class={action_class()}
           >
-            Change port
+            <.icon name="hero-adjustments-horizontal" class="h-[22px] w-[22px]" /> Configure
           </.link>
         </div>
       </div>
@@ -209,10 +233,10 @@
             <dt class="text-[13px] text-soft">Ports</dt>
             <dd :if={@selected.ports == []}>None</dd>
             <dd :for={port <- all_ports(@selected)} class="font-mono text-sm">{port}</dd>
-            <dd :if={match?({:note, _}, @port_change)} class="mt-1 text-sm text-soft">
-              {elem(@port_change, 1)}
+            <dd :if={match?({:note, _}, @configure)} class="mt-1 text-sm text-soft">
+              {elem(@configure, 1)}
             </dd>
-            <dd :if={@port_change == :adopt} class="mt-1 text-sm text-soft">
+            <dd :if={@configure == :adopt} class="mt-1 text-sm text-soft">
               To change them here,
               <.link navigate={~p"/store/adopt"} class="underline">adopt this app</.link> first.
             </dd>

@@ -1,6 +1,7 @@
 defmodule HostWeb.ContainerLive.Index do
   use HostWeb, :live_view
 
+  import HostWeb.AppIcon
   import HostWeb.ContainerLive.Components
 
   alias Host.Apps
@@ -27,7 +28,7 @@ defmodule HostWeb.ContainerLive.Index do
        stats: %{},
        selected_id: nil,
        selected: nil,
-       port_change: nil,
+       configure: nil,
        log_topic: nil,
        timer: nil
      )
@@ -115,13 +116,13 @@ defmodule HostWeb.ContainerLive.Index do
         (is_nil(previous) or previous.id != selected.id or
            (selected.status == "running" and previous.status != "running"))
 
-    socket = assign(socket, selected: selected, port_change: selected && port_change(selected))
+    socket = assign(socket, selected: selected, configure: selected && configure(selected))
     if new_logs?, do: assign(socket, :log_topic, Ecto.UUID.generate()), else: socket
   end
 
-  # Docker can't change the ports of a container, so it has to be created again.
-  # Where that can be done depends on who has its settings.
-  defp port_change(container) do
+  # Where the settings of a container can be changed, which depends on who has them.
+  # Docker can't change its ports, so it has to be created again for that.
+  defp configure(container) do
     app = Apps.find_by_container(container)
 
     cond do
@@ -134,9 +135,8 @@ defmodule HostWeb.ContainerLive.Index do
       app && app.source == :compose ->
         {:link, ~p"/store/#{app.id}/edit"}
 
-      # Others, such as its database, have none to change
       app ->
-        if Apps.has_port?(app, container), do: {:link, ~p"/store/#{app.id}" <> "#port"}
+        {:link, ~p"/store/#{app.id}"}
 
       container.compose_project ->
         :adopt
@@ -145,6 +145,13 @@ defmodule HostWeb.ContainerLive.Index do
         {:note,
          "Docker can't change the ports of a container. Create it again with other ones to change them."}
     end
+  end
+
+  # An icon above its name, like in the dock
+  defp action_class do
+    "flex min-h-[64px] flex-col items-center justify-center gap-1 px-2 text-[13px] font-medium " <>
+      "hover:bg-ink/[.12] focus-visible:-outline-offset-2 " <>
+      "disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:bg-transparent"
   end
 
   defp filters, do: @filters
