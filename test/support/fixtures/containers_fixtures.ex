@@ -1,20 +1,41 @@
 defmodule Host.ContainersFixtures do
   @moduledoc """
-  This module defines test helpers for creating
-  entities via the `Host.Containers` context.
+  This module defines containers like Docker returns them.
   """
 
   @doc """
-  Generate a container.
+  A container in a list.
   """
-  def container_fixture(attrs \\ %{}) do
-    {:ok, container} =
+  def listed_container(attrs \\ %{}) do
+    Map.merge(
+      %{
+        "Id" => "abc",
+        "Names" => ["/web"],
+        "State" => "running",
+        "Status" => "Up 2 hours",
+        "Ports" => [
+          %{"IP" => "0.0.0.0", "PrivatePort" => 80, "PublicPort" => 8080, "Type" => "tcp"}
+        ],
+        "Image" => "nginx:latest",
+        "Labels" => %{}
+      },
       attrs
-      |> Enum.into(%{
-        name: "some name"
-      })
-      |> Host.Containers.create_container()
+    )
+  end
 
-    container
+  @doc """
+  A container by itself, which Docker describes in another way.
+  """
+  def inspected_container(attrs \\ %{}) do
+    Map.merge(
+      %{
+        "Id" => "abc",
+        "Name" => "/web",
+        "State" => %{"Status" => "exited", "ExitCode" => 2},
+        "Config" => %{"Image" => "nginx:latest", "Labels" => %{}},
+        "HostConfig" => %{"PortBindings" => %{}}
+      },
+      attrs
+    )
   end
 end

@@ -10,6 +10,10 @@ config :host, Host.Repo,
   pool: Ecto.Adapters.SQL.Sandbox,
   pool_size: 5
 
+# Tests must not reach the containers of this machine. Those that need Docker
+# replace this with a fake one.
+config :host, :docker_socket, "/nonexistent/docker.sock"
+
 # The app store runs a script in place of Docker
 config :host, Host.Apps,
   docker: Path.expand("../test/support/fake_compose.sh", __DIR__),

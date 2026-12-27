@@ -17,19 +17,19 @@ defmodule HostWeb.VirtualMachineLiveTest do
     setup [:create_virtual_machine]
 
     test "lists all virtual_machines", %{conn: conn, virtual_machine: virtual_machine} do
-      {:ok, _index_live, html} = live(conn, ~p"/virtual_machines")
+      {:ok, _index_live, html} = live(conn, ~p"/vms")
 
-      assert html =~ "Listing Virtual machines"
+      assert html =~ "VMs"
       assert html =~ virtual_machine.name
     end
 
     test "saves new virtual_machine", %{conn: conn} do
-      {:ok, index_live, _html} = live(conn, ~p"/virtual_machines")
+      {:ok, index_live, _html} = live(conn, ~p"/vms")
 
-      assert index_live |> element("a", "New Virtual machine") |> render_click() =~
-               "New Virtual machine"
+      assert index_live |> element("a", "New VM") |> render_click() =~
+               "New VM"
 
-      assert_patch(index_live, ~p"/virtual_machines/new")
+      assert_patch(index_live, ~p"/vms/new")
 
       assert index_live
              |> form("#virtual_machine-form", virtual_machine: @invalid_attrs)
@@ -39,7 +39,7 @@ defmodule HostWeb.VirtualMachineLiveTest do
              |> form("#virtual_machine-form", virtual_machine: @create_attrs)
              |> render_submit()
 
-      assert_patch(index_live, ~p"/virtual_machines")
+      assert_patch(index_live, ~p"/vms")
 
       html = render(index_live)
       assert html =~ "Virtual machine created successfully"
@@ -47,14 +47,14 @@ defmodule HostWeb.VirtualMachineLiveTest do
     end
 
     test "updates virtual_machine in listing", %{conn: conn, virtual_machine: virtual_machine} do
-      {:ok, index_live, _html} = live(conn, ~p"/virtual_machines")
+      {:ok, index_live, _html} = live(conn, ~p"/vms")
 
       assert index_live
              |> element("#virtual_machines-#{virtual_machine.id} a", "Edit")
              |> render_click() =~
-               "Edit Virtual machine"
+               "Edit VM"
 
-      assert_patch(index_live, ~p"/virtual_machines/#{virtual_machine}/edit")
+      assert_patch(index_live, ~p"/vms/#{virtual_machine}/edit")
 
       assert index_live
              |> form("#virtual_machine-form", virtual_machine: @invalid_attrs)
@@ -64,7 +64,7 @@ defmodule HostWeb.VirtualMachineLiveTest do
              |> form("#virtual_machine-form", virtual_machine: @update_attrs)
              |> render_submit()
 
-      assert_patch(index_live, ~p"/virtual_machines")
+      assert_patch(index_live, ~p"/vms")
 
       html = render(index_live)
       assert html =~ "Virtual machine updated successfully"
@@ -72,7 +72,7 @@ defmodule HostWeb.VirtualMachineLiveTest do
     end
 
     test "deletes virtual_machine in listing", %{conn: conn, virtual_machine: virtual_machine} do
-      {:ok, index_live, _html} = live(conn, ~p"/virtual_machines")
+      {:ok, index_live, _html} = live(conn, ~p"/vms")
 
       assert index_live
              |> element("#virtual_machines-#{virtual_machine.id} a", "Delete")
@@ -86,19 +86,19 @@ defmodule HostWeb.VirtualMachineLiveTest do
     setup [:create_virtual_machine]
 
     test "displays virtual_machine", %{conn: conn, virtual_machine: virtual_machine} do
-      {:ok, _show_live, html} = live(conn, ~p"/virtual_machines/#{virtual_machine}")
+      {:ok, _show_live, html} = live(conn, ~p"/vms/#{virtual_machine}")
 
-      assert html =~ "Show Virtual machine"
+      assert html =~ "Back to VMs"
       assert html =~ virtual_machine.name
     end
 
     test "updates virtual_machine within modal", %{conn: conn, virtual_machine: virtual_machine} do
-      {:ok, show_live, _html} = live(conn, ~p"/virtual_machines/#{virtual_machine}")
+      {:ok, show_live, _html} = live(conn, ~p"/vms/#{virtual_machine}")
 
       assert show_live |> element("a", "Edit") |> render_click() =~
-               "Edit Virtual machine"
+               "Edit VM"
 
-      assert_patch(show_live, ~p"/virtual_machines/#{virtual_machine}/show/edit")
+      assert_patch(show_live, ~p"/vms/#{virtual_machine}/show/edit")
 
       assert show_live
              |> form("#virtual_machine-form", virtual_machine: @invalid_attrs)
@@ -108,7 +108,7 @@ defmodule HostWeb.VirtualMachineLiveTest do
              |> form("#virtual_machine-form", virtual_machine: @update_attrs)
              |> render_submit()
 
-      assert_patch(show_live, ~p"/virtual_machines/#{virtual_machine}")
+      assert_patch(show_live, ~p"/vms/#{virtual_machine}")
 
       html = render(show_live)
       assert html =~ "Virtual machine updated successfully"

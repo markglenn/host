@@ -14,10 +14,11 @@ defmodule HostWeb.TerminalSessionChannelTest do
     test = self()
     start_supervised!({Task, fn -> accept(listener, test) end})
 
+    no_docker = Application.fetch_env!(:host, :docker_socket)
     Application.put_env(:host, :docker_socket, path)
 
     on_exit(fn ->
-      Application.delete_env(:host, :docker_socket)
+      Application.put_env(:host, :docker_socket, no_docker)
       File.rm(path)
     end)
 
@@ -164,7 +165,7 @@ defmodule HostWeb.TerminalSessionChannelTest do
   end
 
   test "gives a reason when Docker is not running" do
-    Application.put_env(:host, :docker_socket, "/nonexistent.sock")
+    Application.put_env(:host, :docker_socket, "/nonexistent/docker.sock")
 
     assert {:error, %{reason: "Could not connect to Docker"}} = Task.await(join_shell())
   end

@@ -1,61 +1,64 @@
 defmodule Host.ContainersTest do
-  use Host.DataCase
+  # Not async, as the Docker socket is replaced for the whole app
+  use ExUnit.Case
+
+  import Host.ContainersFixtures
 
   alias Host.Containers
+  alias Host.Containers.Container
+  alias Host.Containers.Stats
+  alias Host.FakeDocker
 
-  describe "containers" do
-    alias Host.Containers.Container
+  test "list_containers/0 returns all containers, also those that are stopped" do
+    FakeDocker.start(fn "GET", "/containers/json?all=true" -> {200, [listed_container()]} end)
 
-    import Host.ContainersFixtures
+    assert [%Container{id: "abc", name: "web", image: "nginx:latest", status: "running"}] =
+             Containers.list_containers()
+  end
 
-    @invalid_attrs %{name: nil}
+  test "fetch_containers/0 returns the containers" do
+    FakeDocker.start(fn "GET", "/containers/json?all=true" -> {200, [listed_container()]} end)
 
-    test "list_containers/0 returns all containers" do
-      container = container_fixture()
-      assert Containers.list_containers() == [container]
-    end
+    assert {:ok, [%Container{id: "abc"}]} = Containers.fetch_containers()
+  end
 
-    test "get_container!/1 returns the container with given id" do
-      container = container_fixture()
-      assert Containers.get_container!(container.id) == container
-    end
+  test "fetch_containers/0 returns an error when Docker has one" do
+    FakeDocker.start(fn _, _ -> {500, %{"message" => "broken"}} end)
 
-    test "create_container/1 with valid data creates a container" do
-      valid_attrs = %{name: "some name"}
+    assert {:error, %{"message" => "broken"}} = Containers.fetch_containers()
+  end
 
-      assert {:ok, %Container{} = container} = Containers.create_container(valid_attrs)
-      assert container.name == "some name"
-    end
+  test "fetch_containers/0 returns an error when Docker is not running" do
+    assert {:error, _reason} = Containers.fetch_containers()
+  end
 
-    test "create_container/1 with invalid data returns error changeset" do
-      assert {:error, %Ecto.Changeset{}} = Containers.create_container(@invalid_attrs)
-    end
+  test "get_container!/1 returns the container with given id" do
+    FakeDocker.start(fn "GET", "/containers/abc/json" -> {200, inspected_container()} end)
 
-    test "update_container/2 with valid data updates the container" do
-      container = container_fixture()
-      update_attrs = %{name: "some updated name"}
+    assert %Container{id: "abc", name: "web", status: "exited", exit_code: 2} =
+             Containers.get_container!("abc")
+  end
 
-      assert {:ok, %Container{} = container} =
-               Containers.update_container(container, update_attrs)
+  test "list_stats/1 only has containers that are running and have stats" do
+    FakeDocker.start(fn
+      "GET", "/containers/abc/stats?stream=false" ->
+        {200,
+         %{
+           "cpu_stats" => %{},
+           "precpu_stats" => %{},
+           "memory_stats" => %{"usage" => 500, "stats" => %{"inactive_file" => 200}}
+         }}
 
-      assert container.name == "some updated name"
-    end
+      "GET", "/containers/gone/stats?stream=false" ->
+        {404, %{"message" => "No such container"}}
+    end)
 
-    test "update_container/2 with invalid data returns error changeset" do
-      container = container_fixture()
-      assert {:error, %Ecto.Changeset{}} = Containers.update_container(container, @invalid_attrs)
-      assert container == Containers.get_container!(container.id)
-    end
+    containers =
+      for {id, state} <- [{"abc", "running"}, {"gone", "running"}, {"off", "exited"}],
+          do: Container.new(listed_container(%{"Id" => id, "State" => state}))
 
-    test "delete_container/1 deletes the container" do
-      container = container_fixture()
-      assert {:ok, %Container{}} = Containers.delete_container(container)
-      assert_raise Ecto.NoResultsError, fn -> Containers.get_container!(container.id) end
-    end
-
-    test "change_container/1 returns a container changeset" do
-      container = container_fixture()
-      assert %Ecto.Changeset{} = Containers.change_container(container)
-    end
+    assert %{"abc" => %Stats{memory: 300}} = stats = Containers.list_stats(containers)
+    assert Map.keys(stats) == ["abc"]
+    refute_received {:docker, _, "/containers/off" <> _}
   end
 end

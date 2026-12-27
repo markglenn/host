@@ -6,9 +6,15 @@ defmodule Host.Docker.Client do
   plug Tesla.Middleware.BaseUrl, "http://localhost"
   plug Tesla.Middleware.JSON
 
-  # Start the shell with the user's shell. The exit keeps this process around
-  # while the shell runs, as end_shell/2 finds it by its arguments.
-  @shell_script "eval $(grep ^$(id -un): /etc/passwd | cut -d : -f 7-); exit $?"
+  # Start the user's shell, or sh when the user has none. That is common, as a
+  # container can run as any user id. The exit keeps this process around while the
+  # shell runs, as end_shell/2 finds it by its arguments.
+  @shell_script """
+  shell=$(grep "^$(id -un 2>/dev/null):" /etc/passwd 2>/dev/null | cut -d : -f 7)
+  [ -x "$shell" ] || shell=/bin/sh
+  "$shell"
+  exit $?
+  """
 
   # Hang up like a terminal that is closed. The process above leads the session,
   # so the kernel passes this on to what runs in the foreground. The name is only

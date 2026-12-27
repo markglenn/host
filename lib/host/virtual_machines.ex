@@ -17,9 +17,7 @@ defmodule Host.VirtualMachines do
       [%VirtualMachine{}, ...]
 
   """
-  def list_virtual_machines do
-    []
-  end
+  def list_virtual_machines, do: Repo.all(VirtualMachine)
 
   @doc """
   Gets a single virtual_machine.
