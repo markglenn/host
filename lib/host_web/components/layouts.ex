@@ -36,8 +36,17 @@ defmodule HostWeb.Layouts do
       <.dock_link navigate={~p"/containers"} active={@active == :manage} label="Manage">
         <rect x="4" y="5" width="24" height="9" rx="3" fill="currentColor" />
         <rect x="4" y="18" width="24" height="9" rx="3" fill="currentColor" />
-        <circle cx="9.5" cy="9.5" r="1.8" fill="#16304a" />
-        <circle cx="9.5" cy="22.5" r="1.8" fill="#16304a" />
+        <circle cx="9.5" cy="9.5" r="1.8" class="fill-surface" />
+        <circle cx="9.5" cy="22.5" r="1.8" class="fill-surface" />
+      </.dock_link>
+      <.dock_link navigate={~p"/themes"} active={@active == :themes} label="Themes">
+        <path
+          d="M16 4a12 12 0 1 0 0 24c2.200 0 2.900-1.500 2.200-3.100-.8-1.900.4-3.900 2.600-3.900H24a4 4 0 0 0 4-4C28 9.700 22.600 4 16 4z"
+          fill="currentColor"
+        />
+        <circle cx="10" cy="16" r="1.900" class="fill-surface" />
+        <circle cx="13.500" cy="10.500" r="1.900" class="fill-surface" />
+        <circle cx="20" cy="10.500" r="1.900" class="fill-surface" />
       </.dock_link>
     </nav>
     """
@@ -54,8 +63,8 @@ defmodule HostWeb.Layouts do
       navigate={@navigate}
       aria-current={@active && "page"}
       class={[
-        "flex h-16 w-[84px] flex-col items-center justify-center gap-1 rounded-[18px] text-[13px] font-medium",
-        @active && "bg-white/20"
+        "flex h-16 w-[68px] sm:w-[84px] flex-col items-center justify-center gap-1 rounded-[calc(18px*var(--corner))] text-[13px] font-medium",
+        @active && "bg-ink/20"
       ]}
     >
       <svg aria-hidden="true" width="28" height="28" viewBox="0 0 32 32">

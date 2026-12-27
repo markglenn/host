@@ -1,0 +1,24 @@
+id: aurora
+name: Aurora
+tagline: Northern lights above a dark forest
+mode: dark
+corners: soft
+wallpaper: wallpaper.jpg
+wallpaper_blur: wallpaper-blur.jpg
+colors:
+  backdrop: "#050d14"
+  surface: "#0a1d22"
+  dialog: "#0f2a2f"
+  field: "#17373c"
+  text: "#ffffff"
+  text_soft: "#c3dcd8"
+  text_label: "#d8ebe7"
+  accent: "#0f766e"
+  accent_light: "#7ef0cf"
+  on_accent: "#ffffff"
+  ok: "#5fe3b3"
+  warn: "#ffb95e"
+  graph_1: "#5fe3b3"
+  graph_2: "#b79bff"
+  terminal: "#040b10"
+  terminal_text: "#e0f0ec"

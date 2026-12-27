@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" class="[color-scheme:dark]">
+<html lang="en">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -10,10 +10,13 @@
       {assigns[:page_title] || "Host"}
     </.live_title>
     <link phx-track-static rel="stylesheet" href={~p"/assets/app.css"} />
+    <style id="theme">
+      <%= raw(@theme_css) %>
+    </style>
     <script defer phx-track-static type="text/javascript" src={~p"/assets/app.js"}>
     </script>
   </head>
-  <body class="bg-night font-sans text-white antialiased">
+  <body class="bg-backdrop font-sans text-ink antialiased">
     {@inner_content}
   </body>
 </html>

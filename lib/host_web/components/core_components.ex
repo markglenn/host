@@ -40,7 +40,11 @@ defmodule HostWeb.CoreComponents do
       data-cancel={JS.exec(@on_cancel, "phx-remove")}
       class="relative z-50 hidden"
     >
-      <div id={"#{@id}-bg"} class="bg-night/80 fixed inset-0 transition-opacity" aria-hidden="true" />
+      <div
+        id={"#{@id}-bg"}
+        class="bg-backdrop/80 fixed inset-0 transition-opacity"
+        aria-hidden="true"
+      />
       <div
         class="fixed inset-0 overflow-y-auto"
         aria-labelledby={"#{@id}-title"}
@@ -56,7 +60,7 @@ defmodule HostWeb.CoreComponents do
               phx-window-keydown={JS.exec("data-cancel", to: "##{@id}")}
               phx-key="escape"
               phx-click-away={JS.exec("data-cancel", to: "##{@id}")}
-              class="relative hidden rounded-[28px] bg-[#142235] p-10 shadow-2xl ring-1 ring-white/20 transition"
+              class="relative hidden rounded-[calc(28px*var(--corner))] bg-dialog p-10 shadow-2xl ring-1 ring-ink/20 transition"
             >
               <div class="absolute top-6 right-5">
                 <button
@@ -199,14 +203,14 @@ defmodule HostWeb.CoreComponents do
   The classes of a button, for links that should look like one.
   """
   def button_class("primary"),
-    do: [button_base(), "bg-accent hover:bg-[#1f57c2]"]
+    do: [button_base(), "bg-accent text-on-accent hover:bg-accent-dark"]
 
   def button_class("secondary"),
-    do: [button_base(), "border border-white/30 bg-white/10 hover:bg-white/20"]
+    do: [button_base(), "border border-ink/30 bg-ink/10 text-ink hover:bg-ink/20"]
 
   defp button_base do
     "inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl px-4 font-medium " <>
-      "text-white disabled:cursor-not-allowed disabled:opacity-50"
+      "disabled:cursor-not-allowed disabled:opacity-50"
   end
 
   @doc """

@@ -1,0 +1,24 @@
+id: dusk
+name: Dusk
+tagline: Blue hills after sunset
+mode: dark
+corners: round
+wallpaper: wallpaper.jpg
+wallpaper_blur: wallpaper-blur.jpg
+colors:
+  backdrop: "#0a1420"
+  surface: "#0d1a2a"
+  dialog: "#142235"
+  field: "#1d2c3f"
+  text: "#ffffff"
+  text_soft: "#cbd6e2"
+  text_label: "#dce6f0"
+  accent: "#2563d8"
+  accent_light: "#8cc6ff"
+  on_accent: "#ffffff"
+  ok: "#6cc4ff"
+  warn: "#ffb057"
+  graph_1: "#7cc8ff"
+  graph_2: "#ffcf6b"
+  terminal: "#070e18"
+  terminal_text: "#e4ecf5"

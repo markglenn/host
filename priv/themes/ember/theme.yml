@@ -1,0 +1,24 @@
+id: ember
+name: Ember
+tagline: A low sun over red dunes
+mode: dark
+corners: round
+wallpaper: wallpaper.jpg
+wallpaper_blur: wallpaper-blur.jpg
+colors:
+  backdrop: "#160d0a"
+  surface: "#241410"
+  dialog: "#2c1a15"
+  field: "#3a241d"
+  text: "#fff8f2"
+  text_soft: "#e6cfc2"
+  text_label: "#f2e0d5"
+  accent: "#c2501f"
+  accent_light: "#ffb98a"
+  on_accent: "#ffffff"
+  ok: "#9ad9a0"
+  warn: "#ffc24d"
+  graph_1: "#ffa06b"
+  graph_2: "#ffd97a"
+  terminal: "#0f0806"
+  terminal_text: "#f5e9e1"

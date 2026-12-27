@@ -10,7 +10,7 @@
         aria-pressed={to_string(@filter == filter)}
         class={[
           "min-h-[44px] rounded-xl px-3.5 font-medium",
-          if(@filter == filter, do: "bg-white/20", else: "text-soft hover:bg-white/10")
+          if(@filter == filter, do: "bg-ink/20", else: "text-soft hover:bg-ink/10")
         ]}
       >
         {label} {length(filter(@containers, filter))}
@@ -25,7 +25,7 @@
   <div class="flex flex-wrap items-start gap-5">
     <section aria-label="App list" class="card min-w-0 flex-[999_1_560px] overflow-x-auto">
       <table class="w-full min-w-[720px] text-left">
-        <thead class="border-b border-white/20 text-[13px] text-soft">
+        <thead class="border-b border-ink/20 text-[13px] text-soft">
           <tr>
             <th scope="col" class="w-[34%] px-5 py-3 font-medium">App</th>
             <th scope="col" class="w-[17%] px-2 py-3 font-medium">Status</th>
@@ -35,14 +35,14 @@
             <th scope="col" class="w-[17%] py-3 pl-2 pr-5 text-right font-medium">Actions</th>
           </tr>
         </thead>
-        <tbody id="containers" class="divide-y divide-white/10">
+        <tbody id="containers" class="divide-y divide-ink/10">
           <tr :if={filter(@containers, @filter) == []}>
             <td colspan="6" class="px-5 py-10 text-center text-soft">No apps to show</td>
           </tr>
           <tr
             :for={container <- filter(@containers, @filter)}
             id={"container-#{container.id}"}
-            class={@selected.id == container.id && "bg-white/[.12]"}
+            class={@selected.id == container.id && "bg-ink/[.12]"}
           >
             <th scope="row" class="py-2 pl-5 pr-3 font-normal">
               <.link
@@ -162,12 +162,12 @@
           data-width="800"
           data-height="600"
           aria-label="Open logs in a new window"
-          class="ml-auto flex h-11 w-11 items-center justify-center rounded-xl text-soft hover:text-white"
+          class="ml-auto flex h-11 w-11 items-center justify-center rounded-xl text-soft hover:text-ink"
         >
           <.icon name="hero-arrow-top-right-on-square-mini" />
         </a>
       </div>
-      <div class="h-[412px] bg-[rgba(4,11,20,.66)]">
+      <div class="h-[412px] bg-[rgb(var(--terminal)/var(--terminal-alpha))]">
         <div :if={@pane == "logs"} class="h-full py-4 pl-5 pr-2">
           <div
             id={"logs-#{@log_topic}"}

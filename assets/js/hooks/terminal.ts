@@ -14,6 +14,8 @@ class TerminalHook extends Hook {
     const embedded = 'embedded' in this.el.dataset;
     const readOnly = this.el.dataset.type === "logs";
 
+    const foreground = getComputedStyle(this.el).getPropertyValue("--terminal-text").trim().split(" ").join(", ");
+
     const terminal = this.terminal = new Terminal({
       // A shell has a TTY, which already does this when it should
       convertEol: readOnly,
@@ -23,7 +25,7 @@ class TerminalHook extends Hook {
       fontFamily: 'monospace',
       fontSize: 13,
       lineHeight: 1.4,
-      theme: { background: '#00000000', foreground: '#e4ecf5' }
+      theme: { background: '#00000000', foreground: `rgb(${foreground})` }
     });
 
     const fitAddon = new FitAddon();

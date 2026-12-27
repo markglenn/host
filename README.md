@@ -74,7 +74,18 @@ To release a version, change it in `mix.exs`, and push a tag with the same versi
 
 ## Database
 
-Host has a SQLite database, but doesn't store anything in it yet. Containers are read from Docker, and installed apps are [folders](#app-store). Development uses `data/host_dev.db`. In production, set `DATABASE_PATH` to a file outside the release directory, such as `/var/lib/host/host.db`.
+Host has a SQLite database for your settings, such as the theme. Containers are read from Docker, and installed apps are [folders](#app-store). Development uses `data/host_dev.db`. In production, set `DATABASE_PATH` to a file outside the release directory, such as `/var/lib/host/host.db`.
+
+## Themes
+
+Each folder in `priv/themes` is a theme: a `theme.yml` and its wallpapers. To make one, copy a folder, and change its name and the `id`. A theme can't have CSS, only these values:
+
+  * `mode`: `dark` or `light`, for scroll bars and other parts that the browser draws
+  * `corners`: `round`, `soft` or `square`
+  * `wallpaper`, for the home screen, and `wallpaper_blur`, for the other pages. Both are a jpg, png or webp. Without the second one, the first is used everywhere
+  * `colors`: all of those in `priv/themes/dusk/theme.yml`, as `"#0a1420"`. The quotes are needed
+
+The tests check that the text of every theme is readable. In pages, use the colors of the theme, such as `text-ink` and `bg-surface`, and not fixed ones like `text-white`. They are in `assets/tailwind.config.js`.
 
 ## App store
 

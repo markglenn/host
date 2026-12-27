@@ -25,7 +25,7 @@ defmodule HostWeb.ContainerLive.Logs do
   @impl true
   def render(assigns) do
     ~H"""
-    <div class="h-screen p-4 box-border flex bg-[#070e18]">
+    <div class="h-screen p-4 box-border flex bg-terminal">
       <div
         id="terminal-emulator-container"
         data-container-id={@container.id}

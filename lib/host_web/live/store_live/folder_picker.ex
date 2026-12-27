@@ -67,14 +67,14 @@ defmodule HostWeb.StoreLive.FolderPicker do
         </p>
         <p :if={@error} role="alert" class="mt-3 text-warn">{@error}</p>
 
-        <ul class="card mt-4 h-[300px] divide-y divide-white/10 overflow-y-auto">
+        <ul class="card mt-4 h-[300px] divide-y divide-ink/10 overflow-y-auto">
           <li :if={@listing.path}>
             <button
               type="button"
               phx-click="open"
               phx-value-path={@listing.parent}
               phx-target={@myself}
-              class="flex min-h-[48px] w-full items-center gap-3 px-4 text-left text-soft hover:bg-white/10"
+              class="flex min-h-[48px] w-full items-center gap-3 px-4 text-left text-soft hover:bg-ink/10"
             >
               <.icon name="hero-arrow-uturn-left-mini" /> Back
             </button>
@@ -86,7 +86,7 @@ defmodule HostWeb.StoreLive.FolderPicker do
               phx-click="open"
               phx-value-path={folder.path}
               phx-target={@myself}
-              class="flex min-h-[48px] w-full items-center gap-3 px-4 text-left hover:bg-white/10"
+              class="flex min-h-[48px] w-full items-center gap-3 px-4 text-left hover:bg-ink/10"
             >
               <.icon name="hero-folder-mini" class="flex-none text-accent-light" />
               <span class="min-w-0 [overflow-wrap:anywhere]">{folder.name}</span>
@@ -108,7 +108,7 @@ defmodule HostWeb.StoreLive.FolderPicker do
             placeholder="New folder"
             aria-label="Name of a new folder"
             autocomplete="off"
-            class="min-h-[44px] min-w-0 flex-1 rounded-xl border-white/30 bg-white/10 text-white placeholder:text-soft"
+            class="min-h-[44px] min-w-0 flex-1 rounded-xl border-ink/30 bg-ink/10 text-ink placeholder:text-soft"
           />
           <.button type="submit" variant="secondary">Create</.button>
         </form>

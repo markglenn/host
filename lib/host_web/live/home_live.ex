@@ -108,7 +108,7 @@ defmodule HostWeb.HomeLive do
             class="font-semibold underline"
           >store</.link>.
         </p>
-        <div class="grid grid-cols-[repeat(auto-fit,minmax(min(150px,40%),1fr))] gap-x-5 gap-y-8 [text-shadow:0_1px_8px_rgba(4,14,26,.65)]">
+        <div class="grid grid-cols-[repeat(auto-fit,minmax(min(150px,40%),1fr))] gap-x-5 gap-y-8 [text-shadow:0_1px_8px_rgb(var(--backdrop)/.65)]">
           <.app
             :for={container <- @containers}
             :if={not Container.helper?(container)}
@@ -128,8 +128,7 @@ defmodule HostWeb.HomeLive do
             value={if cpu = List.last(@cpu_history), do: "#{round(cpu)}%", else: "–"}
             history={@cpu_history}
             max={max(Enum.max(@cpu_history, fn -> 0 end) * 1.2, 20)}
-            fill="#7cc8ff"
-            stroke="#9ad6ff"
+            class="text-graph-1"
           />
           <.graph
             :if={@metrics.memory}
@@ -137,15 +136,14 @@ defmodule HostWeb.HomeLive do
             value={format_bytes(@metrics.memory.used)}
             history={@memory_history}
             max={100}
-            fill="#ffcf6b"
-            stroke="#ffd98a"
+            class="text-graph-2"
           />
         </div>
 
         <section class="glass px-6 pb-3 pt-[22px]">
-          <h2 class="mb-1.5 text-[15px] font-medium text-[#dce6f0]">Needs attention</h2>
+          <h2 class="mb-1.5 text-[15px] font-medium text-label">Needs attention</h2>
           <p :if={@problems == []} class="pb-2.5">Nothing right now</p>
-          <div class="divide-y divide-white/20">
+          <div class="divide-y divide-ink/20">
             <.link
               :for={container <- @problems}
               navigate={~p"/containers/#{container.id}"}
@@ -154,7 +152,7 @@ defmodule HostWeb.HomeLive do
               <% {title, text} = problem_text(container) %>
               <span class="min-w-0">
                 <span class="block font-semibold [overflow-wrap:anywhere]">{title}</span>
-                <span class="block text-sm text-[#dce6f0]">{text}</span>
+                <span class="block text-sm text-label">{text}</span>
               </span>
               <.icon name="hero-chevron-right-mini" class="flex-none" />
             </.link>
@@ -183,7 +181,7 @@ defmodule HostWeb.HomeLive do
       >
         {Calendar.strftime(@now, "%-I:%M")}
       </div>
-      <div data-clock="date" class="mt-1 text-lg text-[#dce6f0]">
+      <div data-clock="date" class="mt-1 text-lg text-label">
         {Calendar.strftime(@now, "%A, %B %-d")}
       </div>
     </div>
@@ -276,7 +274,7 @@ defmodule HostWeb.HomeLive do
         type="button"
         phx-click="close-notice"
         aria-label="Close"
-        class="flex h-11 w-11 items-center justify-center rounded-full hover:bg-black/5"
+        class="flex h-11 w-11 items-center justify-center rounded-full hover:bg-dialog/10"
       >
         <.icon name="hero-x-mark-mini" />
       </button>
@@ -286,7 +284,7 @@ defmodule HostWeb.HomeLive do
 
   defp notice_action,
     do:
-      "inline-flex min-h-[44px] items-center rounded-full bg-accent px-[22px] font-semibold text-white hover:bg-[#1f57c2]"
+      "inline-flex min-h-[44px] items-center rounded-full bg-accent px-[22px] font-semibold text-on-accent hover:bg-accent-dark"
 
   defp notice_text(container, :crashing, _url), do: "#{container.name} keeps restarting"
   defp notice_text(container, :running, nil), do: "#{container.name} has no web page to open"
@@ -299,23 +297,23 @@ defmodule HostWeb.HomeLive do
   defp storage(assigns) do
     ~H"""
     <section class="glass px-6 py-[22px]">
-      <h2 class="text-[15px] font-medium text-[#dce6f0]">Storage</h2>
+      <h2 class="text-[15px] font-medium text-label">Storage</h2>
       <div class="mt-0.5 text-[32px] font-medium leading-[1.4] tracking-[-0.01em]">
         {format_bytes(@storage.free)} free
       </div>
-      <div class="my-3.5 h-3 overflow-hidden rounded-md bg-white/20">
+      <div class="my-3.5 h-3 overflow-hidden rounded-md bg-ink/20">
         <div
-          class="h-full bg-[#ffcf6b]"
+          class="h-full bg-graph-2"
           style={"width: #{Float.round(100 * @storage.used / @storage.total, 1)}%"}
         />
       </div>
       <div class="flex flex-wrap gap-x-[18px] gap-y-1 text-sm">
         <span class="inline-flex items-center gap-[7px]">
-          <span aria-hidden="true" class="h-[9px] w-[9px] rounded-full bg-[#ffcf6b]" />
+          <span aria-hidden="true" class="h-[9px] w-[9px] rounded-full bg-graph-2" />
           Used {format_bytes(@storage.used)}
         </span>
         <span class="inline-flex items-center gap-[7px]">
-          <span aria-hidden="true" class="h-[9px] w-[9px] rounded-full bg-white/40" />
+          <span aria-hidden="true" class="h-[9px] w-[9px] rounded-full bg-ink/40" />
           Total {format_bytes(@storage.total)}
         </span>
       </div>
@@ -327,8 +325,7 @@ defmodule HostWeb.HomeLive do
   attr :value, :string, required: true
   attr :history, :list, required: true
   attr :max, :any, required: true
-  attr :fill, :string, required: true
-  attr :stroke, :string, required: true
+  attr :class, :string, required: true, doc: "the text color, which the graph is drawn in"
 
   defp graph(assigns) do
     assigns = assign(assigns, :line, line(assigns.history, assigns.max))
@@ -336,7 +333,7 @@ defmodule HostWeb.HomeLive do
     ~H"""
     <section class="glass overflow-hidden">
       <div class="px-[22px] pt-5">
-        <h2 class="text-[15px] font-medium text-[#dce6f0]">{@title}</h2>
+        <h2 class="text-[15px] font-medium text-label">{@title}</h2>
         <div class="mt-0.5 whitespace-nowrap text-[32px] font-medium leading-[1.4]">{@value}</div>
       </div>
       <svg
@@ -345,14 +342,14 @@ defmodule HostWeb.HomeLive do
         height="58"
         viewBox="0 0 160 58"
         preserveAspectRatio="none"
-        class="block"
+        class={["block", @class]}
       >
         <g :if={@line}>
-          <path d={"#{@line}V58H0z"} fill={@fill} fill-opacity=".27" />
+          <path d={"#{@line}V58H0z"} fill="currentColor" fill-opacity=".27" />
           <path
             d={@line}
             fill="none"
-            stroke={@stroke}
+            stroke="currentColor"
             stroke-width="2.5"
             vector-effect="non-scaling-stroke"
           />

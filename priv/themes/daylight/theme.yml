@@ -1,0 +1,24 @@
+id: daylight
+name: Daylight
+tagline: A light theme with misty mountains
+mode: light
+corners: round
+wallpaper: wallpaper.jpg
+wallpaper_blur: wallpaper-blur.jpg
+colors:
+  backdrop: "#dfeaf1"
+  surface: "#ffffff"
+  dialog: "#ffffff"
+  field: "#ffffff"
+  text: "#14212b"
+  text_soft: "#435664"
+  text_label: "#334451"
+  accent: "#1d5fc4"
+  accent_light: "#1d5fc4"
+  on_accent: "#ffffff"
+  ok: "#0b6e8f"
+  warn: "#9a4a00"
+  graph_1: "#2b7fd0"
+  graph_2: "#d98a1f"
+  terminal: "#17212b"
+  terminal_text: "#e6eef5"

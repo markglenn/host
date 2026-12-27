@@ -6,6 +6,8 @@ const fs = require("fs")
 const path = require("path")
 // const { addIconSelectors } = require('@iconify/tailwind');
 
+const themed = name => `rgb(var(--${name}) / <alpha-value>)`
+
 module.exports = {
   content: [
     "./js/**/*.js",
@@ -19,16 +21,33 @@ module.exports = {
         sans: ['Figtree', 'system-ui', 'sans-serif'],
         mono: ['"IBM Plex Mono"', 'monospace'],
       },
+      borderRadius: {
+        xl: 'calc(0.75rem * var(--corner))',
+      },
       animation: {
         'spin-slow': 'spin 3s linear infinite',
       },
       colors: {
         brand: "#FD4F00",
-        night: '#0a1420',
-        soft: '#cbd6e2',
-        accent: { DEFAULT: '#2563d8', light: '#8cc6ff' },
-        ok: '#6cc4ff',
-        warn: '#ffb057',
+        // Set by the theme, see lib/host_web/theme.ex
+        backdrop: themed('backdrop'),
+        surface: themed('surface'),
+        dialog: themed('dialog'),
+        field: themed('field'),
+        ink: themed('text'),
+        soft: themed('text-soft'),
+        label: themed('text-label'),
+        accent: {
+          DEFAULT: themed('accent'),
+          light: themed('accent-light'),
+          dark: 'color-mix(in srgb, rgb(var(--accent)) 90%, black)'
+        },
+        'on-accent': themed('on-accent'),
+        ok: themed('ok'),
+        warn: themed('warn'),
+        'graph-1': themed('graph-1'),
+        'graph-2': themed('graph-2'),
+        terminal: themed('terminal'),
         'rich-black': { DEFAULT: '#04151f', 100: '#010406', 200: '#02090d', 300: '#020d13', 400: '#031119', 500: '#04151f', 600: '#0f4f74', 700: '#1a88c7', 800: '#57b4e9', 900: '#abd9f4' },
         'white-smoke': { DEFAULT: '#eff1ed', 100: '#30362a', 200: '#606b54', 300: '#909d82', 400: '#c0c7b8', 500: '#eff1ed', 600: '#f3f4f1', 700: '#f6f7f5', 800: '#f9faf8', 900: '#fcfcfc' },
         'pomp-and-power': { DEFAULT: '#706993', 100: '#16151d', 200: '#2c293a', 300: '#423e58', 400: '#595375', 500: '#706993', 600: '#8b85a9', 700: '#a8a4be', 800: '#c5c2d4', 900: '#e2e1e9' },

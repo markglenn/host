@@ -32,7 +32,18 @@ let liveSocket = new LiveSocket("/live", Socket, {
 });
 
 // Show progress bar on live navigation and form submits
-topbar.config({ barColors: { 0: "#29d" }, shadowColor: "rgba(0, 0, 0, .3)" });
+const styleTopbar = () => {
+  const color = getComputedStyle(document.documentElement).getPropertyValue("--accent-light");
+  topbar.config({ barColors: { 0: `rgb(${color})` }, shadowColor: "rgba(0, 0, 0, .3)" });
+};
+styleTopbar();
+
+// Every open page changes when a theme is chosen
+window.addEventListener("phx:theme", event => {
+  document.getElementById("theme")!.textContent = (event as CustomEvent<{ css: string }>).detail.css;
+  styleTopbar();
+});
+
 window.addEventListener("phx:page-loading-start", _info => topbar.show(300));
 window.addEventListener("phx:page-loading-stop", _info => topbar.hide());
 

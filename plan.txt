@@ -1,11 +1,34 @@
 PLAN FOR HOST
 
-Features to add, in the order to build them. Nothing here is started.
+Features to add, in the order to build them.
+
+
+THEMES AND WIDGETS
+
+1. Themes (done)
+   - Colors, corners and wallpaper come from a theme, without any CSS
+   - What Host looked like before is the first theme, Dusk
+   - Ember, Aurora and Daylight, and a page to pick one
+
+2. Arrange the home screen
+   - Turn the clock, storage, graphs and "Needs attention" into widgets
+   - Add, remove and reorder them
+   - Change the order of apps, and hide or pin them
+
+3. Installable widgets
+   - Described in YAML: fetch an address, and show a number, list or graph
+   - Ask before a widget may reach an address
+   - Offer the widget of an app when it is installed, such as Pi-hole
+   - No code from others in the page, as it would control the server
+
+4. Install from a link
+   - Themes and widgets that other people make
+   - A tab for them in the store
 
 
 NEXT
 
-1. App backups
+5. App backups
    - Save an app's volumes and its folder (docker-compose.yml, .env, app.yml)
    - Back up automatically before each update, as updates can't be undone
    - "Back up now" and "Restore" buttons
@@ -13,13 +36,13 @@ NEXT
    - Leave out connected folders, such as /mnt/music, and say so
    - Stop the app while it is copied, so that its database is consistent
 
-2. Alerts
+6. Alerts
    - Send a message when an app crashes or turns unhealthy
    - Through ntfy, email or a webhook
    - Send one when it works again, and don't repeat the same alert
-   - Keep a history of alerts (the first real use of the database)
+   - Keep a history of alerts
 
-3. Usage history
+7. Usage history
    - Store CPU and memory use, for the machine and for each app
    - Graphs over a day, a week and a month
    - Delete old measurements, so the database stays small
@@ -27,13 +50,13 @@ NEXT
 
 BEFORE THE FIRST RELEASE (v0.1.0)
 
-4. Login
+8. Login
    - One admin account, with a password that is set on the first visit
    - Cover the pages, the LiveView connections and the terminal socket
    - Limit how often a password can be tried
    - Log out, and log out everywhere
 
-5. Release
+9. Release
    - Try the image on a NAS, such as Synology, Unraid or TrueNAS
    - Offer their usual folders in the folder picker, such as /volume1
    - Remove "There is no release yet" from the README
@@ -42,19 +65,16 @@ BEFORE THE FIRST RELEASE (v0.1.0)
 
 LATER
 
-6. Terminal
+10. Terminal
    - Open a shell for users that have "nologin" as theirs, such as www-data
    - Keep a session when the connection drops, and return to it
 
-7. Home screen
-   - Change the order of apps, and hide or pin them
-
-8. Several users
+11. Several users
    - Separate accounts, and which apps each of them can use
    - Only worth it together with permissions, as access to Host is access to
      the whole server
 
-9. Upkeep
+12. Upkeep
    - Move to Phoenix 1.8, Gettext 1.0 and the latest LiveDashboard
 
 

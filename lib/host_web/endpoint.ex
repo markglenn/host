@@ -25,6 +25,9 @@ defmodule HostWeb.Endpoint do
     gzip: false,
     only: HostWeb.static_paths()
 
+  # The wallpapers
+  plug Plug.Static, at: "/themes", from: {:host, "priv/themes"}
+
   # Code reloading can be explicitly enabled under the
   # :code_reloader configuration of your endpoint.
   if code_reloading? do

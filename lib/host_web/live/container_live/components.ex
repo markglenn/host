@@ -17,7 +17,7 @@ defmodule HostWeb.ContainerLive.Components do
           @state == :running && "border-ok bg-ok",
           @state == :crashing && "border-warn bg-warn",
           @state == :busy && "animate-pulse border-ok",
-          @state == :stopped && "border-[#b7c4d2]"
+          @state == :stopped && "border-soft"
         ]}
       />
       {status_label(@container)}

@@ -57,6 +57,7 @@ config :host, HostWeb.Endpoint,
   live_reload: [
     patterns: [
       ~r"priv/static/(?!uploads/).*(js|css|png|jpeg|jpg|gif|svg)$",
+      ~r"priv/themes/.*(yml|jpg|png|webp)$",
       ~r"priv/gettext/.*(po)$",
       ~r"lib/host_web/(controllers|live|components)/.*(ex|heex)$"
     ]

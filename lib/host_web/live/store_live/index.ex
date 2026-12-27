@@ -256,12 +256,12 @@ defmodule HostWeb.StoreLive.Index do
               placeholder="Search all apps"
               aria-label="Search all apps"
               autocomplete="off"
-              class="min-h-[44px] min-w-0 flex-[0_1_280px] rounded-xl border-white/30 bg-white/10 text-white placeholder:text-soft"
+              class="min-h-[44px] min-w-0 flex-[0_1_280px] rounded-xl border-ink/30 bg-ink/10 text-ink placeholder:text-soft"
             />
             <select
               name="category"
               aria-label="Category"
-              class="min-h-[44px] rounded-xl border-white/30 bg-[#1d2c3f] text-white"
+              class="min-h-[44px] rounded-xl border-ink/30 bg-field text-ink"
             >
               {Phoenix.HTML.Form.options_for_select(category_options(@apps), @category)}
             </select>
@@ -294,7 +294,7 @@ defmodule HostWeb.StoreLive.Index do
             :for={app <- @visible}
             id={"app-#{app.id}"}
             patch={~p"/store/#{app.id}"}
-            class="card flex items-center gap-5 p-5 hover:bg-white/[.12]"
+            class="card flex items-center gap-5 p-5 hover:bg-ink/[.12]"
           >
             <span class="-m-3 flex-none scale-[.72]">
               <.app_icon name={app.name} image={app.id} logo={app.logo} />
@@ -391,7 +391,7 @@ defmodule HostWeb.StoreLive.Index do
 
     <div :if={@operation} role="status" class="card px-5 py-4">
       <p class="font-medium">{progress_text(@operation)}</p>
-      <div class="mt-3 h-2 overflow-hidden rounded-full bg-white/20">
+      <div class="mt-3 h-2 overflow-hidden rounded-full bg-ink/20">
         <div
           class={["h-full rounded-full bg-ok", !@operation.percent && "animate-pulse"]}
           style={"width: #{@operation.percent || 100}%"}
@@ -489,7 +489,7 @@ defmodule HostWeb.StoreLive.Index do
         Connect folders on this machine to the ones {@app.name} uses. Give apps that work together,
         such as one that downloads and one that sorts, the same folder.
       </p>
-      <ul class="mt-2 divide-y divide-white/10">
+      <ul class="mt-2 divide-y divide-ink/10">
         <li
           :for={folder <- (@installed || @app).folders}
           :if={target = Mounts.target(folder)}

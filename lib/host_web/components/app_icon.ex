@@ -61,9 +61,8 @@ defmodule HostWeb.AppIcon do
       >
         <svg
           aria-hidden="true"
-          class="h-4 w-4"
+          class="h-4 w-4 stroke-backdrop"
           viewBox="0 0 16 16"
-          stroke="#40210a"
           stroke-width="3"
           stroke-linecap="round"
         >
