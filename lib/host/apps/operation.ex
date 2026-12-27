@@ -14,7 +14,16 @@ defmodule Host.Apps.Operation do
 
   @type progress :: %{
           optional(:bytes) => non_neg_integer(),
-          action: :install | :uninstall | :connect | :update | :access | :backup | :restore,
+          action:
+            :install
+            | :uninstall
+            | :connect
+            | :update
+            | :edit
+            | :port
+            | :access
+            | :backup
+            | :restore,
           step:
             :preparing
             | :downloading

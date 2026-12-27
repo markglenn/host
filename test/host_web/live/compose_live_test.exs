@@ -37,7 +37,7 @@ defmodule HostWeb.ComposeLiveTest do
     form = form(view, "#compose-form", %{name: "Shop", text: "services: {web: {image: x}}"})
     render_submit(form)
     assert has_element?(view, "#warnings", "full control")
-    assert has_element?(view, "#review", "41900, for only this machine")
+    assert has_element?(view, "#review", "For only this machine")
     assert has_element?(view, "#variables", "Needed")
     refute view |> element("#variable-TZ") |> render() =~ ~s(value="")
 
@@ -56,6 +56,53 @@ defmodule HostWeb.ComposeLiveTest do
     {:ok, view, _html} = live(conn, ~p"/store/shop")
     assert has_element?(view, "h1", "Shop")
     assert has_element?(view, "button", "Back up now")
+  end
+
+  test "edits an installed app", %{conn: conn, dir: dir} do
+    attrs = %{
+      name: "Shop",
+      logo: "",
+      text: "services: {web: {image: x}}",
+      variables: %{"PASS" => "abc", "OTHER" => "it's"}
+    }
+
+    {:ok, "shop"} = Apps.install_compose(attrs)
+    assert_receive {:app_finished, "shop", :install, :ok}, 5_000
+
+    {:ok, view, _html} = live(conn, ~p"/store/shop")
+
+    {:ok, view, _html} =
+      view
+      |> element("a", "Edit")
+      |> render_click()
+      |> follow_redirect(conn, ~p"/store/shop/edit")
+
+    # It is as it was installed, with the variables that the file doesn't name
+    assert view |> element("#variable-PASS") |> render() =~ ~s(value="abc")
+    assert view |> element("#compose-env") |> render() =~ "OTHER="
+    refute view |> element("#compose-env") |> render() =~ "PASS="
+    assert has_element?(view, "button", "Save and restart")
+
+    change = fn port ->
+      view |> form("#ports-form") |> render_change(%{"ports" => %{"web/80/tcp" => port}})
+    end
+
+    change.("99999")
+    assert has_element?(view, "#ports-form [role=alert]", "Use a number")
+    assert has_element?(view, "button[disabled]", "Save and restart")
+    change.("41940")
+    assert has_element?(view, "#ports-form", "instead of 41900")
+
+    view |> element("button", "Save and restart") |> render_click()
+    assert_receive {:app_finished, "shop", :edit, :ok}, 5_000
+    assert_redirect(view, ~p"/store/shop")
+
+    assert File.read!(Path.join(dir, "shop/docker-compose.yml")) =~ "41940"
+    env = File.read!(Path.join(dir, "shop/.env"))
+    assert env =~ "PASS=abc\n"
+    assert env =~ "OTHER=it's\n"
+
+    assert {:error, {:live_redirect, %{to: "/store"}}} = live(conn, ~p"/store/gone/edit")
   end
 
   test "picks other folders", %{conn: conn, dir: dir} do

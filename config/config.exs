@@ -73,6 +73,8 @@ config :host, Host.Apps,
   docker: "docker",
   compose: ["docker", "compose"],
   bind: "127.0.0.1",
+  # How long a changed app has to keep running, in milliseconds
+  start_check: 5_000,
   linuxserver_url: "https://api.linuxserver.io/api/v1/images?include_config=true"
 
 # Import environment specific config. This must remain at the bottom

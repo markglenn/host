@@ -83,14 +83,66 @@ defmodule Host.Apps do
   @doc """
   Installs an app from the catalog in the background, with folders of this
   machine connected to it.
+
+  Without a port, it gets its usual one, or the next one that is free.
   """
-  @spec install(App.id(), Mounts.t()) ::
+  @spec install(App.id(), Mounts.t(), String.t() | nil) ::
           :ok | {:error, :busy | :not_found | :already_installed | String.t()}
-  def install(id, mounts \\ %{}) do
+  def install(id, mounts \\ %{}, port \\ nil) do
     cond do
-      find(list_installed(), id) -> {:error, :already_installed}
-      app = find(list_catalog(), id) -> start_install(app, mounts)
-      true -> {:error, :not_found}
+      find(list_installed(), id) ->
+        {:error, :already_installed}
+
+      app = find(list_catalog(), id) ->
+        with {:ok, port} <- if(port in [nil, ""], do: {:ok, app.port}, else: read_port(id, port)),
+             do: start_install(%{app | port: port}, mounts)
+
+      true ->
+        {:error, :not_found}
+    end
+  end
+
+  @doc """
+  The port of this machine that an installed app of the store is opened on.
+  """
+  @spec port(App.t()) :: String.t() | nil
+  def port(app), do: read_variables(app.id)["APP_PORT"]
+
+  @doc """
+  Changes the port of an installed app of the store, which restarts it.
+  """
+  @spec change_port(App.id(), String.t()) :: :ok | {:error, :busy | :not_found | String.t()}
+  def change_port(id, port) do
+    with %App{source: source} when source != :compose <-
+           find(list_installed(), id) || {:error, :not_found},
+         {:ok, port} <- read_port(id, port) do
+      progress = %{action: :port, step: :restarting, percent: nil}
+      changes = %{"APP_PORT" => to_string(port)}
+      Operation.start(id, progress, fn _report -> change_variables(id, changes) end)
+    else
+      %App{} -> {:error, :not_found}
+      error -> error
+    end
+  end
+
+  defp read_port(id, text) do
+    port = ComposeFile.port_number(text)
+    variables = read_variables(id)
+    address = variables["APP_BIND"] || access()
+
+    cond do
+      port == nil ->
+        {:error, "Use a number from 1 to 65535"}
+
+      to_string(port) == variables["APP_PORT"] ->
+        {:ok, port}
+
+      to_string(port) in ports_of_apps() or
+          port_taken?(%{port: to_string(port), address: address}) ->
+        {:error, taken_message(to_string(port))}
+
+      true ->
+        {:ok, port}
     end
   end
 
@@ -107,8 +159,11 @@ defmodule Host.Apps do
   Checks a Compose file of the user, without running anything in it.
 
   The attributes are its `:text`, a `:name` and `:logo` for the app, and the
-  `:variables`. It can have the `:folders` that were picked instead of those in the
-  file. The variables that the file uses are returned with either result.
+  `:variables`. It can have the `:folders` and `:ports` that were picked instead of
+  those in the file, and the `:id` of an installed app that it is for. The
+  variables that the file uses are returned with either result.
+
+  A port that can't be used has a `:problem`, as another one can still be picked.
   """
   @spec check_compose(map()) ::
           {:ok, ComposeFile.review(), [ComposeFile.variable()]}
@@ -122,58 +177,133 @@ defmodule Host.Apps do
   """
   @spec install_compose(map()) :: {:ok, App.id()} | {:error, String.t()}
   def install_compose(attrs) do
-    with {:ok, app, _review, _variables} <- read_compose(attrs),
+    with {:ok, app, review, _variables} <- read_compose(Map.delete(attrs, :id)),
+         :ok <- validate_ports(review),
          :ok <- start_install(app, %{}) do
       {:ok, app.id}
     else
       {:error, message, _variables} -> {:error, message}
       {:error, :busy} -> {:error, "Something is already being done with an app of this name"}
+      {:error, message} -> {:error, message}
+    end
+  end
+
+  @doc """
+  What an installed app of a Compose file was made of, to change it.
+  """
+  @spec compose_source(App.id()) :: {:ok, App.t(), String.t(), map()} | {:error, :not_found}
+  def compose_source(id) do
+    with %App{source: :compose} = app <- find(list_installed(), id),
+         {:ok, text} <- File.read(Path.join(app_dir(id), Folder.original())) do
+      {:ok, app, text, Map.delete(read_variables(id), "APP_BIND")}
+    else
+      _ -> {:error, :not_found}
+    end
+  end
+
+  @doc """
+  Changes an installed app of a Compose file in the background, which restarts it.
+
+  This takes the same attributes as `check_compose/1`, with the `:id` of the app.
+  It goes back to how it was when the app doesn't start.
+  """
+  @spec edit_compose(map()) :: :ok | {:error, String.t()}
+  def edit_compose(%{id: id} = attrs) do
+    progress = %{action: :edit, step: :downloading, percent: 0}
+
+    with {:ok, app, review, _variables} <- read_compose(attrs),
+         :ok <- validate_ports(review),
+         :ok <- Operation.start(id, progress, &run_edit(app, progress, &1)) do
+      :ok
+    else
+      {:error, message, _variables} -> {:error, message}
+      {:error, :busy} -> {:error, "Something is already being done with this app"}
+      {:error, message} -> {:error, message}
     end
   end
 
   defp read_compose(%{text: text, variables: values} = attrs) do
     name = String.trim(attrs.name)
-    id = compose_id(name)
+    installed = attrs[:id] && find(list_installed(), attrs.id)
+    id = attrs[:id] || compose_id(name)
     logo = if attrs.logo not in [nil, ""], do: String.trim(attrs.logo)
-    values = Map.put(values, "APP_BIND", access())
 
-    with :ok <- validate_compose_name(id, name),
+    # Changing the setting for new apps doesn't change this one
+    bind = (installed && read_variables(id)["APP_BIND"]) || access()
+    values = Map.put(values, "APP_BIND", bind)
+    choices = %{folders: attrs[:folders] || %{}, ports: attrs[:ports] || %{}}
+
+    with :ok <- validate_compose_name(id, name, attrs[:id], installed),
          :ok <- validate_logo(logo),
          :ok <- validate_values(values),
          labels = %{name: name, logo: logo},
          {:ok, review, variables} <-
-           ComposeFile.review(
-             text,
-             config(:data_dir),
-             project(id),
-             values,
-             labels,
-             attrs[:folders] || %{}
-           ) do
-      case validate_free(review, id) do
-        :ok ->
-          app = %App{
-            id: id,
-            name: name,
-            version: image_version(review.image),
-            tagline: "From your own Compose file",
-            port: nil,
-            source: :compose,
-            logo: logo,
-            compose: review.compose,
-            original: text,
-            variables: values,
-            chosen_folders: review.chosen
-          }
+           ComposeFile.review(text, config(:data_dir), project(id), values, labels, choices) do
+      with {:ok, containers} <- validate_free(review, id) do
+        app = %App{
+          id: id,
+          name: name,
+          version: image_version(review.image),
+          tagline: "From your own Compose file",
+          port: nil,
+          source: :compose,
+          logo: logo,
+          compose: review.compose,
+          original: text,
+          variables: values,
+          chosen_folders: review.chosen,
+          chosen_ports: review.chosen_ports
+        }
 
-          {:ok, app, review, variables}
-
-        {:error, message} ->
-          {:error, message, variables}
+        {:ok, app, %{review | ports: check_ports(review.ports, bind, own_ports(containers, id))},
+         variables}
+      else
+        {:error, message} -> {:error, message, variables}
       end
     else
       {:error, message} -> {:error, message, []}
       {:error, message, variables} -> {:error, message, variables}
+    end
+  end
+
+  # Those can be used again, as the app is replaced
+  defp own_ports(containers, id) do
+    for container <- containers,
+        container.compose_project == project(id),
+        %{"PublicPort" => port} = binding <- container.raw["Ports"],
+        do: {to_string(port), binding["Type"] || "tcp"}
+  end
+
+  defp check_ports(ports, bind, own) do
+    {ports, _seen} =
+      Enum.map_reduce(ports, [], fn port, seen ->
+        port = %{port | address: port.address || bind}
+        id = {port.address, port.port, port.protocol}
+
+        problem =
+          cond do
+            port.problem -> port.problem
+            port.port != "" and id in seen -> "This is already used for another port of this app"
+            {port.port, port.protocol} in own -> nil
+            port.protocol == "tcp" and port_taken?(port) -> taken_message(port.port)
+            true -> nil
+          end
+
+        {%{port | problem: problem}, [id | seen]}
+      end)
+
+    ports
+  end
+
+  defp taken_message(port) do
+    free = free_port(String.to_integer(port) + 1)
+    "Port #{port} is already in use on this machine. #{free} is free"
+  end
+
+  defp validate_ports(review) do
+    case Enum.find(review.ports, & &1.problem) do
+      nil -> :ok
+      port -> {:error, port.problem}
     end
   end
 
@@ -187,13 +317,19 @@ defmodule Host.Apps do
     |> String.trim("-")
   end
 
-  defp validate_compose_name(id, name) do
+  defp validate_compose_name(id, name, edited, installed) do
     cond do
+      edited && !installed ->
+        {:error, "This app isn't installed anymore"}
+
       name == "" ->
         {:error, "Give the app a name"}
 
       id == "" or not String.valid?(name) or String.length(name) > 60 ->
         {:error, "Use a shorter name, with letters or digits"}
+
+      edited ->
+        :ok
 
       # A page of the store
       id == "new" ->
@@ -231,7 +367,12 @@ defmodule Host.Apps do
   defp validate_free(review, id) do
     with {:ok, containers} <- Containers.fetch_containers(),
          {:ok, volumes} <- Client.list_volumes() do
-      names = for %{raw: %{"Names" => names}} <- containers, "/" <> name <- names, do: name
+      names =
+        for %{raw: %{"Names" => names}} = container <- containers,
+            container.compose_project != project(id),
+            "/" <> name <- names,
+            do: name
+
       container = Enum.find(review.containers, &(&1 in names))
       names_of_volumes = for %{chosen: nil, name: name} <- review.volumes, do: name
 
@@ -241,8 +382,6 @@ defmodule Host.Apps do
             volume["Labels"]["com.docker.compose.project"] != project(id)
         end)
 
-      port = Enum.find(review.ports, &(&1.protocol == "tcp" and port_taken?(&1)))
-
       cond do
         container ->
           {:error, "There is already a container named #{container}"}
@@ -251,12 +390,8 @@ defmodule Host.Apps do
           {:error,
            "The volume #{volume["Name"]} is already there, and is from something else. Remove its name from the file, or use another one"}
 
-        port ->
-          {:error,
-           "Port #{port.port} is already in use on this machine. Use another one in the file"}
-
         true ->
-          :ok
+          {:ok, containers}
       end
     else
       {:error, reason} when is_binary(reason) -> {:error, reason}
@@ -266,7 +401,7 @@ defmodule Host.Apps do
 
   defp port_taken?(%{port: port, address: address}) do
     with {port, ""} <- Integer.parse(port),
-         {:ok, ip} <- (address || access()) |> to_charlist() |> :inet.parse_address(),
+         {:ok, ip} <- address |> to_charlist() |> :inet.parse_address(),
          {:error, :eaddrinuse} <- listen(ip, port) do
       true
     else
@@ -420,16 +555,17 @@ defmodule Host.Apps do
   def apply_access(id) do
     if find(list_installed(), id) do
       progress = %{action: :access, step: :restarting, percent: nil}
-      Operation.start(id, progress, fn _report -> run_access(id, access()) end)
+      changes = %{"APP_BIND" => access()}
+      Operation.start(id, progress, fn _report -> change_variables(id, changes) end)
     else
       {:error, :not_found}
     end
   end
 
-  defp run_access(id, address) do
+  defp change_variables(id, changes) do
     env_path = Path.join(app_dir(id), ".env")
     previous = read_variables(id)
-    variables = Map.put(previous, "APP_BIND", address)
+    variables = Map.merge(previous, changes)
     up = up(id)
 
     App.write_private!(env_path, encode_variables(variables))
@@ -687,13 +823,7 @@ defmodule Host.Apps do
          restoring = &report.(%{step: :restoring, percent: &1}),
          :ok <- Backup.load(backup, path, project(id), restoring) do
       File.mkdir_p!(path)
-      App.write_private!(Path.join(path, ".env"), files.env)
-      App.write_private!(compose_path(id), files.compose)
-
-      if files.original,
-        do: App.write_private!(Path.join(path, Folder.original()), files.original)
-
-      File.write!(Path.join(path, App.manifest()), files.manifest)
+      write_files!(path, files)
 
       report.(%{step: :starting, percent: nil})
       up = if start?, do: "--detach", else: "--no-start"
@@ -710,6 +840,16 @@ defmodule Host.Apps do
     if File.exists?(compose_path(id)),
       do: compose(id, read_variables(id), ["down", "--remove-orphans"]),
       else: :ok
+  end
+
+  defp write_files!(path, files) do
+    App.write_private!(Path.join(path, ".env"), files.env)
+    App.write_private!(Path.join(path, "docker-compose.yml"), files.compose)
+
+    if files.original,
+      do: App.write_private!(Path.join(path, Folder.original()), files.original)
+
+    File.write!(Path.join(path, App.manifest()), files.manifest)
   end
 
   defp read_files(path) do
@@ -891,6 +1031,78 @@ defmodule Host.Apps do
     end
   end
 
+  # The app keeps running while the images are downloaded
+  defp run_edit(app, progress, report) do
+    path = app_dir(app.id)
+    previous = read_files(path)
+    start? = not stopped?(app.id)
+    up = up(app.id)
+
+    result =
+      rescue_errors(fn ->
+        App.write_private!(Path.join(path, ".env"), encode_variables(app.variables))
+        write_compose!(app, %{})
+
+        case pull(app.id, app.variables, &report.(%{progress | percent: &1})) do
+          :ok ->
+            report.(%{progress | step: :restarting, percent: nil})
+
+            with :ok <- compose(app.id, app.variables, up),
+                 :ok <- if(start?, do: check_started(app), else: :ok),
+                 do: App.write_manifest!(app, path)
+
+          # The app wasn't touched yet
+          {:error, message} ->
+            {:not_replaced, message}
+        end
+      end)
+
+    case result do
+      :ok ->
+        :ok
+
+      {:not_replaced, message} ->
+        write_files!(path, previous)
+        {:error, message}
+
+      {:error, message} ->
+        write_files!(path, previous)
+
+        case compose(app.id, read_variables(app.id), up) do
+          :ok -> {:error, "#{message}\n\nHost went back to how the app was before"}
+          {:error, other} -> {:error, "#{message}\n\nGoing back also failed: #{other}"}
+        end
+    end
+  end
+
+  # Docker is done when a container was started, also when it stops right after
+  defp check_started(app, waited \\ 0) do
+    with {:ok, containers} <- Containers.fetch_containers() do
+      failed =
+        Enum.find(containers, fn container ->
+          container.compose_project == project(app.id) and
+            (container.raw["State"] in ["restarting", "dead"] or
+               to_string(container.raw["Status"]) =~ ~r/\AExited \([^0]/)
+        end)
+
+      cond do
+        failed ->
+          service = failed.raw["Labels"]["com.docker.compose.service"]
+          logs = Compose.last_logs(app_dir(app.id), project(app.id), app.variables, service)
+          {:error, String.trim("#{service} stopped right after it was started\n#{logs}")}
+
+        waited >= config(:start_check) ->
+          :ok
+
+        true ->
+          Process.sleep(500)
+          check_started(app, waited + 500)
+      end
+    else
+      {:error, reason} -> {:error, Client.error_message(reason)}
+    end
+  end
+
   defp stopped?(id) do
     case Containers.fetch_containers() do
       {:ok, containers} ->
@@ -915,11 +1127,25 @@ defmodule Host.Apps do
 
   defp run_uninstall(id, delete_data?) do
     args = ["down", "--remove-orphans"] ++ if(delete_data?, do: ["--volumes"], else: [])
+    app = find(list_installed(), id)
 
-    with :ok <- compose(id, read_variables(id), args) do
+    with :ok <- compose(id, read_variables(id), args),
+         :ok <- if(delete_data? and app.source == :compose, do: delete_volumes(id), else: :ok) do
       if delete_data?,
         do: Folder.delete(app_dir(id)),
         else: Folder.delete_files(app_dir(id))
+    end
+  end
+
+  # Those that were in the Compose file before it was changed
+  defp delete_volumes(id) do
+    with {:ok, volumes} <- Client.list_volumes(project(id)) do
+      Enum.reduce_while(volumes, :ok, fn volume, :ok ->
+        case Client.delete_volume(volume["Name"]) do
+          :ok -> {:cont, :ok}
+          error -> {:halt, error}
+        end
+      end)
     end
   end
 
@@ -1016,13 +1242,18 @@ defmodule Host.Apps do
 
   # A port is also taken by an app that is stopped or still being installed
   defp free_port(preferred) do
-    taken =
-      for path <- Path.wildcard(Path.join(config(:data_dir), "*/.env"), match_dot: true),
-          do: read_variables(path |> Path.dirname() |> Path.basename())["APP_PORT"]
+    taken = ports_of_apps()
 
-    Enum.find(preferred..65_535, preferred, fn port ->
+    Enum.find(preferred..65_535//1, preferred, fn port ->
       to_string(port) not in taken and available?(port)
     end)
+  end
+
+  # Also of those that are stopped now
+  defp ports_of_apps do
+    for path <- Path.wildcard(Path.join(config(:data_dir), "*/.env"), match_dot: true),
+        port = read_variables(path |> Path.dirname() |> Path.basename())["APP_PORT"],
+        do: port
   end
 
   defp available?(port) do

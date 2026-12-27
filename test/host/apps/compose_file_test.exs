@@ -43,30 +43,28 @@ defmodule Host.Apps.ComposeFileTest do
     on_exit(clean)
     File.mkdir_p!(config[:data_dir])
 
-    volumes =
-      start_supervised!({Agent, fn -> [] end})
+    taken = %{Id: "1", Names: ["/taken"], Image: "x", State: "running", Status: "", Ports: []}
+    volumes = start_supervised!({Agent, fn -> [] end}, id: :volumes)
+
+    containers =
+      start_supervised!({Agent, fn -> [Map.put(taken, :Labels, %{})] end}, id: :containers)
+
+    test = self()
 
     FakeDocker.start(fn
       "GET", "/containers/json" <> _ ->
-        {200,
-         [
-           %{
-             Id: "1",
-             Names: ["/taken"],
-             Image: "x",
-             State: "running",
-             Status: "",
-             Ports: [],
-             Labels: %{}
-           }
-         ]}
+        {200, Agent.get(containers, & &1)}
 
       "GET", "/volumes" <> _ ->
         {200, %{Volumes: Agent.get(volumes, & &1)}}
+
+      "DELETE", path ->
+        send(test, {:deleted, path})
+        {204, ""}
     end)
 
     answer(@config, %{"PASS" => %{"DefaultValue" => "", "Required" => true}, "PATH" => %{}})
-    %{dir: config[:data_dir], volumes: volumes}
+    %{dir: config[:data_dir], volumes: volumes, containers: containers}
   end
 
   defp dir, do: Application.fetch_env!(:host, Apps)[:data_dir]
@@ -89,7 +87,10 @@ defmodule Host.Apps.ComposeFileTest do
     assert {:ok, review, variables} = check()
     assert variables == [%{name: "PASS", default: "", required: true}]
     assert Enum.map(review.services, & &1.name) == ["db", "web"]
-    assert [%{port: "41900", address: nil}, %{port: "41901", protocol: "udp"}] = review.ports
+
+    assert [%{port: "41900", address: "127.0.0.1"}, %{port: "41901", protocol: "udp"}] =
+             review.ports
+
     assert [%{key: "./html", read_only: true, kind: :own, chosen: nil}] = review.folders
     assert [%{key: "volume:data", name: "host-my-shop_data", changeable: true}] = review.volumes
     assert review.warnings == []
@@ -217,7 +218,14 @@ defmodule Host.Apps.ComposeFileTest do
 
     answer(@config)
     {:ok, socket} = :gen_tcp.listen(41_900, ip: {127, 0, 0, 1})
-    assert {:error, "Port 41900 is already in use" <> _, _} = check()
+    # Another one can be picked, so the rest is still shown
+    assert {:ok, %{ports: [%{problem: "Port 41900 is already in use" <> _}, _]}, _} = check()
+
+    attrs = %{name: "My Shop", logo: "", text: @text, variables: %{}}
+    assert {:error, "Port 41900 is already in use" <> _} = Apps.install_compose(attrs)
+
+    ports = %{"web/80/tcp" => "41905"}
+    assert {:ok, %{ports: [%{port: "41905", problem: nil}, _]}, _} = check(%{ports: ports})
     :gen_tcp.close(socket)
 
     volume = fn project ->
@@ -324,6 +332,144 @@ defmodule Host.Apps.ComposeFileTest do
     end
   end
 
+  test "uses other ports that were picked" do
+    answer(
+      service(%{"ports" => [port(%{}), port(%{"published" => "41910"}), port(%{"target" => 9})]})
+    )
+
+    ports = %{
+      "web/80/tcp" => " 41920 ",
+      "web/80/tcp/2" => "70000",
+      "web/9/tcp" => "41920",
+      "x" => "1"
+    }
+
+    assert {:ok, review, _} = check(%{ports: ports})
+
+    assert [
+             %{key: "web/80/tcp", port: "41920", original: "41900", problem: nil},
+             %{key: "web/80/tcp/2", problem: "Use a number" <> _},
+             %{key: "web/9/tcp", problem: "This is already used" <> _}
+           ] = review.ports
+
+    assert [%{"published" => "41920", "host_ip" => "${APP_BIND}"} | _] =
+             Jason.decode!(review.compose)["services"]["web"]["ports"]
+  end
+
+  describe "editing" do
+    setup %{dir: dir} do
+      Apps.subscribe()
+      attrs = %{name: "My Shop", logo: "", text: @text, variables: %{"PASS" => "x"}}
+      {:ok, id} = Apps.install_compose(attrs)
+      assert_receive {:app_finished, ^id, :install, :ok}, 5_000
+      %{id: id, path: Path.join(dir, id)}
+    end
+
+    defp files(path),
+      do: for(file <- File.ls!(path), into: %{}, do: {file, File.read!(Path.join(path, file))})
+
+    defp edit(id, changes) do
+      attrs = %{id: id, name: "Shop 2", logo: "", text: @text <> " ", variables: %{"PASS" => "y"}}
+      assert :ok = Apps.edit_compose(Map.merge(attrs, changes))
+      assert_receive {:app_finished, ^id, :edit, result}, 5_000
+      result
+    end
+
+    test "changes the file, variables and ports", %{id: id, path: path} do
+      # The setting for new apps isn't for this one
+      Apps.put_access("0.0.0.0")
+      answer(service(%{"image" => "shop:3"}))
+      assert :ok = edit(id, %{ports: %{"web/80/tcp" => "41930"}})
+
+      assert {:ok, app, @text <> " ", %{"PASS" => "y"}} = Apps.compose_source(id)
+      assert %{name: "Shop 2", version: "3", chosen_ports: %{"web/80/tcp" => "41930"}} = app
+      assert files(path)[".env"] == "APP_BIND=127.0.0.1\nPASS=y\n"
+      assert files(path)["docker-compose.yml"] =~ ~s("published": "41930")
+      assert File.read!(path <> ".log") =~ "up --detach --remove-orphans"
+    end
+
+    test "goes back when the app can't start", %{id: id, path: path, dir: dir} do
+      before = files(path)
+
+      answer(service(%{"image" => "unmountable"}))
+      assert {:error, message} = edit(id, %{})
+      assert message =~ "invalid mount config"
+      assert message =~ "went back"
+      assert files(path) == before
+
+      # Nothing was replaced yet, so nothing has to start again
+      File.write!(Path.join(dir, "unavailable"), "")
+      File.rm!(path <> ".log")
+      assert {:error, "manifest unknown"} = edit(id, %{})
+      assert files(path) == before
+      refute File.read!(path <> ".log") =~ " up "
+    end
+
+    test "goes back when a container stops right away", %{
+      id: id,
+      path: path,
+      containers: containers
+    } do
+      before = files(path)
+
+      running(containers, id, "running", "Up 1 second")
+      assert :ok = edit(id, %{name: "My Shop", text: @text, variables: %{"PASS" => "x"}})
+      assert files(path) == before
+
+      running(containers, id, "restarting", "Restarting (1) 1 second ago")
+      assert {:error, "web stopped right after" <> _} = edit(id, %{})
+      assert files(path) == before
+    end
+
+    test "can keep its own port, but not take another one", %{id: id, containers: containers} do
+      {:ok, socket} = :gen_tcp.listen(41_900, ip: {127, 0, 0, 1})
+      attrs = %{id: id}
+      assert {:ok, %{ports: [%{problem: "Port 41900" <> _}, _]}, _} = check(attrs)
+
+      # Now it is this app that has it
+      running(containers, id, "running", "Up", [
+        %{PublicPort: 41_900, PrivatePort: 80, Type: "tcp"}
+      ])
+
+      assert {:ok, %{ports: [%{problem: nil}, _]}, _} = check(attrs)
+      :gen_tcp.close(socket)
+
+      assert {:error, "This app isn't installed" <> _, _} = check(%{id: "gone"})
+      assert {:error, :not_found} = Apps.compose_source("gone")
+      assert {:error, :not_found} = Apps.change_port(id, "41950")
+    end
+
+    defp running(containers, id, state, status, ports \\ []) do
+      labels = %{
+        "com.docker.compose.project" => "host-" <> id,
+        "com.docker.compose.service" => "web"
+      }
+
+      container = %{
+        Id: "2",
+        Names: ["/web"],
+        Image: "x",
+        State: state,
+        Status: status,
+        Ports: ports,
+        Labels: labels
+      }
+
+      Agent.update(containers, fn _ -> [container] end)
+    end
+  end
+
+  test "deletes volumes that aren't in the file anymore", %{volumes: volumes, dir: dir} do
+    Apps.subscribe()
+    {:ok, id} = Apps.install_compose(%{name: "My Shop", logo: "", text: @text, variables: %{}})
+    assert_receive {:app_finished, ^id, :install, :ok}, 5_000
+    Agent.update(volumes, fn _ -> [%{"Name" => "host-my-shop_old", "Labels" => %{}}] end)
+    :ok = Apps.uninstall(id, delete_data: true)
+    assert_receive {:app_finished, ^id, :uninstall, :ok}, 5_000
+    assert_received {:deleted, "/volumes/host-my-shop_old"}
+    refute File.exists?(Path.join(dir, id))
+  end
+
   test "refuses files that are missing next to it" do
     mount = %{"type" => "bind", "source" => "FOLDER/nginx.conf", "target" => "/etc/nginx.conf"}
     answer(service(%{"volumes" => [mount]}))
@@ -332,6 +478,13 @@ defmodule Host.Apps.ComposeFileTest do
     mount = %{mount | "source" => "FOLDER/.env", "target" => "/app/config.txt"}
     answer(service(%{"volumes" => [mount]}))
     assert {:ok, _, _} = check()
+  end
+
+  test "writes variables so that they are read the same" do
+    variables = %{"A" => "", "B" => "it's \"$x\" \\ #y", "C" => "a b # c", "D" => "$HOME"}
+
+    assert variables |> ComposeFile.format_variables() |> ComposeFile.parse_variables() ==
+             variables
   end
 
   test "reads an .env file" do

@@ -47,16 +47,27 @@ defmodule Host.Apps.ComposeFile do
   """
   @type choices :: %{String.t() => Path.t()}
 
+  @typedoc """
+  The ports of this machine that the user picked, by the port in the file, such
+  as `web/80/tcp`.
+  """
+  @type port_choices :: %{String.t() => String.t()}
+
   @type review :: %{
           compose: String.t(),
           image: String.t(),
           services: [%{name: String.t(), image: String.t()}],
           ports: [
             %{
+              key: String.t(),
+              service: String.t(),
               address: String.t() | nil,
               port: String.t(),
+              original: String.t(),
+              chosen: String.t() | nil,
               target: integer(),
-              protocol: String.t()
+              protocol: String.t(),
+              problem: String.t() | nil
             }
           ],
           folders: [
@@ -73,6 +84,7 @@ defmodule Host.Apps.ComposeFile do
             %{key: String.t(), chosen: Path.t() | nil, name: String.t(), changeable: boolean()}
           ],
           chosen: choices(),
+          chosen_ports: port_choices(),
           containers: [String.t()],
           warnings: [String.t()]
         }
@@ -83,9 +95,12 @@ defmodule Host.Apps.ComposeFile do
   The variables that it uses are also returned when it can't be used yet, as they
   may be what is missing.
   """
-  @spec review(String.t(), Path.t(), String.t(), map(), map(), choices()) ::
+  @spec review(String.t(), Path.t(), String.t(), map(), map(), %{
+          folders: choices(),
+          ports: port_choices()
+        }) ::
           {:ok, review(), [variable()]} | {:error, String.t(), [variable()]}
-  def review(text, dir, project, values, app, choices \\ %{}) do
+  def review(text, dir, project, values, app, choices) do
     with :ok <- validate_text(text),
          {:ok, raw} <- parse(text),
          :ok <- validate_raw(raw) do
@@ -96,7 +111,7 @@ defmodule Host.Apps.ComposeFile do
 
       try do
         File.write!(Path.join(path, "docker-compose.yml"), text)
-        File.write!(Path.join(path, ".env"), Enum.map(values, &quote_variable/1))
+        File.write!(Path.join(path, ".env"), format_variables(values))
         run(path, project, values, app, choices)
       after
         File.rm_rf!(path)
@@ -167,7 +182,15 @@ defmodule Host.Apps.ComposeFile do
     end
   end
 
-  # For a service that has `env_file: .env`
+  @doc """
+  Writes variables like in an `.env` file, for `parse_variables/1` and Compose.
+  """
+  @spec format_variables(map()) :: String.t()
+  def format_variables(variables),
+    do: variables |> Enum.sort() |> Enum.map(&quote_variable/1) |> IO.iodata_to_binary()
+
+  defp quote_variable({name, value}) when value == "", do: [name, "=\n"]
+
   defp quote_variable({name, value}) do
     if String.contains?(value, "'"),
       do: [name, "=\"", Regex.replace(~r/[\\"$]/, value, "\\\\\\0"), "\"\n"],
@@ -326,10 +349,11 @@ defmodule Host.Apps.ComposeFile do
          service |> change_ports() |> change_folders(path) |> change_labels(name, main, app)}
       end)
 
+    {services, ports} = connect_ports(services, choices.ports)
     folders = folders(services)
     volumes = volumes(config["volumes"], services)
 
-    with {:ok, chosen} <- validate_choices(choices, folders ++ volumes) do
+    with {:ok, chosen} <- validate_choices(choices.folders, folders ++ volumes) do
       services =
         Map.new(services, fn {name, service} -> {name, connect(service, chosen)} end)
 
@@ -342,8 +366,9 @@ defmodule Host.Apps.ComposeFile do
          compose: Jason.encode!(config, pretty: true),
          image: services[main]["image"],
          services: for({name, service} <- services, do: %{name: name, image: service["image"]}),
-         ports:
-           Enum.flat_map(config["services"], fn {_name, service} -> shown_ports(service) end),
+         ports: ports,
+         chosen_ports:
+           for(%{chosen: port, key: key} when port != nil <- ports, into: %{}, do: {key, port}),
          folders: Enum.map(folders, &Map.put(&1, :chosen, chosen[&1.key])),
          volumes: Enum.map(volumes, &Map.put(&1, :chosen, chosen[&1.key])),
          chosen: chosen,
@@ -456,10 +481,66 @@ defmodule Host.Apps.ComposeFile do
 
   defp unescape(text), do: String.replace(text, "$$", "$")
 
-  # Without the address that Host fills in
-  defp shown_ports(service) do
-    for port <- ports(service),
-        do: if(port.address == "${#{@bind}}", do: %{port | address: nil}, else: port)
+  defp connect_ports(services, choices) do
+    connected =
+      for {name, service} <- Enum.sort(services) do
+        {changed, shown} =
+          service["ports"]
+          |> List.wrap()
+          |> with_keys(name)
+          |> Enum.map(&connect_port(&1, name, choices))
+          |> Enum.unzip()
+
+        service = if changed == [], do: service, else: Map.put(service, "ports", changed)
+        {{name, service}, shown}
+      end
+
+    {Map.new(connected, &elem(&1, 0)), Enum.flat_map(connected, &elem(&1, 1))}
+  end
+
+  # The same port can be published more than once
+  defp with_keys(ports, name) do
+    {ports, _seen} =
+      Enum.map_reduce(ports, %{}, fn port, seen ->
+        key = "#{name}/#{port["target"]}/#{port["protocol"] || "tcp"}"
+        count = Map.get(seen, key, 0) + 1
+        {{if(count == 1, do: key, else: "#{key}/#{count}"), port}, Map.put(seen, key, count)}
+      end)
+
+    ports
+  end
+
+  defp connect_port({key, port}, name, choices) do
+    original = to_string(port["published"])
+    chosen = if choices[key] not in [nil, "", original], do: choices[key]
+    valid? = chosen == nil or port_number(chosen) != nil
+    used = if chosen && valid?, do: to_string(port_number(chosen)), else: original
+
+    shown = %{
+      key: key,
+      service: name,
+      # Without the one that Host fills in
+      address: if(port["host_ip"] != "${#{@bind}}", do: port["host_ip"]),
+      port: used,
+      original: original,
+      chosen: chosen,
+      target: port["target"],
+      protocol: port["protocol"] || "tcp",
+      problem: if(not valid?, do: "Use a number from 1 to 65535")
+    }
+
+    {if(used == "", do: port, else: Map.put(port, "published", used)), shown}
+  end
+
+  @doc """
+  Reads the number of a port.
+  """
+  @spec port_number(String.t()) :: :inet.port_number() | nil
+  def port_number(text) do
+    case Integer.parse(String.trim(text)) do
+      {port, ""} when port in 1..65_535 -> port
+      _ -> nil
+    end
   end
 
   # The one with a web page is most likely what the user opens

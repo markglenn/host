@@ -79,6 +79,26 @@ defmodule Host.AppsTest do
     assert File.read!(Path.join(data_dir, "working/.env")) =~ "APP_PORT=41001"
   end
 
+  test "uses the port that was picked, and changes it later", %{data_dir: data_dir} do
+    assert {:error, "Use a number" <> _} = Apps.install("working", %{}, "abc")
+    assert :ok = Apps.install("working", %{}, "41060")
+    assert_receive {:app_finished, "working", :install, :ok}, 5_000
+    install("other")
+    [other, working] = Apps.list_installed() |> Enum.sort_by(& &1.id)
+    assert Apps.port(working) == "41060"
+
+    # That one may be stopped, but still needs it
+    assert {:error, "Port " <> _} = Apps.change_port("working", Apps.port(other))
+    assert {:error, "Use a number" <> _} = Apps.change_port("working", "0")
+    assert {:error, :not_found} = Apps.change_port("gone", "41061")
+
+    before = File.read!(Path.join(data_dir, "working/.env"))
+    assert :ok = Apps.change_port("working", " 41061 ")
+    assert_receive {:app_finished, "working", :port, :ok}, 5_000
+    env = File.read!(Path.join(data_dir, "working/.env"))
+    assert env == String.replace(before, "41060", "41061")
+  end
+
   test "gives apps that are installed at the same time their own port", %{data_dir: data_dir} do
     assert :ok = Apps.install("working")
     assert :ok = Apps.install("other")

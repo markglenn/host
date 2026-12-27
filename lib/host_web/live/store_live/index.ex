@@ -30,6 +30,7 @@ defmodule HostWeb.StoreLive.Index do
        backups: [],
        show_password: false,
        mounts: %{},
+       port: "",
        picking: nil,
        search: "",
        category: "web"
@@ -60,7 +61,20 @@ defmodule HostWeb.StoreLive.Index do
 
   def handle_event("install", %{"id" => id}, socket) do
     {:noreply,
-     socket |> clear_error(id) |> put_result(id, Apps.install(id, socket.assigns.mounts))}
+     socket
+     |> clear_error(id)
+     |> put_result(id, Apps.install(id, socket.assigns.mounts, socket.assigns.port))}
+  end
+
+  def handle_event("set-port", %{"port" => port}, socket),
+    do: {:noreply, assign(socket, :port, port)}
+
+  def handle_event("save-port", %{"port" => port}, %{assigns: %{selected_id: id}} = socket) do
+    socket = assign(socket, :port, port)
+
+    if is_map_key(socket.assigns.installed, id),
+      do: {:noreply, socket |> clear_error(id) |> put_result(id, Apps.change_port(id, port))},
+      else: {:noreply, socket}
   end
 
   def handle_event("update", %{"id" => id}, socket),
@@ -213,7 +227,13 @@ defmodule HostWeb.StoreLive.Index do
 
   # Until the user changes them, the folders are those that are connected
   defp load_mounts(socket) do
-    assign(socket, mounts: connected(socket.assigns), picking: nil)
+    app = socket.assigns.installed[socket.assigns.selected_id]
+
+    assign(socket,
+      mounts: connected(socket.assigns),
+      port: (app && Apps.port(app)) || "",
+      picking: nil
+    )
   end
 
   defp connected(%{installed: installed, selected_id: id}) do
@@ -269,6 +289,7 @@ defmodule HostWeb.StoreLive.Index do
         backups={@backups}
         show_password={@show_password}
         mounts={@mounts}
+        port={@port}
       />
 
       <.live_component
@@ -378,6 +399,7 @@ defmodule HostWeb.StoreLive.Index do
   attr :backups, :list, required: true
   attr :show_password, :boolean, required: true
   attr :mounts, :map, required: true
+  attr :port, :string, required: true, doc: "as it is filled in"
 
   defp details(assigns) do
     assigns =
@@ -423,6 +445,13 @@ defmodule HostWeb.StoreLive.Index do
         >
           Manage
         </.link>
+        <.link
+          :if={@installed && @installed.source == :compose}
+          navigate={~p"/store/#{@app.id}/edit"}
+          class={button_class("secondary")}
+        >
+          Edit
+        </.link>
         <.button
           :if={@installed}
           type="button"
@@ -446,7 +475,7 @@ defmodule HostWeb.StoreLive.Index do
 
     <div :if={@error} role="alert" class="card px-5 py-4">
       <p class="font-medium text-warn">Something went wrong</p>
-      <p class="mt-1 font-mono text-sm [overflow-wrap:anywhere]">{@error}</p>
+      <p class="mt-1 whitespace-pre-line font-mono text-sm [overflow-wrap:anywhere]">{@error}</p>
     </div>
 
     <section
@@ -528,6 +557,46 @@ defmodule HostWeb.StoreLive.Index do
     </section>
 
     <p :if={@app.note} class="card px-5 py-4">{@app.note}</p>
+    <section
+      :if={(@installed || @app).source != :compose}
+      id="port"
+      class="card flex flex-wrap items-center gap-x-5 gap-y-3 px-5 py-4"
+    >
+      <div class="min-w-0 flex-[1_1_300px]">
+        <h2 class="font-semibold"><label for="port-input">Port</label></h2>
+        <p class="mt-1 text-soft">
+          The one on this machine that you open {@app.name} on.
+          <span :if={!@installed}>
+            Leave it empty for {@app.port}, or the next one that is free.
+          </span>
+        </p>
+      </div>
+      <form
+        id="port-form"
+        phx-change="set-port"
+        phx-submit="save-port"
+        autocomplete="off"
+        class="flex flex-wrap gap-2"
+      >
+        <input
+          type="text"
+          inputmode="numeric"
+          id="port-input"
+          name="port"
+          value={@port}
+          placeholder={@app.port}
+          maxlength="5"
+          disabled={@operation != nil}
+          class="min-h-[44px] w-[110px] rounded-xl border-ink/30 bg-field font-mono text-sm text-ink placeholder:text-soft"
+        />
+        <.button
+          :if={@installed && !@operation && String.trim(@port) != Apps.port(@installed)}
+          type="submit"
+        >
+          Save and restart
+        </.button>
+      </form>
+    </section>
     <section :if={(@installed || @app).folders != []} id="folders" class="card px-5 py-4">
       <h2 class="font-semibold">Folders</h2>
       <p class="mt-1 text-soft">

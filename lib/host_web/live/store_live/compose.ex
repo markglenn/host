@@ -1,6 +1,7 @@
 defmodule HostWeb.StoreLive.Compose do
   @moduledoc """
-  Installs an app from a Compose file that the user pastes.
+  Installs an app from a Compose file that the user pastes, or changes one that
+  was installed like that.
 
   The file is checked first, to show what it does and to ask for its variables.
   Changing anything means that it has to be checked again.
@@ -11,25 +12,85 @@ defmodule HostWeb.StoreLive.Compose do
   alias Host.Apps.ComposeFile
 
   @impl true
-  def mount(_params, _session, socket) do
+  def mount(params, _session, socket) do
     if connected?(socket), do: Apps.subscribe()
 
-    {:ok,
-     assign(socket,
-       active_tab: :store,
-       page_title: "Add an app",
-       form: %{"name" => "", "logo" => "", "text" => "", "env_variables" => ""},
-       # What was filled in, also for variables that the file doesn't use anymore
-       values: Apps.suggested_variables(),
-       variables: [],
-       # Those that were picked instead of the ones in the file
-       folders: %{},
-       picking: nil,
-       review: nil,
-       error: nil,
-       installing: nil,
-       operation: nil
-     )}
+    socket =
+      assign(socket,
+        active_tab: :store,
+        page_title: "Add an app",
+        # The installed app that is changed
+        app: nil,
+        form: %{"name" => "", "logo" => "", "text" => "", "env_variables" => ""},
+        # What was filled in, also for variables that the file doesn't use anymore
+        values: Apps.suggested_variables(),
+        variables: [],
+        # Those that were picked instead of the ones in the file
+        folders: %{},
+        ports: %{},
+        picking: nil,
+        review: nil,
+        error: nil,
+        installing: nil,
+        operation: nil
+      )
+
+    if socket.assigns.live_action == :edit,
+      do: {:ok, load_app(socket, params["id"])},
+      else: {:ok, socket}
+  end
+
+  defp load_app(socket, id) do
+    case Apps.compose_source(id) do
+      {:ok, app, text, variables} ->
+        operation = Apps.list_operations()[id]
+
+        socket =
+          assign(socket,
+            app: app,
+            page_title: "Edit #{app.name}",
+            form: %{
+              "name" => app.name,
+              "logo" => app.logo || "",
+              "text" => text,
+              "env_variables" => ""
+            },
+            values: Map.merge(socket.assigns.values, variables),
+            folders: app.chosen_folders,
+            ports: app.chosen_ports,
+            installing: operation && id,
+            operation: operation
+          )
+
+        if connected?(socket), do: load_review(socket, variables), else: socket
+
+      {:error, :not_found} ->
+        push_navigate(socket, to: ~p"/store")
+    end
+  end
+
+  defp load_review(socket, variables) do
+    socket = check(socket, %{attrs(socket.assigns) | variables: variables})
+    used = Enum.map(socket.assigns.variables, & &1.name)
+
+    # The others can be for a service that gets everything in the .env file
+    others =
+      Map.reject(variables, fn {name, value} ->
+        name in used or Apps.suggested_variables()[name] == value
+      end)
+
+    form = %{socket.assigns.form | "env_variables" => ComposeFile.format_variables(others)}
+    assign(socket, :form, form)
+  end
+
+  defp check(socket, attrs) do
+    case Apps.check_compose(attrs) do
+      {:ok, review, variables} ->
+        assign(socket, review: review, variables: variables, error: nil)
+
+      {:error, message, variables} ->
+        assign(socket, review: nil, variables: variables, error: message)
+    end
   end
 
   @impl true
@@ -37,19 +98,19 @@ defmodule HostWeb.StoreLive.Compose do
 
   def handle_event("check", params, socket) do
     socket = change(socket, params)
-
-    case Apps.check_compose(attrs(socket.assigns)) do
-      {:ok, review, variables} ->
-        {:noreply, assign(socket, review: review, variables: variables, error: nil)}
-
-      {:error, message, variables} ->
-        {:noreply, assign(socket, review: nil, variables: variables, error: message)}
-    end
+    {:noreply, check(socket, attrs(socket.assigns))}
   end
 
   def handle_event("install", _params, %{assigns: %{review: review}} = socket)
       when review != nil do
-    case Apps.install_compose(attrs(socket.assigns)) do
+    attrs = attrs(socket.assigns)
+
+    result =
+      if attrs.id,
+        do: with(:ok <- Apps.edit_compose(attrs), do: {:ok, attrs.id}),
+        else: Apps.install_compose(attrs)
+
+    case result do
       {:ok, id} -> {:noreply, assign(socket, installing: id, error: nil)}
       {:error, message} -> {:noreply, assign(socket, review: nil, error: message)}
     end
@@ -67,21 +128,39 @@ defmodule HostWeb.StoreLive.Compose do
   def handle_event("close-picker", _params, socket), do: {:noreply, assign(socket, :picking, nil)}
 
   def handle_event("reset-folder", %{"key" => key}, socket),
-    do: {:noreply, choose(socket, Map.delete(socket.assigns.folders, key))}
+    do: {:noreply, choose(socket, folders: Map.delete(socket.assigns.folders, key))}
+
+  def handle_event("set-ports", %{"ports" => ports}, %{assigns: %{review: review}} = socket)
+      when review != nil do
+    originals = Map.new(review.ports, &{&1.key, &1.original})
+
+    ports =
+      Map.reject(Map.merge(socket.assigns.ports, ports), fn {key, port} ->
+        String.trim(port) in ["", originals[key]]
+      end)
+
+    {:noreply, if(ports == socket.assigns.ports, do: socket, else: choose(socket, ports: ports))}
+  end
+
+  def handle_event("set-ports", _params, socket), do: {:noreply, socket}
 
   @impl true
   def handle_info({:folder_picked, key, path}, socket) do
     socket = assign(socket, :picking, nil)
-    {:noreply, choose(socket, Map.put(socket.assigns.folders, key, path))}
+    {:noreply, choose(socket, folders: Map.put(socket.assigns.folders, key, path))}
   end
 
   def handle_info({:app_progress, id, progress}, %{assigns: %{installing: id}} = socket),
     do: {:noreply, assign(socket, :operation, progress)}
 
-  def handle_info({:app_finished, id, :install, result}, %{assigns: %{installing: id}} = socket) do
+  def handle_info({:app_finished, id, action, result}, %{assigns: %{installing: id}} = socket) do
     case result do
-      :ok ->
+      :ok when action in [:install, :edit] ->
         {:noreply, push_navigate(socket, to: ~p"/store/#{id}")}
+
+      # Something from another page
+      :ok ->
+        {:noreply, load_app(socket, id)}
 
       {:error, message} ->
         {:noreply, assign(socket, installing: nil, operation: nil, review: nil, error: message)}
@@ -90,19 +169,21 @@ defmodule HostWeb.StoreLive.Compose do
 
   def handle_info(_message, socket), do: {:noreply, socket}
 
-  # Another folder can have other warnings, so it is checked again
-  defp choose(%{assigns: %{review: review, installing: nil}} = socket, folders)
+  # Another folder or port can have other warnings, so it is checked again
+  defp choose(%{assigns: %{review: review, installing: nil}} = socket, choice)
        when review != nil do
-    case Apps.check_compose(attrs(%{socket.assigns | folders: folders})) do
+    changed = assign(socket, choice)
+
+    case Apps.check_compose(attrs(changed.assigns)) do
       {:ok, review, variables} ->
-        assign(socket, folders: folders, review: review, variables: variables, error: nil)
+        assign(changed, review: review, variables: variables, error: nil)
 
       {:error, message, _variables} ->
         assign(socket, review: nil, error: message)
     end
   end
 
-  defp choose(socket, _folders), do: socket
+  defp choose(socket, _choice), do: socket
 
   defp change(socket, params) do
     %{form: form, values: values} = socket.assigns
@@ -120,7 +201,7 @@ defmodule HostWeb.StoreLive.Compose do
       else: assign(socket, form: new, values: values, review: nil, error: nil)
   end
 
-  defp attrs(%{form: form, values: values, variables: variables, folders: folders}) do
+  defp attrs(%{form: form, values: values, variables: variables} = assigns) do
     # A service can use everything that is in the .env file
     names =
       Map.keys(ComposeFile.parse_variables(form["env_variables"])) ++
@@ -135,7 +216,9 @@ defmodule HostWeb.StoreLive.Compose do
       logo: form["logo"],
       text: form["text"],
       variables: values,
-      folders: folders
+      folders: assigns.folders,
+      ports: assigns.ports,
+      id: assigns.app && assigns.app.id
     }
   end
 
@@ -144,14 +227,18 @@ defmodule HostWeb.StoreLive.Compose do
     ~H"""
     <main class="panel flex w-full max-w-[900px] flex-col gap-5 px-5 py-6 sm:px-7">
       <.link
-        navigate={~p"/store"}
+        navigate={if @app, do: ~p"/store/#{@app.id}", else: ~p"/store"}
         class="inline-flex min-h-[44px] items-center gap-1 self-start text-soft"
       >
-        <.icon name="hero-chevron-left-mini" /> Store
+        <.icon name="hero-chevron-left-mini" /> {if @app, do: @app.name, else: "Store"}
       </.link>
       <div>
-        <h1 class="text-[30px] font-semibold leading-tight tracking-[-0.01em]">Add an app</h1>
-        <p class="mt-1 max-w-[70ch] text-soft">
+        <h1 class="text-[30px] font-semibold leading-tight tracking-[-0.01em]">{@page_title}</h1>
+        <p :if={@app} class="mt-1 max-w-[70ch] text-soft">
+          Saving downloads the newest images and restarts {@app.name}. If it doesn't start, Host goes
+          back to how it was, but can't undo what a new version did to its data. Make a backup first if you change the version. Picking another folder doesn't move the data that is already there.
+        </p>
+        <p :if={!@app} class="mt-1 max-w-[70ch] text-soft">
           Many projects have a Compose file in their instructions. Paste it here, and Host shows what
           it does before it installs anything.
         </p>
@@ -243,7 +330,9 @@ defmodule HostWeb.StoreLive.Compose do
         </fieldset>
 
         <div :if={@error} role="alert" class="card px-5 py-4">
-          <p class="font-medium text-warn">This can't be installed yet</p>
+          <p class="font-medium text-warn">
+            {if @app, do: "This isn't saved", else: "This can't be installed yet"}
+          </p>
           <p class="mt-1 whitespace-pre-line [overflow-wrap:anywhere]">{@error}</p>
         </div>
 
@@ -278,9 +367,14 @@ defmodule HostWeb.StoreLive.Compose do
         type="button"
         class="self-start"
         phx-click="install"
-        phx-disable-with="Installing…"
+        disabled={Enum.any?(@review.ports, & &1.problem)}
+        phx-disable-with={if @app, do: "Saving…", else: "Installing…"}
       >
-        {if @review.warnings == [], do: "Install", else: "Install anyway"}
+        {cond do
+          @app -> "Save and restart"
+          @review.warnings == [] -> "Install"
+          true -> "Install anyway"
+        end}
       </.button>
     </main>
     """
@@ -296,7 +390,7 @@ defmodule HostWeb.StoreLive.Compose do
       id="warnings"
       class="card border-warn/60 px-5 py-4"
     >
-      <h2 class="font-semibold text-warn">Only install this if you trust it</h2>
+      <h2 class="font-semibold text-warn">Only use this if you trust it</h2>
       <ul class="mt-2 list-disc space-y-1 pl-5">
         <li :for={warning <- @review.warnings} class="[overflow-wrap:anywhere]">{warning}</li>
       </ul>
@@ -311,7 +405,42 @@ defmodule HostWeb.StoreLive.Compose do
         </.fact>
         <.fact label="Ports">
           <p :if={@review.ports == []}>None</p>
-          <p :for={port <- @review.ports}>{port_text(port)}</p>
+          <form
+            :if={@review.ports != []}
+            id="ports-form"
+            phx-change="set-ports"
+            phx-submit="set-ports"
+            autocomplete="off"
+            class="flex flex-col gap-3"
+          >
+            <div :for={port <- @review.ports} class="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <input
+                type="text"
+                inputmode="numeric"
+                id={"port-#{port.key}"}
+                name={"ports[#{port.key}]"}
+                value={port.chosen || port.original}
+                placeholder="Any"
+                maxlength="11"
+                disabled={@disabled}
+                phx-debounce="500"
+                aria-label={"Port on this machine for port #{port.target} of #{port.service}"}
+                aria-invalid={port.problem && "true"}
+                class={[
+                  "min-h-[44px] w-[110px] rounded-xl bg-field font-mono text-sm text-ink",
+                  if(port.problem, do: "border-warn", else: "border-ink/30")
+                ]}
+              />
+              <div class="min-w-0 flex-1 basis-[180px]">
+                <p>
+                  Port {port.target} of {port.service}{if port.protocol != "tcp",
+                    do: " (#{port.protocol})"}
+                </p>
+                <p :if={!port.problem} class="text-sm text-soft">{port_note(port)}</p>
+                <p :if={port.problem} role="alert" class="text-sm text-warn">{port.problem}</p>
+              </div>
+            </div>
+          </form>
         </.fact>
         <.fact label="Folders">
           <p :if={@review.folders == []}>None</p>
@@ -444,17 +573,18 @@ defmodule HostWeb.StoreLive.Compose do
   defp variable_help(%{default: ""}, _value), do: "Has no value yet"
   defp variable_help(_variable, _value), do: "Uses the value shown when left empty"
 
-  defp port_text(port) do
-    number = if port.port == "", do: "A free port", else: port.port
-    protocol = if port.protocol == "tcp", do: "", else: " (#{port.protocol})"
-
+  defp port_note(port) do
     who =
-      case port.address || Apps.access() do
-        address when address in ["127.0.0.1", "::1"] -> "only this machine"
-        address when address in ["0.0.0.0", "::"] -> "every device on your network"
-        address -> "through #{address}"
+      case port.address do
+        address when address in ["127.0.0.1", "::1"] -> "For only this machine"
+        address when address in ["0.0.0.0", "::"] -> "For every device on your network"
+        address -> "Through #{address}"
       end
 
-    "#{number}#{protocol}, for #{who}"
+    cond do
+      port.chosen && port.original != "" -> "#{who}, instead of #{port.original}"
+      port.port == "" -> "#{who}. Docker picks a free one each time."
+      true -> who
+    end
   end
 end

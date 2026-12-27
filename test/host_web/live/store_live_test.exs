@@ -154,4 +154,22 @@ defmodule HostWeb.StoreLiveTest do
     view |> element("#backups button", "Delete") |> render_click()
     refute has_element?(view, "#backups li")
   end
+
+  test "sets the port of an app", %{conn: conn} do
+    {:ok, view, _html} = live(conn, ~p"/store/working")
+    view |> form("#port-form", %{port: "41070"}) |> render_change()
+    view |> element("button", "Install") |> render_click()
+    assert_receive {:app_finished, "working", :install, :ok}, 5_000
+
+    assert view |> element("#port-input") |> render() =~ ~s(value="41070")
+    refute has_element?(view, "#port-form button")
+
+    view |> form("#port-form", %{port: "41071"}) |> render_change()
+    view |> form("#port-form", %{port: "41071"}) |> render_submit()
+    assert_receive {:app_finished, "working", :port, :ok}, 5_000
+    render(view)
+    refute has_element?(view, "#port-form button")
+    assert [app] = Host.Apps.list_installed()
+    assert Host.Apps.port(app) == "41071"
+  end
 end

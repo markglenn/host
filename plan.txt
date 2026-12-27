@@ -47,8 +47,9 @@ B. Install by pasting a Compose file (done)
    - Ports follow the setting for app access
    - Pick other folders than those in the file, or instead of a volume
    - Refuse files that build their own image, for now
-C. Edit the file and its variables
+C. Edit the file, its variables, folders and ports (done)
    - Go back to the old ones when the app doesn't start
+   - Change the port of an app of the store
 D. Adopt running Compose projects
    - Docker knows where their files are, and nothing restarts
    - "Stop managing" changes nothing

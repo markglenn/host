@@ -73,6 +73,27 @@ defmodule Host.Apps.Compose do
     end
   end
 
+  @doc """
+  The last lines that a service logged.
+  """
+  @spec last_logs(Path.t(), String.t(), map(), String.t()) :: String.t()
+  def last_logs(path, project, variables, service) do
+    [command | command_args] = Application.fetch_env!(:host, Host.Apps)[:compose]
+
+    args =
+      ["--project-name", project, "--file", "docker-compose.yml", "logs"] ++
+        ["--no-color", "--no-log-prefix", "--tail", "5", service]
+
+    {output, _status} =
+      System.cmd(command, command_args ++ args,
+        cd: path,
+        env: environment(variables) |> Enum.to_list(),
+        stderr_to_stdout: true
+      )
+
+    output |> String.replace_invalid() |> String.trim() |> String.slice(0, 2_000)
+  end
+
   defp error(path, status) do
     path
     |> Path.join(".errors")

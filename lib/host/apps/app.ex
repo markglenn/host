@@ -27,6 +27,7 @@ defmodule Host.Apps.App do
     major_steps: false,
     variables: %{},
     chosen_folders: %{},
+    chosen_ports: %{},
     source: :host,
     categories: [],
     folders: []
@@ -45,6 +46,7 @@ defmodule Host.Apps.App do
           original: String.t() | nil,
           variables: map(),
           chosen_folders: Host.Apps.ComposeFile.choices(),
+          chosen_ports: Host.Apps.ComposeFile.port_choices(),
           source: :host | :linuxserver | :compose,
           categories: [String.t()],
           folders: [String.t()],
@@ -168,6 +170,7 @@ defmodule Host.Apps.App do
          categories: manifest["categories"] || [],
          folders: manifest["folders"] || [],
          chosen_folders: manifest["chosen_folders"] || %{},
+         chosen_ports: manifest["chosen_ports"] || %{},
          login: login
        }}
     end
