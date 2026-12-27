@@ -32,7 +32,8 @@ defmodule Host.Apps.App do
     source: :host,
     categories: [],
     folders: [],
-    environment: %{}
+    environment: %{},
+    screenshots: []
   ]
 
   @type id :: String.t()
@@ -54,6 +55,7 @@ defmodule Host.Apps.App do
           categories: [String.t()],
           folders: [String.t()],
           environment: %{String.t() => map()},
+          screenshots: [%{file: String.t(), text: String.t()}],
           setup_url: String.t() | nil,
           changes_url: String.t() | nil,
           major_steps: boolean(),
@@ -169,6 +171,7 @@ defmodule Host.Apps.App do
          :ok <- validate_port(manifest["port"], manifest["source"]),
          :ok <- validate_adopted(manifest["source"], manifest["adopted"]),
          :ok <- validate_environment(manifest["environment"]),
+         {:ok, screenshots} <- screenshots(manifest["screenshots"]),
          {:ok, login} <- login(manifest["login"]) do
       {:ok,
        %__MODULE__{
@@ -189,6 +192,7 @@ defmodule Host.Apps.App do
          categories: manifest["categories"] || [],
          folders: manifest["folders"] || [],
          environment: manifest["environment"] || %{},
+         screenshots: screenshots,
          chosen_folders: manifest["chosen_folders"] || %{},
          chosen_ports: manifest["chosen_ports"] || %{},
          adopted: manifest["adopted"],
@@ -245,6 +249,23 @@ defmodule Host.Apps.App do
   end
 
   defp validate_environment(_environment), do: {:error, "environment must be a map"}
+
+  defp screenshots(nil), do: {:ok, []}
+
+  # The text is for those who can't see it
+  defp screenshots(screenshots) when is_list(screenshots) do
+    valid? =
+      Enum.all?(screenshots, fn screenshot ->
+        is_map(screenshot) and is_binary(screenshot["text"]) and is_binary(screenshot["file"]) and
+          screenshot["file"] =~ ~r/\A[\w-]+\.(webp|png|jpg)\z/
+      end)
+
+    if valid?,
+      do: {:ok, Enum.map(screenshots, &%{file: &1["file"], text: &1["text"]})},
+      else: {:error, "each of the screenshots must have a file and a text"}
+  end
+
+  defp screenshots(_screenshots), do: {:error, "screenshots must be a list"}
 
   defp login(nil), do: {:ok, nil}
 

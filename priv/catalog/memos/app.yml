@@ -8,3 +8,5 @@ description: >-
 website: https://usememos.com
 changes_url: https://github.com/usememos/memos/releases
 port: 5230
+screenshots:
+  - {file: home.webp, text: "The timeline of notes, with a calendar and tags"}

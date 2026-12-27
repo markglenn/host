@@ -28,6 +28,9 @@ defmodule HostWeb.Endpoint do
   # The wallpapers
   plug Plug.Static, at: "/themes", from: {:host, "priv/themes"}
 
+  # The screenshots of apps
+  plug Plug.Static, at: "/catalog", from: {:host, "priv/catalog"}
+
   # Code reloading can be explicitly enabled under the
   # :code_reloader configuration of your endpoint.
   if code_reloading? do

@@ -245,6 +245,26 @@ defmodule Host.AppsTest do
       refute log =~ "down"
     end
 
+    test "stay with the source that an app is from", %{data_dir: data_dir} do
+      install_older("sonarr", data_dir)
+
+      # The store gets a Sonarr of its own
+      config = Application.fetch_env!(:host, Apps)
+      catalog = Path.join(data_dir, ".catalog")
+      File.mkdir_p!(catalog)
+      File.cp_r!(Path.join(config[:catalog_dir], "working"), Path.join(catalog, "sonarr"))
+      manifest = Path.join(catalog, "sonarr/app.yml")
+      File.write!(manifest, manifest |> File.read!() |> String.replace("working", "sonarr"))
+      Application.put_env(:host, Apps, Keyword.put(config, :catalog_dir, catalog))
+      on_exit(fn -> Application.put_env(:host, Apps, config) end)
+
+      assert %App{source: :host} = Enum.find(Apps.list_catalog(), &(&1.id == "sonarr"))
+      assert %{"sonarr" => {:available, %App{source: :linuxserver}}} = Apps.list_updates()
+      assert :ok = update("sonarr")
+      assert [%App{source: :linuxserver}] = Apps.list_installed()
+      assert Apps.list_updates() == %{}
+    end
+
     test "leave the app alone when the download fails", %{data_dir: data_dir} do
       path = install_older("sonarr", data_dir)
       files = for file <- ["app.yml", "docker-compose.yml", ".env"], do: Path.join(path, file)
@@ -569,6 +589,9 @@ defmodule Host.AppsTest do
     for path <- paths do
       assert {:ok, %App{}} = App.read(path)
       assert File.exists?(Path.join(path, "docker-compose.yml"))
+      {:ok, app} = App.read(path)
+      assert app.screenshots != []
+      for %{file: file} <- app.screenshots, do: assert(File.exists?(Path.join(path, file)))
     end
   end
 end

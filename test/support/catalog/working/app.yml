@@ -6,3 +6,5 @@ port: 41000
 login:
   username: admin
   password: ${APP_PASSWORD}
+screenshots:
+  - {file: home.webp, text: Home}

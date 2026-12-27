@@ -16,3 +16,6 @@ environment:
   ADMIN_PASSWORD: {description: The password to sign in with.}
   CREATE_ADMIN: {managed: Makes the account that you sign in with}
   RUN_MIGRATIONS: {managed: Prepares the database}
+screenshots:
+  - {file: home.webp, text: "The unread articles of all feeds"}
+  - {file: article.webp, text: "An article, without anything around it"}

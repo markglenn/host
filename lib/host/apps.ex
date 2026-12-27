@@ -43,12 +43,14 @@ defmodule Host.Apps do
   of LinuxServer.io that it doesn't have. Invalid ones are logged and left out.
   """
   @spec list_catalog() :: [App.t()]
-  def list_catalog do
-    apps = read_apps(config(:catalog_dir))
-    ids = MapSet.new(apps, & &1.id)
+  def list_catalog, do: list_available() |> Enum.uniq_by(& &1.id) |> sort()
 
-    sort(apps ++ Enum.reject(LinuxServer.list(), &(&1.id in ids)))
-  end
+  @doc """
+  Lists the apps of every source. Those of the catalog folder are first, and one
+  of LinuxServer.io can have the same id.
+  """
+  @spec list_available() :: [App.t()]
+  def list_available, do: read_apps(config(:catalog_dir)) ++ LinuxServer.list()
 
   @doc """
   Lists the installed apps, in the version that is installed.
@@ -542,15 +544,19 @@ defmodule Host.Apps do
   @doc """
   The installed apps that have another version in the catalog, and whether they
   can be updated to it.
+
+  An app stays with the source that it was installed from, also when the store
+  now has one of another source instead. That keeps its data in another way.
   """
   @spec list_updates() :: %{App.id() => {:available | :blocked, App.t()}}
   def list_updates do
-    catalog = Map.new(list_catalog(), &{&1.id, &1})
+    available = Map.new(list_available(), &{{&1.source, &1.id}, &1})
 
     for installed <- list_installed(),
-        update = App.update(installed, catalog[installed.id]),
+        app = available[{installed.source, installed.id}],
+        update = App.update(installed, app),
         into: %{},
-        do: {installed.id, {update, catalog[installed.id]}}
+        do: {installed.id, {update, app}}
   end
 
   @doc """

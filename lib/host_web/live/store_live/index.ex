@@ -37,7 +37,8 @@ defmodule HostWeb.StoreLive.Index do
        env: %{},
        picking: nil,
        search: "",
-       category: "web"
+       category: "web",
+       source: "all"
      )
      |> load_apps()
      |> Actions.load()}
@@ -60,8 +61,10 @@ defmodule HostWeb.StoreLive.Index do
   end
 
   @impl true
-  def handle_event("filter", %{"search" => search, "category" => category}, socket),
-    do: {:noreply, assign(socket, search: search, category: category)}
+  def handle_event("filter", %{"search" => search, "category" => category} = params, socket) do
+    source = params["source"] || socket.assigns.source
+    {:noreply, assign(socket, search: search, category: category, source: source)}
+  end
 
   def handle_event("install", %{"id" => id}, socket) do
     {:noreply,
@@ -210,12 +213,16 @@ defmodule HostWeb.StoreLive.Index do
   defp load_apps(socket) do
     installed = Apps.list_installed()
 
-    # An app that isn't in the catalog can still be opened and uninstalled, and
-    # its backups can be restored after that
+    available = Map.new(Apps.list_available(), &{{&1.source, &1.id}, &1})
+
+    # An installed app is shown as its own source has it. One that isn't in the
+    # catalog can still be opened and uninstalled, and its backups can be restored
+    # after that
     apps =
-      (Apps.list_catalog() ++ installed ++ Apps.list_adopted() ++ Apps.list_backed_up())
+      (Enum.map(installed, &(available[{&1.source, &1.id}] || &1)) ++
+         Apps.list_catalog() ++ Apps.list_adopted() ++ Apps.list_backed_up())
       |> Enum.uniq_by(& &1.id)
-      |> Enum.sort_by(&String.downcase(&1.name))
+      |> Enum.sort_by(&{&1.source != :host, String.downcase(&1.name)})
 
     assign(socket,
       apps: apps,
@@ -232,7 +239,9 @@ defmodule HostWeb.StoreLive.Index do
   end
 
   # A search is for every app, whichever category is selected
-  defp visible(%{search: search, category: category, apps: apps}) do
+  defp visible(%{search: search, category: category, source: source, apps: apps}) do
+    apps = Enum.filter(apps, &(source == "all" or to_string(&1.source) == source))
+
     case String.trim(search) do
       "" -> Enum.filter(apps, &in_category?(&1, category))
       search -> Enum.filter(apps, &matches?(&1, String.downcase(search)))
@@ -387,6 +396,13 @@ defmodule HostWeb.StoreLive.Index do
             >
               {Phoenix.HTML.Form.options_for_select(category_options(@apps), @category)}
             </select>
+            <select
+              name="source"
+              aria-label="Source"
+              class="min-h-[44px] rounded-xl border-ink/30 bg-field text-ink"
+            >
+              {Phoenix.HTML.Form.options_for_select(source_options(), @source)}
+            </select>
             <.link navigate={~p"/store/new"} class={button_class("secondary")}>
               Add from a Compose file
             </.link>
@@ -439,7 +455,8 @@ defmodule HostWeb.StoreLive.Index do
             <span class="min-w-0">
               <span class="block text-lg font-semibold">{app.name}</span>
               <span class="line-clamp-2 text-soft">{app.tagline}</span>
-              <span class="mt-1.5 block text-sm font-medium">
+              <span class="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm font-medium">
+                <.source app={app} />
                 <%= cond do %>
                   <% operation = @operations[app.id] -> %>
                     {progress_text(operation)}
@@ -658,6 +675,26 @@ defmodule HostWeb.StoreLive.Index do
 
     <.progress :if={@operation} operation={@operation} />
     <.failure :if={@error} error={@error} />
+
+    <ul
+      :if={!@installed && @app.screenshots != []}
+      id="screenshots"
+      aria-label={"Screenshots of #{@app.name}"}
+      class="flex snap-x gap-4 overflow-x-auto pb-2"
+    >
+      <li :for={screenshot <- @app.screenshots} class="w-[min(560px,86%)] flex-none snap-start">
+        <a href={screenshot_path(@app, screenshot)} target="_blank" class="block">
+          <img
+            src={screenshot_path(@app, screenshot)}
+            alt={screenshot.text}
+            loading="lazy"
+            width="1280"
+            height="800"
+            class="h-auto w-full rounded-xl border border-ink/20"
+          />
+        </a>
+      </li>
+    </ul>
 
     <section
       :if={@update && !@operation}
@@ -947,7 +984,7 @@ defmodule HostWeb.StoreLive.Index do
       >
         Setup instructions
       </a>
-      <span :if={@app.source == :linuxserver} class="ml-4">From LinuxServer.io</span>
+      <span :if={name = source_name(@app)} class="ml-4">Packaged by {name}</span>
     </p>
     """
   end
@@ -1092,6 +1129,32 @@ defmodule HostWeb.StoreLive.Index do
          )
 
   defp env_help(%{description: description}), do: if(description != "", do: description)
+
+  attr :app, Apps.App, required: true
+
+  # Those that were made for Host stand out
+  defp source(assigns) do
+    ~H"""
+    <span
+      :if={@app.source == :host}
+      class="rounded-full bg-accent px-2.5 py-0.5 text-[12.5px] text-on-accent"
+    >
+      Host
+    </span>
+    <span :if={@app.source == :linuxserver} class="font-normal text-soft">
+      {source_name(@app)}
+    </span>
+    """
+  end
+
+  defp source_name(%{source: :host}), do: "Host"
+  defp source_name(%{source: :linuxserver}), do: "LinuxServer.io"
+  defp source_name(_app), do: nil
+
+  defp source_options,
+    do: [{"All sources", "all"}, {"Host", "host"}, {"LinuxServer.io", "linuxserver"}]
+
+  defp screenshot_path(app, screenshot), do: "/catalog/#{app.id}/#{screenshot.file}"
 
   defp backup_reason(:restore), do: ", made before restoring"
   defp backup_reason(:update), do: ", made before updating"

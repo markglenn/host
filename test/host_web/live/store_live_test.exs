@@ -51,6 +51,35 @@ defmodule HostWeb.StoreLiveTest do
     refute has_element?(view, "#app-firefox")
   end
 
+  test "shows where apps are from", %{conn: conn} do
+    {:ok, view, html} = live(conn, ~p"/store")
+    assert has_element?(view, "#app-working", "Host")
+    assert has_element?(view, "#app-sonarr", "LinuxServer.io")
+
+    # Those of Host are first
+    [{working, _}] = Regex.run(~r/id="app-working"/, html, return: :index)
+    [{first, _} | _] = Regex.run(~r/id="app-changedetection-io"/, html, return: :index)
+    assert working < first
+
+    form = element(view, "#store-filter")
+    render_change(form, %{search: "", category: "web", source: "host"})
+    assert has_element?(view, "#app-working")
+    refute has_element?(view, "#app-sonarr")
+
+    render_change(form, %{search: "o", category: "web", source: "linuxserver"})
+    refute has_element?(view, "#app-working")
+    assert has_element?(view, "#app-sonarr")
+  end
+
+  test "shows screenshots until the app is installed", %{conn: conn} do
+    {:ok, view, _html} = live(conn, ~p"/store/working")
+    assert has_element?(view, ~s(#screenshots img[src="/catalog/working/home.webp"][alt="Home"]))
+    view |> element("button", "Install") |> render_click()
+    assert_receive {:app_finished, "working", :install, :ok}, 5_000
+    render(view)
+    refute has_element?(view, "#screenshots")
+  end
+
   test "installs an app of LinuxServer.io", %{conn: conn} do
     {:ok, view, _html} = live(conn, ~p"/store/sonarr")
     view |> element("button", "Install") |> render_click()

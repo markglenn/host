@@ -142,7 +142,9 @@ The `environment` in `app.yml` describes them by their name. One that isn't in t
   * `username: true`: this is the username of `login`
   * `managed`: why it can't be chosen
 
-The store also has the images of [LinuxServer.io](https://www.linuxserver.io) that need no more than a `/config` folder and folders that you pick. The list comes from their API and is refreshed daily. `priv/linuxserver.yml` has what their data lacks, such as the variables for a password. The variables that an image can have are taken from their data. An app in `priv/catalog` replaces theirs with the same id.
+Add screenshots of 1280 by 800 next to it, with a list of `screenshots` in `app.yml`. Each has a `file`, such as `home.webp`, and a `text` that says what it shows.
+
+The store also has the images of [LinuxServer.io](https://www.linuxserver.io) that need no more than a `/config` folder and folders that you pick. The list comes from their API and is refreshed daily. `priv/linuxserver.yml` has what their data lacks, such as the variables for a password. The variables that an image can have are taken from their data. An app in `priv/catalog` replaces theirs with the same id in the store. Those who installed theirs keep it, with its updates.
 
 Folders can be picked inside the home folder of the user that runs Host, `/mnt`, `/media`, `/run/media` and `/srv`. In a container, that is the home folder of every user, and the folders that were shared one by one. More places can be added in the settings. In production, `FOLDER_ROOTS` replaces the ones that are always there, separated by colons. Hidden folders can't be picked. Apps run as the same user as Host, so they can use the same files.
 
