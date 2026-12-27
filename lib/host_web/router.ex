@@ -23,6 +23,7 @@ defmodule HostWeb.Router do
       live "/", HomeLive, :index
 
       live "/store", StoreLive.Index, :index
+      live "/store/new", StoreLive.Compose, :new
       live "/store/:id", StoreLive.Index, :show
 
       live "/manage", ContainerLive.Index, :index

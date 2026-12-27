@@ -14,19 +14,25 @@ defmodule Host.Apps.Folder do
 
   @files ["docker-compose.yml", ".env", App.manifest()]
 
+  # As the user pasted it, for an app that isn't from the store
+  @original "compose.original.yml"
+  @all_files [@original | @files]
+
   # Only used to delete files that Host may not delete itself
   @image "busybox:1.37"
 
   @doc """
-  The files of Host.
+  The files of Host that every app has.
   """
   @spec files() :: [String.t()]
   def files, do: @files
 
+  def original, do: @original
+
   @spec data?(Path.t()) :: boolean()
   def data?(path) do
     case File.ls(path) do
-      {:ok, names} -> names -- @files != []
+      {:ok, names} -> names -- @all_files != []
       {:error, _reason} -> false
     end
   end
@@ -36,7 +42,7 @@ defmodule Host.Apps.Folder do
   """
   @spec delete_files(Path.t()) :: :ok
   def delete_files(path) do
-    for file <- @files, do: File.rm(Path.join(path, file))
+    for file <- @all_files, do: File.rm(Path.join(path, file))
     # Only works when it is empty
     File.rmdir(path)
     :ok
@@ -89,7 +95,7 @@ defmodule Host.Apps.Folder do
 
     with :ok <- delete(aside),
          :ok <- rename(path, aside) do
-      for file <- @files, do: File.rm(Path.join(aside, file))
+      for file <- @all_files, do: File.rm(Path.join(aside, file))
       {:ok, aside}
     end
   end

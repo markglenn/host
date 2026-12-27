@@ -163,9 +163,10 @@ defmodule HostWeb.StoreLive.Index do
   defp load_apps(socket) do
     installed = Apps.list_installed()
 
-    # An app that left the catalog can still be opened and uninstalled
+    # An app that isn't in the catalog can still be opened and uninstalled, and
+    # its backups can be restored after that
     apps =
-      (Apps.list_catalog() ++ installed)
+      (Apps.list_catalog() ++ installed ++ Apps.list_backed_up())
       |> Enum.uniq_by(& &1.id)
       |> Enum.sort_by(&String.downcase(&1.name))
 
@@ -304,6 +305,9 @@ defmodule HostWeb.StoreLive.Index do
             >
               {Phoenix.HTML.Form.options_for_select(category_options(@apps), @category)}
             </select>
+            <.link navigate={~p"/store/new"} class={button_class("secondary")}>
+              Add from a Compose file
+            </.link>
           </form>
         </div>
         <section
@@ -395,7 +399,7 @@ defmodule HostWeb.StoreLive.Index do
       </div>
       <div :if={!@operation} class="flex flex-wrap gap-2">
         <.button
-          :if={!@installed}
+          :if={!@installed && @app.source != :compose}
           type="button"
           class="min-w-[110px]"
           phx-click="install"
@@ -696,13 +700,14 @@ defmodule HostWeb.StoreLive.Index do
     end
   end
 
-  defp progress_text(%{step: :preparing}), do: "Preparing…"
-  defp progress_text(%{step: :downloading, percent: percent}), do: "Downloading… #{percent}%"
-  defp progress_text(%{step: :starting}), do: "Starting…"
-  defp progress_text(%{step: :restarting}), do: "Restarting…"
-  defp progress_text(%{step: :stopping}), do: "Stopping…"
-  defp progress_text(%{step: :saving, bytes: bytes}), do: "Backing up… #{format_bytes(bytes)}"
-  defp progress_text(%{step: :checking}), do: "Checking the backup…"
-  defp progress_text(%{step: :restoring, percent: percent}), do: "Restoring… #{percent}%"
-  defp progress_text(%{step: :removing}), do: "Uninstalling…"
+  @doc false
+  def progress_text(%{step: :preparing}), do: "Preparing…"
+  def progress_text(%{step: :downloading, percent: percent}), do: "Downloading… #{percent}%"
+  def progress_text(%{step: :starting}), do: "Starting…"
+  def progress_text(%{step: :restarting}), do: "Restarting…"
+  def progress_text(%{step: :stopping}), do: "Stopping…"
+  def progress_text(%{step: :saving, bytes: bytes}), do: "Backing up… #{format_bytes(bytes)}"
+  def progress_text(%{step: :checking}), do: "Checking the backup…"
+  def progress_text(%{step: :restoring, percent: percent}), do: "Restoring… #{percent}%"
+  def progress_text(%{step: :removing}), do: "Uninstalling…"
 end

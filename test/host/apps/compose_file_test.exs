@@ -1,0 +1,270 @@
+defmodule Host.Apps.ComposeFileTest do
+  # The pretend Compose reads its answers from the folder of the apps
+  use Host.DataCase
+
+  alias Host.Apps
+  alias Host.Apps.ComposeFile
+  alias Host.FakeDocker
+
+  @text "services: {web: {image: shop}}"
+
+  # What Compose makes of a file with most of what matters
+  @config %{
+    "name" => "host-my-shop",
+    "services" => %{
+      "db" => %{
+        "image" => "postgres:18",
+        "volumes" => [%{"type" => "volume", "source" => "data", "target" => "/data"}]
+      },
+      "web" => %{
+        "image" => "registry.local:5000/shop:1.2@sha256:abc",
+        "environment" => %{"PASS" => "a$$b"},
+        "ports" => [
+          %{"target" => 80, "published" => "41900", "protocol" => "tcp"},
+          %{
+            "target" => 81,
+            "published" => "41901",
+            "protocol" => "udp",
+            "host_ip" => "127.0.0.1"
+          }
+        ],
+        "volumes" => [
+          %{"type" => "bind", "source" => "FOLDER/html", "target" => "/html", "read_only" => true}
+        ]
+      }
+    },
+    "volumes" => %{"data" => %{"name" => "host-my-shop_data"}}
+  }
+
+  setup do
+    config = Application.fetch_env!(:host, Apps)
+    clean = fn -> Enum.each([:data_dir, :backups_dir], &File.rm_rf!(config[&1])) end
+    clean.()
+    on_exit(clean)
+    File.mkdir_p!(config[:data_dir])
+
+    volumes =
+      start_supervised!({Agent, fn -> [] end})
+
+    FakeDocker.start(fn
+      "GET", "/containers/json" <> _ ->
+        {200,
+         [
+           %{
+             Id: "1",
+             Names: ["/taken"],
+             Image: "x",
+             State: "running",
+             Status: "",
+             Ports: [],
+             Labels: %{}
+           }
+         ]}
+
+      "GET", "/volumes" <> _ ->
+        {200, %{Volumes: Agent.get(volumes, & &1)}}
+    end)
+
+    answer(@config, %{"PASS" => %{"DefaultValue" => "", "Required" => true}, "PATH" => %{}})
+    %{dir: config[:data_dir], volumes: volumes}
+  end
+
+  defp dir, do: Application.fetch_env!(:host, Apps)[:data_dir]
+
+  defp answer(config, variables \\ %{}) do
+    File.write!(Path.join(dir(), "config.json"), Jason.encode!(config))
+    File.write!(Path.join(dir(), "variables.json"), Jason.encode!(variables))
+  end
+
+  defp service(changes), do: put_in(@config, ["services", "web"], Map.merge(web(), changes))
+  defp web, do: @config["services"]["web"]
+
+  defp check(attrs \\ %{}) do
+    Apps.check_compose(
+      Map.merge(%{name: "My Shop", logo: "", text: @text, variables: %{"PASS" => "a$b"}}, attrs)
+    )
+  end
+
+  test "shows what a file does" do
+    assert {:ok, review, variables} = check()
+    assert variables == [%{name: "PASS", default: "", required: true}]
+    assert Enum.map(review.services, & &1.name) == ["db", "web"]
+    assert [%{port: "41900", address: nil}, %{port: "41901", protocol: "udp"}] = review.ports
+    assert review.folders == [%{path: "./html", read_only: true}]
+    assert review.warnings == []
+
+    # Nothing is left of the check
+    assert Enum.sort(File.ls!(dir())) |> Enum.reject(&(&1 =~ ~r/json|log/)) == []
+  end
+
+  test "installs it on the address for apps, with the original kept", %{dir: dir} do
+    Apps.subscribe()
+    attrs = %{name: "My Shop", logo: "https://shop.local/a.png", text: @text}
+    assert {:ok, "my-shop"} = Apps.install_compose(Map.put(attrs, :variables, %{"PASS" => "a$b"}))
+    assert_receive {:app_finished, "my-shop", :install, :ok}, 5_000
+
+    assert [%{name: "My Shop", source: :compose, version: "1.2"}] = Apps.list_installed()
+    path = Path.join(dir, "my-shop")
+    assert File.read!(path <> "/compose.original.yml") == @text
+    assert File.read!(path <> "/.env") == "APP_BIND=127.0.0.1\nPASS=a$b\n"
+
+    compose = path |> Path.join("docker-compose.yml") |> File.read!() |> Jason.decode!()
+    assert %{"db" => db, "web" => web} = compose["services"]
+    assert [%{"host_ip" => "${APP_BIND}"}, %{"host_ip" => "127.0.0.1"}] = web["ports"]
+    assert [%{"source" => "./html"}] = web["volumes"]
+    assert web["labels"] == %{"host.name" => "My Shop", "host.logo" => attrs.logo}
+    assert db["labels"]["host.helper"] == "true"
+    assert web["environment"] == %{"PASS" => "a$$b"}
+
+    # It has passwords
+    for file <- ["docker-compose.yml", "compose.original.yml", ".env"],
+        do: assert(Bitwise.band(File.stat!(Path.join(path, file)).mode, 0o077) == 0)
+
+    assert {:error, "There is already an app" <> _, _} = check()
+  end
+
+  test "can be backed up and restored after uninstalling" do
+    Apps.subscribe()
+    attrs = %{name: "My Shop", logo: "", text: @text, variables: %{"PASS" => "x"}}
+    {:ok, id} = Apps.install_compose(attrs)
+    assert_receive {:app_finished, ^id, :install, :ok}, 5_000
+    :ok = Apps.backup(id)
+    assert_receive {:app_finished, ^id, :backup, :ok}, 5_000
+    assert Apps.list_backed_up() == []
+
+    :ok = Apps.uninstall(id)
+    assert_receive {:app_finished, ^id, :uninstall, :ok}, 5_000
+    refute File.exists?(Path.join(dir(), id))
+    assert [%{id: ^id, source: :compose}] = Apps.list_backed_up()
+
+    [backup] = Apps.list_backups(id)
+    :ok = Apps.restore(id, backup.id)
+    assert_receive {:app_finished, ^id, :restore, :ok}, 5_000
+    assert File.read!(Path.join(dir(), "#{id}/compose.original.yml")) == @text
+    assert File.read!(Path.join(dir(), "#{id}/.env")) =~ "PASS=x"
+  end
+
+  test "warns about what gives an app control" do
+    home = System.user_home!()
+
+    for {changes, warning} <- [
+          {%{"privileged" => true}, "full control"},
+          {%{"network_mode" => "host"}, "network of this machine directly"},
+          {%{"pid" => "host"}, "isn't separated"},
+          {%{"cap_add" => ["CAP_SYS_ADMIN"]}, "change the system"},
+          {%{"devices" => [%{"source" => "/dev/sda"}]}, "/dev/sda"},
+          {%{"security_opt" => ["seccomp:unconfined"]}, "protection of Docker"},
+          {%{"volumes" => [bind("/var/run/docker.sock")]}, "control Docker"},
+          {%{"volumes" => [bind("/var/run")]}, "control Docker"},
+          {%{"volumes" => [bind("/")]}, "read and change /,"},
+          {%{"volumes" => [bind("/etc/ssl")]}, "/etc/ssl"},
+          {%{"volumes" => [bind("/mnt/../etc")]}, "/etc"},
+          {%{"volumes" => [bind(home <> "/.ssh")]}, ".ssh"},
+          {%{"ports" => [port(%{"host_ip" => "0.0.0.0"})]}, "whole network"}
+        ] do
+      answer(service(changes))
+      assert {:ok, review, _variables} = check()
+      assert Enum.any?(review.warnings, &(&1 =~ warning)), "no warning for #{inspect(changes)}"
+    end
+
+    answer(
+      Map.put(@config, "volumes", %{
+        "a" => %{"name" => "a", "external" => true},
+        "b" => %{"name" => "b", "driver_opts" => %{"o" => "bind", "device" => "/etc"}}
+      })
+    )
+
+    assert {:ok, %{warnings: ["It uses the volume a of" <> _, "The volume b is /etc" <> _]}, _} =
+             check()
+
+    answer(service(%{"volumes" => [bind("/etc/localtime"), bind("/mnt/music")]}))
+    assert {:ok, %{warnings: []}, _variables} = check()
+  end
+
+  defp bind(source), do: %{"type" => "bind", "source" => source, "target" => "/x"}
+
+  defp port(changes),
+    do: Map.merge(%{"target" => 80, "published" => "41900", "protocol" => "tcp"}, changes)
+
+  test "refuses files that need something else before Compose reads them", %{dir: dir} do
+    for {text, message} <- [
+          {"", "Paste"},
+          {"hello", "isn't a Compose file"},
+          {"services: [", "can't be read"},
+          {"include: [/etc/x.yml]\n" <> @text, "includes other files"},
+          {"services: {a: {build: .}}", "builds its own image"},
+          {"x-a: &a\n  build: .\nservices:\n  a:\n    <<: *a\n    image: x",
+           "builds its own image"},
+          {"x-a: &a {env_file: /etc/x}\nservices: {a: {<<: *a, image: x}}",
+           "on lines of its own"},
+          {"services: {a: {extends: {file: /etc/x, service: b}}}", "extends another file"},
+          {"services: {a: {image: x, env_file: /etc/shadow}}", "variables from a file"},
+          {"services: {a: {image: x, env_file: [{path: web.env}]}}", "variables from a file"},
+          {"secrets: {key: {file: ./key}}\n" <> @text, "needs other files, for key"}
+        ] do
+      assert {:error, error, []} = check(%{text: text})
+      assert error =~ message
+    end
+
+    assert Path.wildcard(Path.join(dir, "*.log")) == []
+    assert {:ok, _, _} = check(%{text: "services: {a: {image: x, env_file: .env}}"})
+  end
+
+  test "refuses what would be in the way of something else", %{volumes: volumes, dir: dir} do
+    answer(service(%{"container_name" => "taken"}))
+    assert {:error, "There is already a container named taken", _} = check()
+
+    answer(@config)
+    {:ok, socket} = :gen_tcp.listen(41_900, ip: {127, 0, 0, 1})
+    assert {:error, "Port 41900 is already in use" <> _, _} = check()
+    :gen_tcp.close(socket)
+
+    volume = fn project ->
+      %{"Name" => "host-my-shop_data", "Labels" => %{"com.docker.compose.project" => project}}
+    end
+
+    Agent.update(volumes, fn _ -> [volume.("other")] end)
+    assert {:error, "The volume host-my-shop_data is already there" <> _, _} = check()
+    # Its own, from before it was uninstalled
+    Agent.update(volumes, fn _ -> [volume.("host-my-shop")] end)
+    assert {:ok, _, _} = check()
+
+    answer(service(%{"volumes" => [bind(Path.join(dir, "other/data"))]}))
+    assert {:error, "web uses a folder outside its own" <> _, _} = check()
+
+    assert {:error, "The store has an app" <> _, _} = check(%{name: "Working"})
+    assert {:error, "Use another name", _} = check(%{name: "New"})
+    assert {:error, "Give the app a name", _} = check(%{name: " "})
+    assert {:error, "The address of the icon" <> _, _} = check(%{logo: "javascript:x"})
+    assert {:error, "PASS can only" <> _, _} = check(%{variables: %{"PASS" => "a\nB=c"}})
+  end
+
+  test "shows what Compose has against it, and the variables", %{dir: dir} do
+    File.write!(Path.join(dir, "config.error"), """
+    time="now" level=warning msg="The TAG variable is not set"
+    required variable PASS is missing a value
+    """)
+
+    assert {:error, "required variable PASS is missing a value", [%{name: "PASS"}]} = check()
+  end
+
+  test "reads an .env file" do
+    assert ComposeFile.parse_variables("""
+           # comment
+           A=1
+           export B = two words # why
+           C='a # b $c'
+           D="say \\"hi\\"" # x
+           E=
+           F=a#b
+           not a variable
+           """) == %{
+             "A" => "1",
+             "B" => "two words",
+             "C" => "a # b $c",
+             "D" => ~s(say "hi"),
+             "E" => "",
+             "F" => "a#b"
+           }
+  end
+end

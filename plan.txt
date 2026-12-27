@@ -40,10 +40,11 @@ is, and Host only remembers its folder.
 
 A. Data next to the Compose file, such as ./data (done)
    - In backups, and never deleted without asking
-B. Install by pasting a Compose file
+B. Install by pasting a Compose file (done)
    - Show the images, ports, folders and variables to fill in first
    - Warn about control of the machine, access to Docker and system folders
    - Pick a name and an icon
+   - Ports follow the setting for app access
    - Refuse files that build their own image, for now
 C. Edit the file and its variables
    - Go back to the old ones when the app doesn't start

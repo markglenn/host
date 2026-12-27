@@ -16,6 +16,7 @@ defmodule Host.Apps.App do
     :port,
     :path,
     :compose,
+    :original,
     :description,
     :website,
     :setup_url,
@@ -24,6 +25,7 @@ defmodule Host.Apps.App do
     :login,
     :changes_url,
     major_steps: false,
+    variables: %{},
     source: :host,
     categories: [],
     folders: []
@@ -36,10 +38,12 @@ defmodule Host.Apps.App do
           name: String.t(),
           version: String.t(),
           tagline: String.t(),
-          port: :inet.port_number(),
+          port: :inet.port_number() | nil,
           path: Path.t() | nil,
           compose: String.t() | nil,
-          source: :host | :linuxserver,
+          original: String.t() | nil,
+          variables: map(),
+          source: :host | :linuxserver | :compose,
           categories: [String.t()],
           folders: [String.t()],
           setup_url: String.t() | nil,
@@ -96,16 +100,27 @@ defmodule Host.Apps.App do
   """
   @spec write_compose!(t(), Path.t()) :: :ok
   def write_compose!(%__MODULE__{path: nil} = app, dir),
-    do: File.write!(Path.join(dir, "docker-compose.yml"), app.compose)
+    do: write_private!(Path.join(dir, "docker-compose.yml"), app.compose)
 
   def write_compose!(app, dir), do: copy!(app, dir, "docker-compose.yml")
+
+  @doc """
+  Writes a file that can have passwords. Access is restricted before there is
+  anything to read.
+  """
+  @spec write_private!(Path.t(), iodata()) :: :ok
+  def write_private!(path, content) do
+    File.touch!(path)
+    File.chmod!(path, 0o600)
+    File.write!(path, content)
+  end
 
   @doc """
   Writes the app's manifest to a folder, for `read/1`.
   """
   @spec write_manifest!(t(), Path.t()) :: :ok
   def write_manifest!(%__MODULE__{path: nil} = app, dir) do
-    manifest = app |> Map.from_struct() |> Map.drop([:path, :compose])
+    manifest = app |> Map.from_struct() |> Map.drop([:path, :compose, :original, :variables])
 
     # The manifest is read as YAML, which JSON is a part of
     File.write!(Path.join(dir, @manifest), Jason.encode!(manifest, pretty: true))
@@ -130,7 +145,7 @@ defmodule Host.Apps.App do
   defp new(manifest, path) do
     with :ok <- validate_id(manifest["id"], path),
          :ok <- validate_texts(manifest, ~w(name version tagline)),
-         :ok <- validate_port(manifest["port"]),
+         :ok <- validate_port(manifest["port"], manifest["source"]),
          {:ok, login} <- login(manifest["login"]) do
       {:ok,
        %__MODULE__{
@@ -147,7 +162,7 @@ defmodule Host.Apps.App do
          major_steps: manifest["major_steps"] == true,
          logo: manifest["logo"],
          note: manifest["note"],
-         source: if(manifest["source"] == "linuxserver", do: :linuxserver, else: :host),
+         source: source(manifest["source"]),
          categories: manifest["categories"] || [],
          folders: manifest["folders"] || [],
          login: login
@@ -169,8 +184,14 @@ defmodule Host.Apps.App do
     end
   end
 
-  defp validate_port(port) when port in 1024..65_535, do: :ok
-  defp validate_port(_port), do: {:error, "port must be from 1024 to 65535"}
+  defp source("linuxserver"), do: :linuxserver
+  defp source("compose"), do: :compose
+  defp source(_other), do: :host
+
+  # The file of the user says which ports it has, if any
+  defp validate_port(_port, "compose"), do: :ok
+  defp validate_port(port, _source) when port in 1024..65_535, do: :ok
+  defp validate_port(_port, _source), do: {:error, "port must be from 1024 to 65535"}
 
   defp login(nil), do: {:ok, nil}
 

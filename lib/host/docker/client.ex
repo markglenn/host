@@ -200,10 +200,14 @@ defmodule Host.Docker.Client do
   The volumes that Compose made for a project.
   """
   @spec list_volumes(String.t()) :: {:ok, [map()]} | {:error, String.t()}
-  def list_volumes(project) do
-    filters = Jason.encode!(%{label: ["com.docker.compose.project=#{project}"]})
+  def list_volumes(project),
+    do: list_volumes_by(%{label: ["com.docker.compose.project=#{project}"]})
 
-    case Tesla.get(client(), "/volumes", query: [filters: filters]) do
+  @spec list_volumes() :: {:ok, [map()]} | {:error, String.t()}
+  def list_volumes, do: list_volumes_by(%{})
+
+  defp list_volumes_by(filters) do
+    case Tesla.get(client(), "/volumes", query: [filters: Jason.encode!(filters)]) do
       {:ok, %{status: 200, body: %{"Volumes" => volumes}}} -> {:ok, volumes || []}
       response -> failure(response)
     end

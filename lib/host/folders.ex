@@ -110,6 +110,20 @@ defmodule Host.Folders do
     end
   end
 
+  @doc """
+  Whether a folder has nothing of the system, of Host, or hidden.
+  """
+  @spec safe?(Path.t()) :: boolean()
+  def safe?(path) do
+    real =
+      case resolve(path) do
+        {:ok, real} -> real
+        {:error, _reason} -> path
+      end
+
+    validate_place(real) == :ok and not has_data_dir?(real)
+  end
+
   defp inside?(path, parent), do: Machine.relative(path, parent) != nil
 
   defp added do

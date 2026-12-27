@@ -15,6 +15,7 @@ defmodule Host.Apps do
   alias Host.Apps.App
   alias Host.Apps.Backup
   alias Host.Apps.Compose
+  alias Host.Apps.ComposeFile
   alias Host.Apps.Folder
   alias Host.Apps.LinuxServer
   alias Host.Apps.Mounts
@@ -91,6 +92,192 @@ defmodule Host.Apps do
       app = find(list_catalog(), id) -> start_install(app, mounts)
       true -> {:error, :not_found}
     end
+  end
+
+  @doc """
+  Values for variables that many Compose files use for the same thing.
+  """
+  @spec suggested_variables() :: map()
+  def suggested_variables do
+    {uid, gid} = user()
+    %{"PUID" => uid, "PGID" => gid, "TZ" => timezone()}
+  end
+
+  @doc """
+  Checks a Compose file of the user, without running anything in it.
+
+  The attributes are its `:text`, a `:name` and `:logo` for the app, and the
+  `:variables`. The variables that the file uses are returned with either result.
+  """
+  @spec check_compose(map()) ::
+          {:ok, ComposeFile.review(), [ComposeFile.variable()]}
+          | {:error, String.t(), [ComposeFile.variable()]}
+  def check_compose(attrs) do
+    with {:ok, _app, review, variables} <- read_compose(attrs), do: {:ok, review, variables}
+  end
+
+  @doc """
+  Installs the app of a Compose file in the background.
+  """
+  @spec install_compose(map()) :: {:ok, App.id()} | {:error, String.t()}
+  def install_compose(attrs) do
+    with {:ok, app, _review, _variables} <- read_compose(attrs),
+         :ok <- start_install(app, %{}) do
+      {:ok, app.id}
+    else
+      {:error, message, _variables} -> {:error, message}
+      {:error, :busy} -> {:error, "Something is already being done with an app of this name"}
+    end
+  end
+
+  defp read_compose(%{text: text, variables: values} = attrs) do
+    name = String.trim(attrs.name)
+    id = compose_id(name)
+    logo = if attrs.logo not in [nil, ""], do: String.trim(attrs.logo)
+    values = Map.put(values, "APP_BIND", access())
+
+    with :ok <- validate_compose_name(id, name),
+         :ok <- validate_logo(logo),
+         :ok <- validate_values(values),
+         labels = %{name: name, logo: logo},
+         {:ok, review, variables} <-
+           ComposeFile.review(text, config(:data_dir), project(id), values, labels) do
+      case validate_free(review, id) do
+        :ok ->
+          app = %App{
+            id: id,
+            name: name,
+            version: image_version(review.image),
+            tagline: "From your own Compose file",
+            port: nil,
+            source: :compose,
+            logo: logo,
+            compose: review.compose,
+            original: text,
+            variables: values
+          }
+
+          {:ok, app, review, variables}
+
+        {:error, message} ->
+          {:error, message, variables}
+      end
+    else
+      {:error, message} -> {:error, message, []}
+      {:error, message, variables} -> {:error, message, variables}
+    end
+  end
+
+  defp compose_id(name) do
+    name
+    |> String.normalize(:nfd)
+    |> String.downcase()
+    |> String.replace(~r/[^a-z0-9]+/, "-")
+    |> String.trim("-")
+    |> String.slice(0, 40)
+    |> String.trim("-")
+  end
+
+  defp validate_compose_name(id, name) do
+    cond do
+      name == "" ->
+        {:error, "Give the app a name"}
+
+      id == "" or not String.valid?(name) or String.length(name) > 60 ->
+        {:error, "Use a shorter name, with letters or digits"}
+
+      # A page of the store
+      id == "new" ->
+        {:error, "Use another name"}
+
+      find(list_installed(), id) ->
+        {:error, "There is already an app named #{name}"}
+
+      find(list_catalog(), id) ->
+        {:error, "The store has an app named #{name}. Install that one, or use another name"}
+
+      true ->
+        :ok
+    end
+  end
+
+  defp validate_logo(nil), do: :ok
+
+  defp validate_logo(logo) do
+    case URI.new(logo) do
+      {:ok, %URI{scheme: "https", host: host}} when host not in [nil, ""] -> :ok
+      _ -> {:error, "The address of the icon must start with https://"}
+    end
+  end
+
+  # They are kept with one on each line
+  defp validate_values(values) do
+    case Enum.find(values, fn {_name, value} -> value =~ ~r/[\r\n\0]/ end) do
+      nil -> :ok
+      {name, _value} -> {:error, "#{name} can only have one line"}
+    end
+  end
+
+  # Docker would only find out halfway, or use the data of something else
+  defp validate_free(review, id) do
+    with {:ok, containers} <- Containers.fetch_containers(),
+         {:ok, volumes} <- Client.list_volumes() do
+      names = for %{raw: %{"Names" => names}} <- containers, "/" <> name <- names, do: name
+      container = Enum.find(review.containers, &(&1 in names))
+
+      volume =
+        Enum.find(volumes, fn volume ->
+          volume["Name"] in review.volumes and
+            volume["Labels"]["com.docker.compose.project"] != project(id)
+        end)
+
+      port = Enum.find(review.ports, &(&1.protocol == "tcp" and port_taken?(&1)))
+
+      cond do
+        container ->
+          {:error, "There is already a container named #{container}"}
+
+        volume ->
+          {:error,
+           "The volume #{volume["Name"]} is already there, and is from something else. Remove its name from the file, or use another one"}
+
+        port ->
+          {:error,
+           "Port #{port.port} is already in use on this machine. Use another one in the file"}
+
+        true ->
+          :ok
+      end
+    else
+      {:error, reason} when is_binary(reason) -> {:error, reason}
+      {:error, reason} -> {:error, Client.error_message(reason)}
+    end
+  end
+
+  defp port_taken?(%{port: port, address: address}) do
+    with {port, ""} <- Integer.parse(port),
+         {:ok, ip} <- (address || access()) |> to_charlist() |> :inet.parse_address(),
+         {:error, :eaddrinuse} <- listen(ip, port) do
+      true
+    else
+      _ -> false
+    end
+  end
+
+  defp image_version(image) do
+    case Regex.run(~r{:([^:/@]+)(?:@.*)?\z}, image) do
+      [_, version] -> version
+      nil -> "latest"
+    end
+  end
+
+  @doc """
+  The apps that were uninstalled, but still have a backup.
+  """
+  @spec list_backed_up() :: [App.t()]
+  def list_backed_up do
+    installed = MapSet.new(list_installed(), & &1.id)
+    Enum.reject(Backup.list_apps(), &(&1.id in installed))
   end
 
   defp start_install(app, mounts) do
@@ -235,10 +422,10 @@ defmodule Host.Apps do
     variables = Map.put(previous, "APP_BIND", address)
     up = up(id)
 
-    write_private!(env_path, encode_variables(variables))
+    App.write_private!(env_path, encode_variables(variables))
 
     with {:error, message} <- compose(id, variables, up) do
-      write_private!(env_path, encode_variables(previous))
+      App.write_private!(env_path, encode_variables(previous))
       compose(id, previous, up)
       {:error, message}
     end
@@ -490,8 +677,12 @@ defmodule Host.Apps do
          restoring = &report.(%{step: :restoring, percent: &1}),
          :ok <- Backup.load(backup, path, project(id), restoring) do
       File.mkdir_p!(path)
-      write_private!(Path.join(path, ".env"), files.env)
-      File.write!(compose_path(id), files.compose)
+      App.write_private!(Path.join(path, ".env"), files.env)
+      App.write_private!(compose_path(id), files.compose)
+
+      if files.original,
+        do: App.write_private!(Path.join(path, Folder.original()), files.original)
+
       File.write!(Path.join(path, App.manifest()), files.manifest)
 
       report.(%{step: :starting, percent: nil})
@@ -515,7 +706,12 @@ defmodule Host.Apps do
     %{
       env: File.read!(Path.join(path, ".env")),
       compose: File.read!(Path.join(path, "docker-compose.yml")),
-      manifest: File.read!(Path.join(path, App.manifest()))
+      manifest: File.read!(Path.join(path, App.manifest())),
+      original:
+        case File.read(Path.join(path, Folder.original())) do
+          {:ok, original} -> original
+          {:error, _reason} -> nil
+        end
     }
   end
 
@@ -526,17 +722,24 @@ defmodule Host.Apps do
     files = read_files(path)
     variables = read_env(path)
 
-    kept =
-      case Map.take(read_variables(id), ["APP_BIND", "APP_PORT"]) do
-        kept when map_size(kept) == 2 ->
-          kept
+    {:ok, app} = App.read(path)
+    current = read_variables(id)
 
-        _ ->
-          {port, ""} = Integer.parse(variables["APP_PORT"])
-          %{"APP_BIND" => access(), "APP_PORT" => to_string(free_port(port))}
+    port =
+      case {app.source, current["APP_PORT"]} do
+        # It has the ports of its own file
+        {:compose, _port} ->
+          variables["APP_PORT"]
+
+        {_source, nil} ->
+          variables["APP_PORT"] |> String.to_integer() |> free_port() |> to_string()
+
+        {_source, port} ->
+          port
       end
 
-    {:ok, app} = App.read(path)
+    kept = %{"APP_BIND" => current["APP_BIND"] || access()}
+    kept = if port, do: Map.put(kept, "APP_PORT", port), else: kept
 
     compose =
       if app.folders == [],
@@ -608,7 +811,7 @@ defmodule Host.Apps do
     variables =
       :global.trans({__MODULE__, self()}, fn ->
         variables = variables(app)
-        write_private!(Path.join(path, ".env"), encode_variables(variables))
+        App.write_private!(Path.join(path, ".env"), encode_variables(variables))
         variables
       end)
 
@@ -632,6 +835,9 @@ defmodule Host.Apps do
   defp write_compose!(app, mounts) do
     App.write_compose!(app, app_dir(app.id))
 
+    if app.original,
+      do: App.write_private!(Path.join(app_dir(app.id), Folder.original()), app.original)
+
     if mounts != %{} do
       compose = File.read!(compose_path(app.id))
       File.write!(compose_path(app.id), Mounts.connect(compose, app.folders, mounts))
@@ -647,12 +853,12 @@ defmodule Host.Apps do
 
     restore = fn ->
       File.write!(compose_path(app.id), previous)
-      write_private!(env_path, previous_env)
+      App.write_private!(env_path, previous_env)
     end
 
     # The port and passwords stay, but newer versions can use more variables
     variables = Map.merge(variables(app), read_variables(app.id))
-    write_private!(env_path, encode_variables(variables))
+    App.write_private!(env_path, encode_variables(variables))
     write_compose!(app, connected_folders(installed))
 
     with :ok <- pull(app.id, variables, &report.(%{progress | percent: &1})) do
@@ -742,6 +948,8 @@ defmodule Host.Apps do
   defp compose(id, variables, args),
     do: Compose.run(app_dir(id), project(id), variables, args)
 
+  defp variables(%{source: :compose} = app), do: app.variables
+
   # The secrets are derived, so they still fit data that was kept earlier
   defp variables(app) do
     {uid, gid} = user()
@@ -810,10 +1018,14 @@ defmodule Host.Apps do
   defp available?(port) do
     {:ok, ip} = access() |> to_charlist() |> :inet.parse_address()
 
-    case :gen_tcp.listen(port, ip: ip, reuseaddr: true) do
-      {:ok, socket} -> :gen_tcp.close(socket) == :ok
-      {:error, _reason} -> false
-    end
+    listen(ip, port) == :ok
+  end
+
+  defp family(ip), do: if(tuple_size(ip) == 8, do: :inet6, else: :inet)
+
+  defp listen(ip, port) do
+    with {:ok, socket} <- :gen_tcp.listen(port, [family(ip), ip: ip, reuseaddr: true]),
+         do: :gen_tcp.close(socket)
   end
 
   defp secret(id, purpose) do
@@ -830,16 +1042,9 @@ defmodule Host.Apps do
         seed
 
       {:error, :enoent} ->
-        write_private!(path, Base.encode16(:crypto.strong_rand_bytes(32)))
+        App.write_private!(path, Base.encode16(:crypto.strong_rand_bytes(32)))
         File.read!(path)
     end
-  end
-
-  # Restricts access before there is anything to read
-  defp write_private!(path, content) do
-    File.touch!(path)
-    File.chmod!(path, 0o600)
-    File.write!(path, content)
   end
 
   defp read_apps(dir) do

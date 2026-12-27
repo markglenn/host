@@ -11,6 +11,15 @@ if [ -e ../unavailable ] && echo "$*" | grep -q " pull$"; then
 fi
 
 case "$*" in
+  # What the real one said about a file, as this one can't read it
+  *" config --variables "*) cat ../variables.json ;;
+  *" config "*)
+    if [ -e ../config.error ]; then
+      cat ../config.error >&2
+      exit 1
+    fi
+    sed "s|FOLDER|$PWD|g" ../config.json
+    ;;
   "run "*" -delete")
     # As the root user of Docker, for a folder that Host can't delete
     chmod -R u+rwx . && find . -mindepth 1 -delete

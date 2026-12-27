@@ -142,6 +142,12 @@ Containers are named by their `host.name` label. Add `host.helper: "true"` to th
 
 Installed apps are in `apps_dev` in development. In production they are in `apps` next to the database, or in `APPS_PATH`. Apps can only be opened from the machine itself, unless that is changed in the settings. `APPS_BIND` is what is used until then. Host has no login yet, so don't expose it to a network you don't trust.
 
+### Other apps
+
+"Add from a Compose file" in the store installs an app that isn't in it. Host shows what the file does first, asks for its variables, and warns about settings that give it control of the machine. It can't build images, or use files that come with the Compose file, apart from an `.env` file.
+
+Host runs a copy of the file with the variables filled in. Ports without an address get the one from the "App access" setting. The original is kept as `compose.original.yml` in the app's folder.
+
 ### Backups
 
 An app's page in the store can back it up, and go back to a backup. A backup has the app's volumes, what it keeps in its own folder, its settings and its version. It doesn't have the folders that you connected. The app is stopped while its volumes are copied, as a copy of a database that is in use may not work.

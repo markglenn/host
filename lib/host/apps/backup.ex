@@ -70,6 +70,17 @@ defmodule Host.Apps.Backup do
     |> Enum.sort_by(& &1.id, :desc)
   end
 
+  @doc """
+  The apps that have a backup, as they were in the last one.
+  """
+  @spec list_apps() :: [App.t()]
+  def list_apps do
+    for path <- Path.wildcard(Path.join(dir(), "*")),
+        [backup | _] <- [list(Path.basename(path))],
+        {:ok, app} <- [App.read(files_path(backup))],
+        do: app
+  end
+
   @spec get(App.id(), id()) :: t() | nil
   def get(app_id, id), do: Enum.find(list(app_id), &(&1.id == id))
 
@@ -143,6 +154,12 @@ defmodule Host.Apps.Backup do
 
     for file <- @files,
         do: File.cp!(Path.join(app_dir, file), Path.join(files_path(backup), file))
+
+    # Only some apps have it
+    File.cp(
+      Path.join(app_dir, Folder.original()),
+      Path.join(files_path(backup), Folder.original())
+    )
 
     with {:ok, image} <- image(backup),
          {:ok, volumes} <- Client.list_volumes(project) do
