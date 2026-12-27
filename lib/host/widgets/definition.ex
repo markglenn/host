@@ -39,7 +39,25 @@ defmodule Host.Widgets.Definition do
           headers: [{String.t(), String.t()}],
           basic_auth: {String.t(), String.t()} | nil,
           every: pos_integer(),
-          show: %{type: :number, value: value(), label: String.t() | nil, detail: value() | nil}
+          show: show()
+        }
+
+  @typedoc """
+  A `:progress` also has the `max`, a value or a number. A `:graph` has the
+  `history`, where the numbers are in the response. Without it, Host remembers the
+  values. A `:list` has the `items`, and the paths of its values start at an item.
+  """
+  @type show :: %{
+          required(:type) => :number | :progress | :graph | :list,
+          required(:value) => value(),
+          required(:label) => String.t() | nil,
+          required(:detail) => value() | nil,
+          optional(:max) => value() | number(),
+          optional(:history) => %{path: [String.t()], value: [String.t()]} | nil,
+          optional(:from) => :zero | :lowest,
+          optional(:items) => [String.t()],
+          optional(:limit) => 1..20,
+          optional(:empty) => String.t()
         }
 
   @types %{
@@ -48,6 +66,13 @@ defmodule Host.Widgets.Definition do
     "url" => :url,
     "secret" => :secret,
     "choice" => :choice
+  }
+  @shows %{"number" => :number, "progress" => :progress, "graph" => :graph, "list" => :list}
+  @show_keys %{
+    number: [],
+    progress: ["max"],
+    graph: ~w(history from),
+    list: ~w(items limit empty)
   }
   @formats %{"plain" => :plain, "bytes" => :bytes}
   @units %{"s" => 1, "m" => 60, "h" => 3600}
@@ -196,15 +221,57 @@ defmodule Host.Widgets.Definition do
   end
 
   defp show!(show) do
-    known!(show, ~w(type value label detail), "show")
+    if not is_map(show), do: invalid("show must have a type and a value")
+    type = one_of!(show["type"], @shows, "the type of show")
+    known!(show, ~w(type value label detail) ++ @show_keys[type], "a #{type}")
 
-    %{
-      type: one_of!(show["type"], %{"number" => :number}, "the type of show"),
+    Map.merge(show!(type, show), %{
+      type: type,
       value: value!(show["value"], "value"),
       label: optional_text!(show["label"], "the label"),
       detail: show["detail"] && value!(show["detail"], "detail")
+    })
+  end
+
+  defp show!(:number, _show), do: %{}
+
+  defp show!(:progress, %{"max" => max}) when is_number(max) do
+    if max <= 0, do: invalid("max must be more than 0")
+    %{max: max}
+  end
+
+  defp show!(:progress, show), do: %{max: value!(show["max"], "max")}
+
+  defp show!(:graph, show) do
+    %{
+      history: show["history"] && history!(show["history"]),
+      from: one_of!(show["from"] || "zero", %{"zero" => :zero, "lowest" => :lowest}, "from")
     }
   end
+
+  defp show!(:list, show) do
+    limit = Map.get(show, "limit", 5)
+    if limit not in 1..20, do: invalid("limit must be 1 to 20")
+
+    %{
+      items: path!(show["items"], "items"),
+      limit: limit,
+      empty: optional_text!(show["empty"], "empty") || "Nothing here"
+    }
+  end
+
+  defp history!(path) when is_binary(path), do: history!(%{"path" => path})
+
+  defp history!(history) do
+    known!(history, ~w(path value), "history")
+
+    %{
+      path: path!(history["path"], "the path of history"),
+      value: path!(history["value"] || "@item", "the value of history")
+    }
+  end
+
+  defp path!(path, what), do: path |> text!(what) |> String.split(".")
 
   defp value!(path, what) when is_binary(path), do: value!(%{"path" => path}, what)
 
@@ -220,7 +287,7 @@ defmodule Host.Widgets.Definition do
       do: invalid("the names of #{what} must be a map with texts")
 
     %{
-      path: value["path"] |> text!("the path of #{what}") |> String.split("."),
+      path: path!(value["path"], "the path of #{what}"),
       format: one_of!(value["format"] || "plain", @formats, "the format of #{what}"),
       decimals: decimals,
       before: optional_text!(value["before"], "before") || "",

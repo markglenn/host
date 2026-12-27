@@ -1,0 +1,30 @@
+id: weather-today
+name: Weather, next 24 hours
+description: The temperature now and in the coming day, from Open-Meteo. No account is needed.
+size: wide
+
+settings:
+  - id: latitude
+    label: Latitude
+    type: number
+    help: Such as 52.52. Most maps show both when you right-click a place.
+  - id: longitude
+    label: Longitude
+    type: number
+    help: Such as 13.41
+  - id: unit
+    label: Temperature in
+    type: choice
+    options: [celsius, fahrenheit]
+
+fetch:
+  url: "https://api.open-meteo.com/v1/forecast?latitude={latitude}&longitude={longitude}&temperature_unit={unit}&current=temperature_2m&hourly=temperature_2m&forecast_hours=24"
+  every: 15m
+
+show:
+  type: graph
+  value: { path: current.temperature_2m, decimals: 0, after: "°" }
+  history: hourly.temperature_2m
+  # Zero has no meaning for a temperature
+  from: lowest
+  label: Next 24 hours

@@ -1,0 +1,29 @@
+id: adguard-home-top
+name: AdGuard Home, most blocked
+description: The addresses that AdGuard Home blocks most.
+size: wide
+
+settings:
+  - id: url
+    label: Address
+    type: url
+    help: Such as http://192.168.1.10:3000
+  - id: user
+    label: User name
+  - id: password
+    label: Password
+    type: secret
+
+fetch:
+  url: "{url}/control/stats"
+  basic_auth: ["{user}", "{password}"]
+  every: 1m
+
+show:
+  type: list
+  items: top_blocked_domains
+  # Every item is like {"example.com": 12}
+  value: "@key"
+  detail: "@value"
+  limit: 5
+  empty: Nothing is blocked yet

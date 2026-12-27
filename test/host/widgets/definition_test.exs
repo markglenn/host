@@ -63,6 +63,20 @@ defmodule Host.Widgets.DefinitionTest do
     assert {:error, "the header X uses {no}" <> _} = parse(["fetch", "headers"], %{"X" => "{no}"})
     assert {:error, "basic_auth" <> _} = parse(["fetch", "basic_auth"], "x")
     assert {:error, "show must have" <> _} = parse(["show"], nil)
+    assert {:error, "a number can't have \"max\""} = parse(["show", "max"], 1)
+
+    for {wrong, message} <- [
+          {%{"type" => "progress"}, "max must have"},
+          {%{"type" => "progress", "max" => 0}, "max must be more"},
+          {%{"type" => "graph", "from" => "top"}, "from must be"},
+          {%{"type" => "graph", "history" => []}, "history must have"},
+          {%{"type" => "list"}, "items must be"},
+          {%{"type" => "list", "items" => "a", "limit" => 99}, "limit must be"}
+        ] do
+      assert {:error, error} = parse(["show"], Map.put(wrong, "value", "a"))
+      assert error =~ message
+    end
+
     assert {:error, "the type of show" <> _} = parse(["show", "type"], "html")
 
     assert {:error, "the decimals" <> _} =

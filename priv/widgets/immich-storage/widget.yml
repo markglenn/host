@@ -1,0 +1,25 @@
+id: immich-storage
+name: Immich storage
+description: How full the disk with the photos of Immich is.
+size: wide
+
+settings:
+  - id: url
+    label: Address
+    type: url
+    help: Such as http://192.168.1.10:2283
+  - id: key
+    label: API key
+    type: secret
+    help: With the permission server.storage
+
+fetch:
+  url: "{url}/api/server/storage"
+  headers:
+    x-api-key: "{key}"
+  every: 5m
+
+show:
+  type: progress
+  value: { path: diskUseRaw, format: bytes, after: " used" }
+  max: { path: diskSizeRaw, format: bytes, before: "Total " }

@@ -48,7 +48,9 @@ defmodule Host.Widgets do
     end
   end
 
-  defp dir, do: Application.app_dir(:host, "priv/widgets")
+  # Tests can have their own
+  defp dir,
+    do: Application.get_env(:host, :widgets_dir) || Application.app_dir(:host, "priv/widgets")
 
   @spec list() :: [Instance.t()]
   def list do

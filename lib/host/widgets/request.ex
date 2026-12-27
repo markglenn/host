@@ -12,11 +12,15 @@ defmodule Host.Widgets.Request do
   @max_bytes 1_000_000
   @max_text 200
 
-  @type shown :: %{
-          value: map(),
-          label: String.t() | nil,
-          detail: map() | nil
-        }
+  # More points can't be told apart
+  @max_points 200
+
+  @typedoc """
+  A number has a `value`, `label` and `detail`. A progress also has the `max` and
+  the `percent`, and a graph the numbers in `history`, or `nil` when Host has to
+  remember them. A list has `items` with a `value` and `detail`.
+  """
+  @type shown :: %{required(:type) => atom(), optional(atom()) => any()}
 
   @doc """
   The server that is contacted with these settings, such as `http://nas:3000`.
@@ -129,16 +133,78 @@ defmodule Host.Widgets.Request do
   @doc """
   Takes what is shown out of the data.
   """
-  @spec show(map(), any()) :: {:ok, shown()} | {:error, String.t()}
-  def show(show, data) do
-    case value(show.value, data) do
-      nil ->
-        {:error, "The answer has no #{Enum.join(show.value.path, ".")}"}
+  @spec show(Definition.show(), any()) :: {:ok, shown()} | {:error, String.t()}
+  def show(%{type: :list} = show, data) do
+    case at(data, show.items) do
+      items when is_list(items) ->
+        items =
+          items
+          |> Stream.map(&%{value: value(show.value, &1), detail: value(show.detail, &1)})
+          |> Stream.filter(& &1.value)
+          |> Enum.take(show.limit)
 
-      value ->
-        {:ok, %{value: value, label: show.label, detail: show.detail && value(show.detail, data)}}
+        {:ok, %{type: :list, items: items, label: show.label, empty: show.empty}}
+
+      _ ->
+        missing(show.items)
     end
   end
+
+  def show(show, data) do
+    with value when value != nil <- value(show.value, data),
+         shown = %{
+           type: show.type,
+           value: value,
+           label: show.label,
+           detail: value(show.detail, data)
+         },
+         {:ok, more} <- more(show, at(data, show.value.path), data) do
+      {:ok, Map.merge(shown, more)}
+    else
+      nil -> missing(show.value.path)
+      {:error, message} -> {:error, message}
+    end
+  end
+
+  defp more(%{type: :number}, _number, _data), do: {:ok, %{}}
+
+  defp more(%{value: %{path: path}}, number, _data) when not is_number(number),
+    do: {:error, "#{Enum.join(path, ".")} isn't a number in the answer"}
+
+  defp more(%{type: :progress, max: max}, number, _data) when is_number(max),
+    do: {:ok, %{max: nil, percent: percent(number, max)}}
+
+  defp more(%{type: :progress, max: %{path: path} = spec}, number, data) do
+    case at(data, path) do
+      max when is_number(max) and max > 0 ->
+        {:ok, %{max: value(spec, data), percent: percent(number, max)}}
+
+      _ ->
+        {:error, "#{Enum.join(path, ".")} isn't a number above 0 in the answer"}
+    end
+  end
+
+  defp more(%{type: :graph, history: nil} = show, number, _data),
+    do: {:ok, %{history: nil, number: number, from: show.from}}
+
+  defp more(%{type: :graph, history: %{path: path, value: value}} = show, number, data) do
+    case at(data, path) do
+      points when is_list(points) ->
+        history = for point <- points, number = at(point, value), is_number(number), do: number
+        {:ok, %{history: thin(history), number: number, from: show.from}}
+
+      _ ->
+        missing(path)
+    end
+  end
+
+  defp percent(number, max), do: (100 * number / max) |> max(0.0) |> min(100.0) |> Float.round(1)
+
+  defp thin(history), do: Enum.take_every(history, ceil(max(length(history), 1) / @max_points))
+
+  defp missing(path), do: {:error, "The answer has no #{Enum.join(path, ".")}"}
+
+  defp value(nil, _data), do: nil
 
   defp value(spec, data) do
     case at(data, spec.path) do
@@ -155,6 +221,17 @@ defmodule Host.Widgets.Request do
   end
 
   defp at(data, []), do: data
+  defp at(data, ["@item" | path]), do: at(data, path)
+
+  # For objects such as {"example.com": 12}
+  defp at(data, [part | path]) when part in ["@key", "@value"] do
+    with %{} <- data, [{key, value}] <- Map.to_list(data) do
+      at(if(part == "@key", do: key, else: value), path)
+    else
+      _ -> nil
+    end
+  end
+
   defp at(data, [key | path]) when is_map(data), do: at(data[key], path)
 
   defp at(data, [key | path]) when is_list(data) do

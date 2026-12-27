@@ -93,7 +93,7 @@ defmodule HostWeb.HomeLiveTest do
     defp open_form(view, name) do
       view |> element("button", "Edit") |> render_click()
       view |> element("button", "New widget") |> render_click()
-      view |> element("#widget-form button", name) |> render_click()
+      view |> element("#widget-form button[phx-value-kind=#{name}]") |> render_click()
     end
 
     defp submit(view), do: view |> element("#widget-form-form") |> render_submit()
@@ -103,7 +103,7 @@ defmodule HostWeb.HomeLiveTest do
       {:ok, other, _html} = live(conn, ~p"/")
       {:ok, view, _html} = live(conn, ~p"/")
 
-      open_form(view, "AdGuard Home")
+      open_form(view, "adguard-home")
       form = %{title: "Ads", settings: %{url: url, user: "me"}, secret: %{password: "hunter2"}}
       html = view |> form("#widget-form-form", form) |> render_change()
       assert html =~ "Host will contact"
@@ -150,7 +150,7 @@ defmodule HostWeb.HomeLiveTest do
     test "can be added while the service doesn't work", %{conn: conn} do
       url = Host.FakeService.start(fn _ -> {401, ""} end)
       {:ok, view, _html} = live(conn, ~p"/")
-      open_form(view, "AdGuard Home")
+      open_form(view, "adguard-home")
 
       submit(view)
       assert has_element?(view, "#widget-form [role=alert]", "Fill in Address")
@@ -169,6 +169,31 @@ defmodule HostWeb.HomeLiveTest do
       submit(view)
       assert has_element?(view, "[data-widget^=w-]", "accept the login")
     end
+  end
+
+  test "draws progress, graphs and lists" do
+    value = %{raw: 5, format: :plain, decimals: 0, before: "", after: "°"}
+    base = %{value: value, label: "Now", detail: nil}
+
+    card = fn shown ->
+      render_component(&HostWeb.Widgets.Custom.card/1, title: "T", shown: Map.merge(base, shown))
+    end
+
+    html = card.(%{type: :progress, percent: 25.0, max: %{value | raw: 20}})
+    assert html =~ "width: 25.0%"
+    assert html =~ "Now · 20°"
+
+    # Also below zero, without changes, and with nothing yet
+    for history <- [[-3, 4.4, 1], [-2, -2], [0], [], nil], from <- [:zero, :lowest] do
+      html = card.(%{type: :graph, history: history, number: 5, from: from})
+      assert html =~ "<path"
+      assert html =~ "-3° to 4°" == (history == [-3, 4.4, 1])
+    end
+
+    items = [%{value: %{value | raw: "<b>"}, detail: value}]
+    html = card.(%{type: :list, items: items, empty: "Nothing"})
+    assert html =~ "&lt;b&gt;°"
+    assert card.(%{type: :list, items: [], empty: "Nothing"}) =~ "Nothing"
   end
 
   test "writes numbers" do

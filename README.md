@@ -96,7 +96,11 @@ The others show data from an app or a service, and are added with "New widget". 
   * `size`: `small` or `wide`
   * `settings`: what to ask for. The `type` is `text`, `number`, `url`, `secret` or `choice`, which also has `options`
   * `fetch`: the `url` that answers with JSON, optionally with `headers` or `basic_auth`, and how often to ask with `every`, such as `5m`. Settings are used as `{id}`
-  * `show`: the only `type` is `number` for now. The `value` is where it is in the answer, such as `current.temperature`, with an optional `label` and `detail`. Instead of only a path, a value can have `path`, `format` (`bytes`), `decimals`, `before`, `after`, and `names` for texts in place of values
+  * `show`: what to take out of the answer. The `value` is where it is, such as `current.temperature`, or `items.0.name` in a list. Instead of only a path, a value can have `path`, `format` (`bytes`), `decimals`, `before`, `after`, and `names` for texts in place of values. The `type` is one of these, which can all have a `label`, and a `detail` that is another value:
+    * `number`: only the value, which can also be a text
+    * `progress`: a bar, with the `max` as a value or a number
+    * `graph`: a line below the value. The `history` is where its numbers are. Without it, Host remembers the values while a page is open. With `from: lowest`, the graph doesn't start at zero
+    * `list`: up to `limit` rows, 5 by default, from the list at `items`. The `value` and `detail` of a row start at its item. `@item` is the item itself, and `@key` and `@value` are for items such as `{"example.com": 12}`. The text in `empty` is for a list without items
 
 The `url` starts with a server, or with a setting of type `url`. Host only contacts that server, shows it before the widget is added, and doesn't follow redirects. The settings are kept in the database, with the passwords as they are, so keep that file private.
 

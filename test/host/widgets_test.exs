@@ -169,7 +169,9 @@ defmodule Host.WidgetsTest do
     }
 
     show = fn b, value ->
-      Request.show(%{value: value, label: nil, detail: nil}, %{"a" => [0, %{"b" => b}]})
+      Request.show(%{type: :number, value: value, label: nil, detail: nil}, %{
+        "a" => [0, %{"b" => b}]
+      })
     end
 
     assert {:ok, %{value: %{raw: "Three"}}} = show.(3, value)
@@ -180,6 +182,125 @@ defmodule Host.WidgetsTest do
     for wrong <- [nil, %{}, [], ""], do: assert({:error, _} = show.(wrong, value))
     assert {:error, _} = show.(3, %{value | path: ["a", "x", "b"]})
     assert {:error, _} = show.(3, %{value | path: ["a", "1", "b", "c"]})
+  end
+
+  defp show(show, data) do
+    {:ok, definition} =
+      Definition.parse(%{
+        "id" => "a",
+        "name" => "A",
+        "description" => "A",
+        "size" => "wide",
+        "fetch" => %{"url" => "http://a"},
+        "show" => show
+      })
+
+    Request.show(definition.show, data)
+  end
+
+  test "shows progress" do
+    show = %{"type" => "progress", "value" => "used", "max" => "size"}
+    assert {:ok, %{percent: 25.0, max: %{raw: 8}}} = show(show, %{"used" => 2, "size" => 8})
+    assert {:ok, %{percent: 100.0}} = show(show, %{"used" => 9, "size" => 8})
+    assert {:ok, %{percent: +0.0}} = show(show, %{"used" => -1, "size" => 8})
+    assert {:ok, %{percent: 2.0, max: nil}} = show(%{show | "max" => 100}, %{"used" => 2})
+
+    assert {:error, "size isn't a number above 0" <> _} = show(show, %{"used" => 2, "size" => 0})
+    assert {:error, "size isn't" <> _} = show(show, %{"used" => 2})
+    assert {:error, "used isn't a number" <> _} = show(show, %{"used" => "2", "size" => 8})
+  end
+
+  test "shows a graph" do
+    show = %{"type" => "graph", "value" => "now", "history" => "past", "from" => "lowest"}
+
+    assert {:ok, %{history: [1, 2.5], number: 3, from: :lowest}} =
+             show(show, %{"now" => 3, "past" => [1, nil, 2.5, "x"]})
+
+    assert {:ok, %{history: history}} = show(show, %{"now" => 3, "past" => Enum.to_list(1..1001)})
+    assert length(history) in 100..200
+    assert {:ok, %{history: []}} = show(show, %{"now" => 3, "past" => []})
+    assert {:error, "The answer has no past"} = show(show, %{"now" => 3})
+
+    nested = %{show | "history" => %{"path" => "past", "value" => "v.0"}}
+    assert {:ok, %{history: [7]}} = show(nested, %{"now" => 3, "past" => [%{"v" => [7]}, 1]})
+    assert {:ok, %{history: nil}} = show(Map.delete(show, "history"), %{"now" => 3})
+  end
+
+  test "shows a list" do
+    show = %{
+      "type" => "list",
+      "items" => "top",
+      "value" => "@key",
+      "detail" => "@value",
+      "limit" => 2
+    }
+
+    raw = fn {:ok, %{items: items}} ->
+      for i <- items, do: {i.value.raw, i.detail && i.detail.raw}
+    end
+
+    top = [%{"a.com" => 3}, "x", %{"b" => 1, "c" => 2}, %{"d.com" => nil}, %{"e.com" => 1}]
+    assert raw.(show(show, %{"top" => top})) == [{"a.com", 3}, {"d.com", nil}]
+    assert {:ok, %{items: [], empty: "Nothing here"}} = show(show, %{"top" => []})
+    assert {:error, "The answer has no top"} = show(show, %{"top" => %{}})
+
+    whole = %{"type" => "list", "items" => "@item", "value" => "@item"}
+    assert raw.(show(whole, ["a", 2])) == [{"a", nil}, {2, nil}]
+  end
+
+  @tag :tmp_dir
+  test "remembers the values of a graph without a history", %{tmp_dir: dir} do
+    Application.put_env(:host, :widgets_dir, dir)
+    on_exit(fn -> Application.delete_env(:host, :widgets_dir) end)
+    path = Path.join(dir, "remembered")
+    File.mkdir_p!(path)
+
+    File.write!(Path.join(path, "widget.yml"), """
+    id: remembered
+    name: Remembered
+    description: Test
+    size: small
+    settings: [{id: url, label: Address, type: url}]
+    fetch: {url: "{url}", every: 10s}
+    show: {type: graph, value: v}
+    """)
+
+    counter = :counters.new(1, [])
+
+    url =
+      FakeService.start(fn _ ->
+        :counters.add(counter, 1, 1)
+        {200, %{v: :counters.get(counter, 1)}}
+      end)
+
+    Poller.watch()
+    attrs = %{kind: "remembered", title: "R", settings: %{"url" => url}, origin: url}
+
+    checked =
+      {:ok,
+       %{
+         type: :graph,
+         value: %{raw: 0},
+         number: 0,
+         history: nil,
+         label: nil,
+         detail: nil,
+         from: :zero
+       }}
+
+    %{id: id} = Widgets.save(attrs, checked)
+    due(id)
+    assert_receive {:widgets_changed, %{^id => %{shown: %{history: [0, 1]}}}}, 1000
+    due(id)
+    assert_receive {:widgets_changed, %{^id => %{shown: %{history: [0, 1, 2]}}}}, 1000
+
+    # After nobody looked for a while
+    :sys.replace_state(Poller, fn state ->
+      update_in(state.widgets[id].points, &Enum.map(&1, fn {at, v} -> {at - 31_000, v} end))
+    end)
+
+    due(id)
+    assert_receive {:widgets_changed, %{^id => %{shown: %{history: [3]}}}}, 1000
   end
 
   test "fetches once for all pages, and keeps the data when it fails" do
@@ -194,7 +315,9 @@ defmodule Host.WidgetsTest do
 
     {:ok, settings, origin} = Widgets.validate(adguard(), input(url))
     attrs = %{kind: "adguard-home", title: "Ads", settings: settings, origin: origin}
-    %{id: id} = Widgets.save(attrs, {:ok, %{value: %{raw: 1}, label: nil, detail: nil}})
+
+    %{id: id} =
+      Widgets.save(attrs, {:ok, %{type: :number, value: %{raw: 1}, label: nil, detail: nil}})
 
     # What was checked just now isn't fetched again
     assert %{^id => %{title: "Ads", shown: %{value: %{raw: 1}}, error: nil}} = Poller.watch()

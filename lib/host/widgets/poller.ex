@@ -13,6 +13,9 @@ defmodule Host.Widgets.Poller do
 
   @topic "widgets"
 
+  # Of a graph that Host remembers
+  @max_points 60
+
   @type view :: %{
           id: String.t(),
           title: String.t(),
@@ -121,6 +124,7 @@ defmodule Host.Widgets.Poller do
                 shown: nil,
                 error: nil,
                 at: nil,
+                points: [],
                 timer: nil,
                 task: nil
               }
@@ -142,8 +146,27 @@ defmodule Host.Widgets.Poller do
     %{widget | timer: nil, task: nil}
   end
 
-  defp result(widget, {:ok, shown}), do: %{widget | shown: shown, error: nil, at: now()}
+  defp result(widget, {:ok, shown}),
+    do: remember(%{widget | shown: shown, error: nil, at: now()})
+
   defp result(widget, {:error, error}), do: %{widget | error: error, at: now()}
+
+  # The points of a graph have the same distance, so it starts over after a pause
+  defp remember(%{shown: %{type: :graph, history: nil, number: number}} = widget) do
+    pause = 3 * widget.definition.every * 1000
+
+    points =
+      case widget.points do
+        [{at, _} | _] = points when widget.at - at < pause -> points
+        _ -> []
+      end
+
+    points = Enum.take([{widget.at, number} | points], @max_points)
+    history = points |> Enum.map(&elem(&1, 1)) |> Enum.reverse()
+    %{widget | points: points, shown: %{widget.shown | history: history}}
+  end
+
+  defp remember(widget), do: widget
 
   # Nothing is fetched when nobody sees it
   defp plan(state) do
