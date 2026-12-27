@@ -1,0 +1,30 @@
+{
+  "name": "Host",
+  "build": { "dockerfile": "Dockerfile" },
+  "features": {
+    "ghcr.io/devcontainers/features/common-utils:2": { "username": "vscode" },
+    "ghcr.io/devcontainers/features/node:1": { "version": "26" },
+    // A Docker of its own, so the containers of your machine are left alone
+    "ghcr.io/devcontainers/features/docker-in-docker:2": { "moby": false }
+  },
+  "remoteUser": "vscode",
+  // What is built or installed in here doesn't fit your machine, and the other way
+  // around. So these folders are separate from those in your checkout.
+  "mounts": [
+    { "type": "volume", "source": "host-build-${devcontainerId}", "target": "${containerWorkspaceFolder}/_build" },
+    { "type": "volume", "source": "host-deps-${devcontainerId}", "target": "${containerWorkspaceFolder}/deps" },
+    { "type": "volume", "source": "host-node-${devcontainerId}", "target": "${containerWorkspaceFolder}/assets/node_modules" },
+    { "type": "volume", "source": "host-data-${devcontainerId}", "target": "${containerWorkspaceFolder}/data" },
+    { "type": "volume", "source": "host-apps-${devcontainerId}", "target": "${containerWorkspaceFolder}/apps_dev" }
+  ],
+  // New volumes belong to root
+  "onCreateCommand": "sudo chown vscode: _build deps assets/node_modules data apps_dev",
+  "postCreateCommand": "mix local.hex --force && mix local.rebar --force && mix setup",
+  "forwardPorts": [5000],
+  "portsAttributes": { "5000": { "label": "Host" } },
+  "customizations": {
+    "vscode": {
+      "extensions": ["JakeBecker.elixir-ls", "phoenixframework.phoenix", "bradlc.vscode-tailwindcss"]
+    }
+  }
+}

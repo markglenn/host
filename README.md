@@ -59,9 +59,13 @@ Host keeps its data in `/var/lib/host`, and its log is in `journalctl -u host`. 
 
 ## Development
 
+The easiest way is the [dev container](https://containers.dev), which has everything that is needed. Open this folder in an editor that supports it, such as VS Code, and pick "Reopen in Container". It has a Docker of its own, so it starts without any containers, and leaves those of your machine alone.
+
+Without it, you need Docker, Node.js, and the versions of Elixir and Erlang that are in the [`Dockerfile`](Dockerfile).
+
 To start your Phoenix server:
 
-  * Run `mix setup` to install and setup dependencies
+  * Run `mix setup` to install and setup dependencies. The dev container has already done this
   * Start Phoenix endpoint with `mix phx.server` or inside IEx with `iex -S mix phx.server`
 
 Now you can visit [`localhost:5000`](http://localhost:5000) from your browser.
