@@ -7,7 +7,7 @@ defmodule HostWeb.CoreComponents do
   use Phoenix.Component
 
   alias Phoenix.LiveView.JS
-  import HostWeb.Gettext
+  use Gettext, backend: HostWeb.Gettext
 
   @doc """
   Renders a modal.

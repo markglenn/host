@@ -1,5 +1,4 @@
 defmodule HostWeb.ContainerLive.Shell do
-  require Logger
   use HostWeb, :live_view
 
   alias Host.Containers

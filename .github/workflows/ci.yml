@@ -33,7 +33,8 @@ jobs:
           key: test-${{ env.OTP_VERSION }}-${{ env.ELIXIR_VERSION }}-${{ hashFiles('mix.lock') }}
       - run: mix deps.get --check-locked
       - run: mix format --check-formatted
-      - run: mix test
+      - run: mix compile --warnings-as-errors
+      - run: mix test --warnings-as-errors
 
   # Built on an older system, as a release only runs on the same or a newer one
   release:

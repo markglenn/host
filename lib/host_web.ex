@@ -43,7 +43,7 @@ defmodule HostWeb do
         layouts: [html: HostWeb.Layouts]
 
       import Plug.Conn
-      import HostWeb.Gettext
+      use Gettext, backend: HostWeb.Gettext
 
       unquote(verified_routes())
     end
@@ -85,7 +85,7 @@ defmodule HostWeb do
       import Phoenix.HTML
       # Core UI components and translation
       import HostWeb.CoreComponents
-      import HostWeb.Gettext
+      use Gettext, backend: HostWeb.Gettext
 
       # Shortcut for generating JS commands
       alias Phoenix.LiveView.JS

@@ -21,7 +21,7 @@ defmodule Host.Docker.LogStreamTest do
     data = frame(1, "héllo\n") <> frame(2, "err\n")
 
     for at <- 1..(byte_size(data) - 1) do
-      <<first::binary-size(at), second::binary>> = data
+      <<first::binary-size(^at), second::binary>> = data
       assert demultiplex([first, second]) == ["héllo\n", "err\n"]
     end
   end
