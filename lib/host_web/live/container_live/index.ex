@@ -3,6 +3,7 @@ defmodule HostWeb.ContainerLive.Index do
 
   import HostWeb.ContainerLive.Components
 
+  alias Host.Apps
   alias Host.Containers
   alias Host.Containers.Container
   alias Host.Machine
@@ -26,6 +27,7 @@ defmodule HostWeb.ContainerLive.Index do
        stats: %{},
        selected_id: nil,
        selected: nil,
+       port_change: nil,
        log_topic: nil,
        timer: nil
      )
@@ -113,8 +115,36 @@ defmodule HostWeb.ContainerLive.Index do
         (is_nil(previous) or previous.id != selected.id or
            (selected.status == "running" and previous.status != "running"))
 
-    socket = assign(socket, :selected, selected)
+    socket = assign(socket, selected: selected, port_change: selected && port_change(selected))
     if new_logs?, do: assign(socket, :log_topic, Ecto.UUID.generate()), else: socket
+  end
+
+  # Docker can't change the ports of a container, so it has to be created again.
+  # Where that can be done depends on who has its settings.
+  defp port_change(container) do
+    app = Apps.find_by_container(container)
+
+    cond do
+      Machine.own_container?(container.id) ->
+        {:note, "Host can't change its own port. Change it where you started Host."}
+
+      app && app.source == :adopted ->
+        {:link, ~p"/store/#{app.id}/files"}
+
+      app && app.source == :compose ->
+        {:link, ~p"/store/#{app.id}/edit"}
+
+      # Others, such as its database, have none to change
+      app ->
+        if Apps.has_port?(app, container), do: {:link, ~p"/store/#{app.id}" <> "#port"}
+
+      container.compose_project ->
+        :adopt
+
+      true ->
+        {:note,
+         "Docker can't change the ports of a container. Create it again with other ones to change them."}
+    end
   end
 
   defp filters, do: @filters

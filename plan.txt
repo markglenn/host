@@ -60,6 +60,13 @@ D. Adopt running Compose projects (done, except for backups)
    - Still to do: backups of adopted apps. Restoring has to leave files that
      others changed alone
 E. Install from a link to a Compose file
+F. Turn a container without Compose into a Compose app
+   - After the backups of adopted apps
+   - Write a Compose file from its settings, to check before anything changes
+   - Its ports and other settings can then be changed, as Docker can't do that
+     for a container that exists
+   - Warn about data that is in the container and not in a volume
+   - Keep the old container until the new one runs
 
 
 NEXT

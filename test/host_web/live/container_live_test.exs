@@ -67,6 +67,86 @@ defmodule HostWeb.ContainerLiveTest do
     end
   end
 
+  describe "Change port" do
+    setup do
+      dir = Application.fetch_env!(:host, Host.Apps)[:data_dir]
+      File.rm_rf!(dir)
+      on_exit(fn -> File.rm_rf!(dir) end)
+      %{dir: dir}
+    end
+
+    defp start_project(labels) do
+      container = listed_container(%{"Labels" => labels})
+
+      FakeDocker.start(fn
+        "GET", "/containers/json" <> _ -> {200, [container]}
+        _, _ -> {404, %{"message" => "Not found"}}
+      end)
+    end
+
+    defp put_app(dir, id, manifest) do
+      File.mkdir_p!(Path.join(dir, id))
+
+      manifest =
+        Map.merge(%{id: id, name: "Shop", version: "1", tagline: "Sells", port: 8080}, manifest)
+
+      File.write!(Path.join([dir, id, "app.yml"]), Jason.encode!(manifest))
+
+      File.write!(Path.join([dir, id, "docker-compose.yml"]), """
+      services: {web: {image: shop, ports: ["8080:80"]}, db: {image: postgres}}
+      """)
+    end
+
+    test "leads to where an app has its port", %{conn: conn, dir: dir} do
+      put_app(dir, "shop", %{})
+
+      start_project(%{
+        "com.docker.compose.project" => "host-shop",
+        "com.docker.compose.service" => "web"
+      })
+
+      {:ok, view, _html} = live(conn, ~p"/manage")
+      assert has_element?(view, ~s(a[href="/store/shop#port"]), "Change port")
+
+      put_app(dir, "shop", %{source: "compose"})
+      {:ok, view, _html} = live(conn, ~p"/manage")
+      assert has_element?(view, ~s(a[href="/store/shop/edit"]), "Change port")
+
+      adopted = %{project: "host-shop", dir: "/srv", files: ["/srv/compose.yml"], env_files: []}
+      put_app(dir, "shop", %{source: "adopted", adopted: adopted})
+      {:ok, view, _html} = live(conn, ~p"/manage")
+      assert has_element?(view, ~s(a[href="/store/shop/files"]), "Change port")
+    end
+
+    test "has none for a part of an app without a port", %{conn: conn, dir: dir} do
+      put_app(dir, "shop", %{})
+
+      start_project(%{
+        "com.docker.compose.project" => "host-shop",
+        "com.docker.compose.service" => "db"
+      })
+
+      {:ok, view, _html} = live(conn, ~p"/manage")
+      refute has_element?(view, "a", "Change port")
+    end
+
+    test "says what to do for other containers", %{conn: conn} do
+      start_project(%{"com.docker.compose.project" => "theirs"})
+      {:ok, view, _html} = live(conn, ~p"/manage")
+      refute has_element?(view, "a", "Change port")
+      view |> element("button", "Details") |> render_click()
+      assert has_element?(view, ~s(a[href="/store/adopt"]), "adopt this app")
+    end
+
+    test "explains why a container without Compose has none", %{conn: conn} do
+      start_project(%{})
+      {:ok, view, _html} = live(conn, ~p"/manage")
+      refute has_element?(view, "a", "Change port")
+      view |> element("button", "Details") |> render_click()
+      assert has_element?(view, "dd", "Docker can't change the ports")
+    end
+  end
+
   describe "Show" do
     setup [:start_docker]
 

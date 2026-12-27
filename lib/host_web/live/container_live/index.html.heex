@@ -142,6 +142,13 @@
           >
             Terminal
           </a>
+          <.link
+            :if={match?({:link, _}, @port_change)}
+            navigate={elem(@port_change, 1)}
+            class={button_class("secondary")}
+          >
+            Change port
+          </.link>
         </div>
       </div>
       <div class="flex items-center gap-5 px-5">
@@ -202,6 +209,13 @@
             <dt class="text-[13px] text-soft">Ports</dt>
             <dd :if={@selected.ports == []}>None</dd>
             <dd :for={port <- all_ports(@selected)} class="font-mono text-sm">{port}</dd>
+            <dd :if={match?({:note, _}, @port_change)} class="mt-1 text-sm text-soft">
+              {elem(@port_change, 1)}
+            </dd>
+            <dd :if={@port_change == :adopt} class="mt-1 text-sm text-soft">
+              To change them here,
+              <.link navigate={~p"/store/adopt"} class="underline">adopt this app</.link> first.
+            </dd>
           </div>
           <div>
             <dt class="text-[13px] text-soft">Docker status</dt>
