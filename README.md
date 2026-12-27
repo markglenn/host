@@ -7,7 +7,7 @@
 
 A web dashboard for the Docker containers on a home server. Open your apps, install new ones from a store, and see what needs attention.
 
-![The home screen, with the apps, storage, CPU and memory](docs/screenshots/home.webp)
+![The home screen, with the apps, and widgets for storage, the weather, CPU, memory and Pi-hole](docs/screenshots/home.webp)
 
 Install apps from the store:
 
@@ -20,6 +20,10 @@ Start, stop and restart containers, and read their logs:
 Open a terminal in a container:
 
 ![A shell in a container](docs/screenshots/terminal.webp)
+
+Pick a theme:
+
+![The settings, with the themes to choose from](docs/screenshots/themes.webp)
 
 ## Install with Docker
 
