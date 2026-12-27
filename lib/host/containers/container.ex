@@ -159,10 +159,16 @@ defmodule Host.Containers.Container do
   def helper?(%__MODULE__{raw: raw}), do: labels(raw)["host.helper"] == "true"
 
   @doc """
-  The container port that is labeled as the web page, which is served over HTTP.
+  The container port that is labeled as the web page.
   """
   @spec web_port_label(t()) :: String.t() | nil
   def web_port_label(%__MODULE__{raw: raw}), do: labels(raw)["host.web_port"]
+
+  @doc """
+  Whether the port that is labeled as the web page needs HTTPS.
+  """
+  @spec https_label?(t()) :: boolean()
+  def https_label?(%__MODULE__{raw: raw}), do: labels(raw)["host.scheme"] == "https"
 
   @doc """
   The address of the app's logo, for apps from the store.

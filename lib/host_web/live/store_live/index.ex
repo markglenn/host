@@ -6,6 +6,7 @@ defmodule HostWeb.StoreLive.Index do
 
   alias Host.Apps
   alias Host.Apps.App
+  alias Host.Apps.Mounts
   alias Host.Containers.Container
   alias HostWeb.ContainerLive.Actions
 
@@ -25,6 +26,8 @@ defmodule HostWeb.StoreLive.Index do
        errors: %{},
        confirm_uninstall: false,
        show_password: false,
+       mounts: %{},
+       picking: nil,
        search: "",
        category: "web"
      )
@@ -44,7 +47,7 @@ defmodule HostWeb.StoreLive.Index do
 
     if params["id"] && is_nil(selected(socket.assigns)),
       do: {:noreply, push_patch(socket, to: ~p"/store")},
-      else: {:noreply, socket}
+      else: {:noreply, load_mounts(socket)}
   end
 
   @impl true
@@ -52,7 +55,22 @@ defmodule HostWeb.StoreLive.Index do
     do: {:noreply, assign(socket, search: search, category: category)}
 
   def handle_event("install", %{"id" => id}, socket) do
-    {:noreply, socket |> clear_error(id) |> put_result(Apps.install(id))}
+    {:noreply,
+     socket |> clear_error(id) |> put_result(id, Apps.install(id, socket.assigns.mounts))}
+  end
+
+  def handle_event("pick-folder", %{"target" => target}, socket),
+    do: {:noreply, assign(socket, :picking, target)}
+
+  def handle_event("close-picker", _params, socket),
+    do: {:noreply, assign(socket, :picking, nil)}
+
+  def handle_event("remove-folder", %{"target" => target}, socket),
+    do: {:noreply, update(socket, :mounts, &Map.delete(&1, target))}
+
+  def handle_event("connect-folders", %{"id" => id}, socket) do
+    {:noreply,
+     socket |> clear_error(id) |> put_result(id, Apps.connect_folders(id, socket.assigns.mounts))}
   end
 
   def handle_event("confirm-uninstall", _params, socket),
@@ -67,7 +85,7 @@ defmodule HostWeb.StoreLive.Index do
      socket
      |> clear_error(id)
      |> assign(:confirm_uninstall, false)
-     |> put_result(Apps.uninstall(id, delete_data: data == "delete"))}
+     |> put_result(id, Apps.uninstall(id, delete_data: data == "delete"))}
   end
 
   def handle_event("show-password", _params, socket),
@@ -81,9 +99,16 @@ defmodule HostWeb.StoreLive.Index do
     socket = socket |> update(:operations, &Map.delete(&1, id)) |> load_apps() |> Actions.load()
 
     case result do
-      :ok -> {:noreply, socket}
-      {:error, message} -> {:noreply, update(socket, :errors, &Map.put(&1, id, message))}
+      :ok ->
+        {:noreply, if(id == socket.assigns.selected_id, do: load_mounts(socket), else: socket)}
+
+      {:error, message} ->
+        {:noreply, update(socket, :errors, &Map.put(&1, id, message))}
     end
+  end
+
+  def handle_info({:folder_picked, target, path}, socket) do
+    {:noreply, socket |> assign(:picking, nil) |> update(:mounts, &Map.put(&1, target, path))}
   end
 
   def handle_info(:catalog_changed, socket), do: {:noreply, load_apps(socket)}
@@ -132,10 +157,22 @@ defmodule HostWeb.StoreLive.Index do
 
   defp clear_error(socket, id), do: update(socket, :errors, &Map.delete(&1, id))
 
-  defp put_result(socket, :ok), do: socket
+  # Until the user changes them, the folders are those that are connected
+  defp load_mounts(socket) do
+    assign(socket, mounts: connected(socket.assigns), picking: nil)
+  end
+
+  defp connected(%{installed: installed, selected_id: id}) do
+    if app = installed[id], do: Apps.connected_folders(app), else: %{}
+  end
+
+  defp put_result(socket, _id, :ok), do: socket
+
+  defp put_result(socket, id, {:error, message}) when is_binary(message),
+    do: update(socket, :errors, &Map.put(&1, id, message))
 
   # The page was out of date, such as when another one was used to install it
-  defp put_result(socket, {:error, _reason}), do: load_apps(socket)
+  defp put_result(socket, _id, {:error, _reason}), do: load_apps(socket)
 
   defp selected(assigns), do: Enum.find(assigns.apps, &(&1.id == assigns.selected_id))
 
@@ -164,6 +201,15 @@ defmodule HostWeb.StoreLive.Index do
         host={@host}
         confirm_uninstall={@confirm_uninstall}
         show_password={@show_password}
+        mounts={@mounts}
+      />
+
+      <.live_component
+        :if={@selected && @picking}
+        module={HostWeb.StoreLive.FolderPicker}
+        id="folder-picker"
+        target={@picking}
+        path={@mounts[@picking]}
       />
 
       <div :if={!@selected}>
@@ -235,8 +281,16 @@ defmodule HostWeb.StoreLive.Index do
   attr :host, :string, required: true
   attr :confirm_uninstall, :boolean, required: true
   attr :show_password, :boolean, required: true
+  attr :mounts, :map, required: true
 
   defp details(assigns) do
+    assigns =
+      assign(
+        assigns,
+        :mounts_changed,
+        assigns.installed && assigns.mounts != Apps.connected_folders(assigns.installed)
+      )
+
     ~H"""
     <.link patch={~p"/store"} class="inline-flex min-h-[44px] items-center gap-1 self-start text-soft">
       <.icon name="hero-chevron-left-mini" /> Store
@@ -307,6 +361,7 @@ defmodule HostWeb.StoreLive.Index do
       <h2 class="font-semibold">Uninstall {@app.name}?</h2>
       <p class="mt-1 text-soft">
         If you keep its data, it is there again when you reinstall the app. Deleted data can't be restored.
+        Folders that you connected are never deleted.
       </p>
       <div class="mt-4 flex flex-wrap gap-2">
         <.button type="button" phx-click="uninstall" phx-value-id={@app.id} phx-value-data="keep">
@@ -347,9 +402,61 @@ defmodule HostWeb.StoreLive.Index do
     </section>
 
     <p :if={@app.note} class="card px-5 py-4">{@app.note}</p>
-    <p :if={@app.folders != []} class="card px-5 py-4">
-      This app can work with folders on this machine, but the store can't connect them yet: <span class="font-mono text-sm">{Enum.join(@app.folders, ", ")}</span>.
-    </p>
+    <section :if={(@installed || @app).folders != []} id="folders" class="card px-5 py-4">
+      <h2 class="font-semibold">Folders</h2>
+      <p class="mt-1 text-soft">
+        Connect folders on this machine to the ones {@app.name} uses. Give apps that work together,
+        such as one that downloads and one that sorts, the same folder.
+      </p>
+      <ul class="mt-2 divide-y divide-white/10">
+        <li
+          :for={folder <- (@installed || @app).folders}
+          :if={target = Mounts.target(folder)}
+          class="flex flex-wrap items-center gap-x-5 gap-y-1 py-2"
+        >
+          <span class="w-[190px] font-mono text-sm [overflow-wrap:anywhere]">
+            {target}
+            <span :if={Mounts.read_only?(folder)} class="font-sans text-soft">(only read)</span>
+          </span>
+          <span class={[
+            "min-w-0 flex-[1_1_200px] [overflow-wrap:anywhere]",
+            !@mounts[target] && "text-soft"
+          ]}>
+            {@mounts[target] || "Not connected"}
+          </span>
+          <span :if={!@operation} class="flex gap-2">
+            <.button
+              :if={@mounts[target]}
+              type="button"
+              variant="secondary"
+              phx-click="remove-folder"
+              phx-value-target={target}
+              aria-label={"Disconnect #{target}"}
+            >
+              Disconnect
+            </.button>
+            <.button
+              type="button"
+              variant="secondary"
+              phx-click="pick-folder"
+              phx-value-target={target}
+              aria-label={"Pick a folder for #{target}"}
+            >
+              {if @mounts[target], do: "Change", else: "Pick"}
+            </.button>
+          </span>
+        </li>
+      </ul>
+      <.button
+        :if={@mounts_changed && !@operation}
+        type="button"
+        class="mt-3"
+        phx-click="connect-folders"
+        phx-value-id={@app.id}
+      >
+        Save and restart {@app.name}
+      </.button>
+    </section>
 
     <p :if={@app.description} class="max-w-[70ch] text-base">{@app.description}</p>
     <p class="text-soft">
@@ -380,5 +487,6 @@ defmodule HostWeb.StoreLive.Index do
   defp progress_text(%{step: :preparing}), do: "Preparing…"
   defp progress_text(%{step: :downloading, percent: percent}), do: "Downloading… #{percent}%"
   defp progress_text(%{step: :starting}), do: "Starting…"
+  defp progress_text(%{step: :restarting}), do: "Restarting…"
   defp progress_text(%{step: :removing}), do: "Uninstalling…"
 end

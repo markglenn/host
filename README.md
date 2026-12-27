@@ -19,7 +19,9 @@ The apps in the store are the folders in `priv/catalog`. Each has an `app.yml` t
   * `APP_TIMEZONE`: the timezone of the machine
   * `APP_PASSWORD` and `APP_SECRET`: generated for each app, and the same when it is installed again
 
-The store also has the images of [LinuxServer.io](https://www.linuxserver.io) that need no more than a `/config` folder. The list comes from their API and is refreshed daily. `priv/linuxserver.yml` has what their data lacks, such as the variables for a password. An app in `priv/catalog` replaces theirs with the same id.
+The store also has the images of [LinuxServer.io](https://www.linuxserver.io) that need no more than a `/config` folder and folders that you pick. The list comes from their API and is refreshed daily. `priv/linuxserver.yml` has what their data lacks, such as the variables for a password. An app in `priv/catalog` replaces theirs with the same id.
+
+Folders can be picked inside the home folder of the user that runs Host, `/mnt`, `/media`, `/run/media` and `/srv`. In production, `FOLDER_ROOTS` replaces these places, separated by colons. Hidden folders can't be picked. Apps run as the same user as Host, so they can use the same files.
 
 Containers are named by their `host.name` label. Add `host.helper: "true"` to those that shouldn't be on the home screen, such as a database. Keep data in named volumes, so it can be kept when the app is uninstalled.
 

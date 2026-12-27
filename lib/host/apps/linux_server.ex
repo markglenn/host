@@ -6,8 +6,9 @@ defmodule Host.Apps.LinuxServer do
   daily, so the store also works without a connection.
 
   The images are alike, so the Compose file is generated. Nothing in the data
-  can make it do more than run one of their images with a volume for `/config`.
-  Images that need more than that are left out.
+  can make it do more than run one of their images with a volume for `/config`,
+  and with folders that the user picks. Images that need more than that are left
+  out.
   """
   use GenServer
 
@@ -15,6 +16,7 @@ defmodule Host.Apps.LinuxServer do
 
   alias Host.Apps
   alias Host.Apps.App
+  alias Host.Apps.Mounts
 
   @refresh_after :timer.hours(24)
   @retry_after :timer.hours(1)
@@ -125,7 +127,7 @@ defmodule Host.Apps.LinuxServer do
   # Returns `nil` for an image that can't be installed
   defp to_app(%{"name" => name, "version" => version, "config" => config} = image, extra)
        when is_binary(name) and is_binary(version) and is_map(config) do
-    web_port = web_port(config)
+    web_port = web_port(config, extra["https"] == true)
 
     if web_port && valid_image?(name, version) && image["deprecated"] != true &&
          supported_architecture?(image) && simple?(config, extra) do
@@ -170,19 +172,20 @@ defmodule Host.Apps.LinuxServer do
   defp simple?(config, extra) do
     known_env = @common_env ++ Map.keys(extra["env"] || %{})
 
-    config["privileged"] != true and is_nil(config["networking"]) and is_nil(config["hostname"]) and
+    config["privileged"] != true and is_nil(config["networking"]) and
+      (is_nil(config["hostname"]) or config["hostname"]["optional"] == true) and
       Enum.all?(~w(caps devices security_opt), &(required(config, &1) == [])) and
-      Enum.all?(required(config, "volumes"), &(&1["path"] == "/config")) and
+      Enum.all?(required(config, "volumes"), &(&1["path"] == "/config" or user_folder?(&1))) and
       Enum.all?(required(config, "env_vars"), &(&1["name"] in known_env))
   end
 
   # What a port is for is only in its description
-  defp web_port(config) do
+  defp web_port(config, https?) do
     Enum.find(required(config, "ports"), fn port ->
       desc = to_string(port["desc"])
 
       to_string(port["internal"]) =~ ~r/\A\d+\z/ and desc =~ ~r/web|http|gui/i and
-        not (desc =~ ~r/https/i)
+        (https? or not (desc =~ ~r/https/i or to_string(port["internal"]) == "443"))
     end)
   end
 
@@ -194,22 +197,33 @@ defmodule Host.Apps.LinuxServer do
   end
 
   defp folders(config) do
-    for %{"path" => "/" <> _ = path} <- list(config, "volumes"),
-        path != "/config" and not String.contains?(path, "docker.sock"),
-        do: path
+    for volume <- list(config, "volumes"), user_folder?(volume), do: volume["path"]
   end
+
+  # Their examples have such a path for folders that are up to the user. Others
+  # are part of the system, such as the socket of Docker.
+  defp user_folder?(%{"path" => path, "host_path" => "/path/to/" <> _}) when path != "/config",
+    do: to_string(path) =~ ~r{\A(/[\w.-]+)+(:ro)?\z}
+
+  defp user_folder?(_volume), do: false
 
   defp compose(app, image, web_port, desktop?, extra) do
     port = extra["web_port"] || to_string(web_port["internal"])
-    config_volume? = Enum.any?(list(image["config"], "volumes"), &(&1["path"] == "/config"))
+
+    # What the app can't do without is kept in volumes, until a folder is picked
+    folders = for volume <- required(image["config"], "volumes"), do: volume["path"]
+    config? = Enum.any?(list(image["config"], "volumes"), &(&1["path"] == "/config"))
+    folders = if config?, do: Enum.uniq(["/config" | folders]), else: folders
 
     labels = %{"host.name" => app.name, "host.web_port" => port}
 
     labels =
       if app.logo, do: Map.put(labels, "host.logo", escape(app.logo)), else: labels
 
+    labels = if extra["https"], do: Map.put(labels, "host.scheme", "https"), else: labels
+
     env =
-      %{"PUID" => "1000", "PGID" => "1000", "TZ" => "${APP_TIMEZONE}"}
+      %{"PUID" => "${APP_UID}", "PGID" => "${APP_GID}", "TZ" => "${APP_TIMEZONE}"}
       |> Map.merge(
         if desktop?, do: %{"CUSTOM_USER" => "admin", "PASSWORD" => "${APP_PASSWORD}"}, else: %{}
       )
@@ -220,19 +234,16 @@ defmodule Host.Apps.LinuxServer do
         image: "lscr.io/linuxserver/#{image["name"]}:#{image["version"]}",
         restart: "unless-stopped",
         environment: env,
+        volumes: Enum.map(folders, &"#{Mounts.volume(&1)}:#{Mounts.target(&1)}"),
         ports: ["${APP_BIND}:${APP_PORT}:#{port}"],
         labels: labels
       }
       |> then(&if desktop?, do: Map.put(&1, :shm_size, "1gb"), else: &1)
-      |> then(&if config_volume?, do: Map.put(&1, :volumes, ["config:/config"]), else: &1)
 
-    compose = %{services: %{server: server}}
+    volumes = Map.new(folders, &{Mounts.volume(&1), %{}})
 
     # Compose reads YAML, which JSON is a part of
-    Jason.encode!(
-      if(config_volume?, do: Map.put(compose, :volumes, %{config: %{}}), else: compose),
-      pretty: true
-    )
+    Jason.encode!(%{services: %{server: server}, volumes: volumes}, pretty: true)
   end
 
   # Compose would replace it by a variable

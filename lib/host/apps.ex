@@ -15,7 +15,9 @@ defmodule Host.Apps do
   alias Host.Apps.App
   alias Host.Apps.Compose
   alias Host.Apps.LinuxServer
+  alias Host.Apps.Mounts
   alias Host.Apps.Operation
+  alias Host.Folders
   alias Phoenix.PubSub
 
   @topic "apps"
@@ -71,20 +73,60 @@ defmodule Host.Apps do
   end
 
   @doc """
-  Installs an app from the catalog in the background.
+  Installs an app from the catalog in the background, with folders of this
+  machine connected to it.
   """
-  @spec install(App.id()) :: :ok | {:error, :busy | :not_found | :already_installed}
-  def install(id) do
+  @spec install(App.id(), Mounts.t()) ::
+          :ok | {:error, :busy | :not_found | :already_installed | String.t()}
+  def install(id, mounts \\ %{}) do
     cond do
       find(list_installed(), id) -> {:error, :already_installed}
-      app = find(list_catalog(), id) -> start_install(app)
+      app = find(list_catalog(), id) -> start_install(app, mounts)
       true -> {:error, :not_found}
     end
   end
 
-  defp start_install(app) do
-    progress = %{action: :install, step: :preparing, percent: nil}
-    Operation.start(app.id, progress, &run_install(app, progress, &1))
+  defp start_install(app, mounts) do
+    with {:ok, mounts} <- validate_mounts(app, mounts) do
+      progress = %{action: :install, step: :preparing, percent: nil}
+      Operation.start(app.id, progress, &run_install(app, mounts, progress, &1))
+    end
+  end
+
+  @doc """
+  The folders of this machine that are connected to an installed app.
+  """
+  @spec connected_folders(App.t()) :: Mounts.t()
+  def connected_folders(app) do
+    case File.read(compose_path(app.id)) do
+      {:ok, compose} -> Mounts.connected(compose)
+      {:error, _reason} -> %{}
+    end
+  end
+
+  @doc """
+  Changes the connected folders of an installed app, which restarts it.
+  """
+  @spec connect_folders(App.id(), Mounts.t()) :: :ok | {:error, :busy | :not_found | String.t()}
+  def connect_folders(id, mounts) do
+    with %App{} = app <- find(list_installed(), id) || {:error, :not_found},
+         {:ok, mounts} <- validate_mounts(app, mounts) do
+      progress = %{action: :connect, step: :restarting, percent: nil}
+      Operation.start(id, progress, fn _report -> run_connect(app, mounts) end)
+    end
+  end
+
+  defp validate_mounts(app, mounts) do
+    targets = Enum.map(app.folders, &Mounts.target/1)
+
+    Enum.reduce_while(mounts, {:ok, %{}}, fn {target, path}, {:ok, valid} ->
+      with true <- target in targets || {:error, "#{app.name} has no folder #{target}"},
+           {:ok, real} <- Folders.validate(path) do
+        {:cont, {:ok, Map.put(valid, target, real)}}
+      else
+        {:error, message} -> {:halt, {:error, message}}
+      end
+    end)
   end
 
   @doc """
@@ -102,7 +144,21 @@ defmodule Host.Apps do
     end
   end
 
-  defp run_install(app, progress, report) do
+  defp run_connect(app, mounts) do
+    previous = File.read!(compose_path(app.id))
+    variables = read_variables(app.id)
+    up = ["up", "--detach", "--remove-orphans"]
+
+    File.write!(compose_path(app.id), Mounts.connect(previous, app.folders, mounts))
+
+    with {:error, message} <- compose(app.id, variables, up) do
+      File.write!(compose_path(app.id), previous)
+      compose(app.id, variables, up)
+      {:error, message}
+    end
+  end
+
+  defp run_install(app, mounts, progress, report) do
     path = app_dir(app.id)
 
     # What is left of an install that was interrupted
@@ -118,6 +174,11 @@ defmodule Host.Apps do
       end)
 
     App.write_compose!(app, path)
+
+    if mounts != %{} do
+      compose = File.read!(compose_path(app.id))
+      File.write!(compose_path(app.id), Mounts.connect(compose, app.folders, mounts))
+    end
 
     downloading = %{progress | step: :downloading, percent: 0}
     report.(downloading)
@@ -178,13 +239,28 @@ defmodule Host.Apps do
 
   # The secrets are derived, so they still fit data that was kept earlier
   defp variables(app) do
+    {uid, gid} = user()
+
     %{
+      "APP_UID" => uid,
+      "APP_GID" => gid,
       "APP_BIND" => config(:bind),
       "APP_PORT" => to_string(free_port(app.port)),
       "APP_TIMEZONE" => timezone(),
       "APP_PASSWORD" => app.id |> secret("password") |> binary_part(0, 24),
       "APP_SECRET" => secret(app.id, "secret")
     }
+  end
+
+  # Apps run as the same user as Host, so they can use the same folders. But not
+  # as root, which images aren't made for.
+  defp user do
+    with {uid, 0} when uid != "0\n" <- System.cmd("id", ["-u"]),
+         {gid, 0} <- System.cmd("id", ["-g"]) do
+      {String.trim(uid), String.trim(gid)}
+    else
+      _ -> {"1000", "1000"}
+    end
   end
 
   defp timezone do
@@ -280,6 +356,8 @@ defmodule Host.Apps do
   defp find(apps, id), do: Enum.find(apps, &(&1.id == id))
 
   defp app_dir(id), do: Path.join(config(:data_dir), id)
+
+  defp compose_path(id), do: Path.join(app_dir(id), "docker-compose.yml")
 
   defp config(:catalog_dir) do
     Application.fetch_env!(:host, __MODULE__)[:catalog_dir] ||

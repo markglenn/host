@@ -20,6 +20,9 @@ config :host, Host.Apps,
 
 # We don't run a server during test. If one is required,
 # you can enable the server option below.
+config :host, Host.Folders,
+  roots: [Path.expand("../tmp/test_folders#{System.get_env("MIX_TEST_PARTITION")}", __DIR__)]
+
 config :host, HostWeb.Endpoint,
   http: [ip: {127, 0, 0, 1}, port: 4002],
   secret_key_base: "qWCfADADd3ovNCQY+i9MFO3+52gbYX7Ow2GPeP+syjb5M5KpFcNVFHws56b/JNop",

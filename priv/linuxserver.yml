@@ -2,9 +2,11 @@
 #
 # Images that ask for more than the usual settings are left out of the store,
 # unless they are given here. `env` can use the variables of the app store. Set
-# `logo` to false when theirs no longer exists.
+# `https` for an app that has no page over HTTP, and `logo` to false when theirs no longer exists.
 
 exclude:
+  - piwigo # Needs a database server
+  - projectsend # Needs a database server
   - adguardhome-sync # Needs a configuration file
   - limnoria # Is set up on the command line
   - nginx # Only serves files that are put in its folder
@@ -13,6 +15,43 @@ exclude:
   - vscodium-web # Has a terminal, but no password
 
 apps:
+  airsonic-advanced:
+    login: {username: admin, password: admin}
+    note: &change Everyone knows this password, so change it after you sign in.
+  audiosilo:
+    name: AudioSilo
+    https: true
+    note: >-
+      Your browser warns about its certificate, which it made itself. The username
+      is admin. Its password is in the app's logs, under Manage.
+  calibre-web:
+    login: {username: admin, password: admin123}
+    note: >-
+      Needs a folder with an existing Calibre library. Everyone knows this
+      password, so change it after you sign in.
+  cops: {name: COPS, note: Needs a folder with an existing Calibre library.}
+  deluge:
+    login: {password: deluge}
+    note: *change
+  duplicati:
+    env:
+      SETTINGS_ENCRYPTION_KEY: "${APP_SECRET}"
+      DUPLICATI__WEBSERVICE_PASSWORD: "${APP_PASSWORD}"
+    login: {password: "${APP_PASSWORD}"}
+  lazylibrarian: {name: LazyLibrarian}
+  mstream: {name: mStream}
+  nextcloud:
+    https: true
+    note: Your browser warns about its certificate, which it made itself.
+  pyload-ng:
+    name: pyLoad
+    login: {username: pyload, password: pyload}
+    note: *change
+  qdirstat: {name: QDirStat}
+  sickgear: {name: SickGear}
+  smokeping: {name: SmokePing, note: Open /smokeping/smokeping.cgi on the app's address.}
+  syncthing: {note: "Set a password in Actions, Settings after you open it."}
+  wikijs: {name: Wiki.js}
   apprise-api: {name: Apprise}
   changedetection.io: {name: changedetection.io}
   code-server:

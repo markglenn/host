@@ -1,6 +1,6 @@
 defmodule Host.Apps.Operation do
   @moduledoc """
-  Installs or uninstalls an app in the background.
+  Installs, changes or uninstalls an app in the background.
 
   There is at most one operation for each app. Its progress is kept in the
   registry, so a page that is opened halfway can show it.
@@ -13,8 +13,8 @@ defmodule Host.Apps.Operation do
   alias Host.Apps.App
 
   @type progress :: %{
-          action: :install | :uninstall,
-          step: :preparing | :downloading | :starting | :removing,
+          action: :install | :uninstall | :connect,
+          step: :preparing | :downloading | :starting | :removing | :restarting,
           percent: 0..100 | nil
         }
 

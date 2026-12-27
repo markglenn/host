@@ -59,6 +59,35 @@ defmodule HostWeb.StoreLiveTest do
     assert [%{id: "sonarr", source: :linuxserver}] = Apps.list_installed()
   end
 
+  test "connects a folder that is made in the picker", %{conn: conn} do
+    [root] = Application.fetch_env!(:host, Host.Folders)[:roots]
+    File.rm_rf!(root)
+    File.mkdir_p!(root)
+    on_exit(fn -> File.rm_rf!(root) end)
+
+    {:ok, view, _html} = live(conn, ~p"/store/sonarr")
+    view |> element(~s(button[aria-label="Pick a folder for /tv"])) |> render_click()
+    view |> element("#folder-picker button", root) |> render_click()
+    assert has_element?(view, "#folder-picker button[disabled]", "Use this folder")
+
+    view |> element("#folder-picker form") |> render_submit(%{name: "../out"})
+    assert has_element?(view, "#folder-picker [role=alert]")
+    view |> element("#folder-picker form") |> render_submit(%{name: "Shows"})
+    view |> element("#folder-picker button", "Use this folder") |> render_click()
+    refute has_element?(view, "#folder-picker")
+    assert has_element?(view, "#folders", Path.join(root, "Shows"))
+
+    view |> element("button", "Install") |> render_click()
+    assert_receive {:app_finished, "sonarr", :install, :ok}, 5_000
+    assert has_element?(view, "#folders", Path.join(root, "Shows"))
+    refute has_element?(view, "button", "Save and restart")
+
+    view |> element("button", "Disconnect") |> render_click()
+    view |> element("button", "Save and restart") |> render_click()
+    assert_receive {:app_finished, "sonarr", :connect, :ok}, 5_000
+    refute has_element?(view, "#folders", Path.join(root, "Shows"))
+  end
+
   test "goes to the store for an unknown app", %{conn: conn} do
     assert {:error, {:live_redirect, %{to: "/store"}}} = live(conn, ~p"/store/unknown")
   end

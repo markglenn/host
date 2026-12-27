@@ -92,6 +92,55 @@ defmodule Host.AppsTest do
     assert ports == Enum.uniq(ports)
   end
 
+  describe "folders" do
+    setup do
+      [root] = Application.fetch_env!(:host, Host.Folders)[:roots]
+      File.rm_rf!(root)
+      on_exit(fn -> File.rm_rf!(root) end)
+      for name <- ["tv", "$HOME", "unmountable"], do: File.mkdir_p!(Path.join(root, name))
+      %{root: root}
+    end
+
+    defp connect(mounts) do
+      assert :ok = Apps.connect_folders("sonarr", mounts)
+      assert_receive {:app_finished, "sonarr", :connect, result}, 5_000
+      result
+    end
+
+    test "are connected when installing, and changed later", %{data_dir: data_dir, root: root} do
+      tv = %{"/tv" => Path.join(root, "tv")}
+      assert :ok = Apps.install("sonarr", tv)
+      assert_receive {:app_finished, "sonarr", :install, :ok}, 5_000
+      [app] = Apps.list_installed()
+      assert Apps.connected_folders(app) == tv
+
+      # A name that Compose could take for a variable
+      downloads = %{"/downloads" => Path.join(root, "$HOME")}
+      assert :ok = connect(downloads)
+      assert Apps.connected_folders(app) == downloads
+
+      compose = Path.join(data_dir, "sonarr/docker-compose.yml")
+      assert File.read!(compose) =~ "$$HOME"
+      assert File.read!(compose) =~ "config:/config"
+
+      # Goes back to what worked
+      assert {:error, "invalid mount config"} =
+               connect(%{"/tv" => Path.join(root, "unmountable")})
+
+      assert Apps.connected_folders(app) == downloads
+
+      assert :ok = connect(%{})
+      assert Apps.connected_folders(app) == %{}
+    end
+
+    test "are refused when they aren't allowed", %{root: root} do
+      assert {:error, _} = Apps.install("sonarr", %{"/tv" => "/etc"})
+      assert {:error, _} = Apps.install("sonarr", %{"/tv" => root})
+      assert {:error, _} = Apps.install("sonarr", %{"/etc" => Path.join(root, "tv")})
+      assert Apps.list_operations() == %{}
+    end
+  end
+
   test "refuses ids that aren't in the catalog" do
     assert {:error, :not_found} = Apps.install("../working")
     assert {:error, :not_found} = Apps.uninstall("working")

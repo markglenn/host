@@ -1,6 +1,7 @@
 #!/bin/sh
 # Stands in for `docker compose`. It keeps its arguments in a file next to the
-# app's folder, and can't pull the image of the broken app.
+# app's folder. It can't pull the image of the broken app, or start an app with
+# a folder named unmountable.
 echo "$*" >> "../$(basename "$PWD").log"
 
 case "$*" in
@@ -14,5 +15,11 @@ case "$*" in
     echo '{"id":"b","parent_id":"Image working","status":"Working","text":"Pulling fs layer"}'
     echo '{"id":"a","parent_id":"Image working","status":"Done","text":"Pull complete","percent":100}'
     echo '{"id":"b","parent_id":"Image working","status":"Done","text":"Pull complete","percent":100}'
+    ;;
+  *" up "*)
+    if grep -q unmountable docker-compose.yml; then
+      echo "invalid mount config"
+      exit 1
+    fi
     ;;
 esac

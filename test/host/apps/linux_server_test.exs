@@ -24,9 +24,9 @@ defmodule Host.Apps.LinuxServerTest do
   end
 
   test "leaves out images that need more, or have no web page" do
-    # bookstack needs a database, jellyfin needs folders, mariadb has no page
+    # bookstack needs a database, mariadb has no page
     assert apps() |> Map.keys() |> Enum.sort() ==
-             ~w(changedetection-io code-server firefox pairdrop qbittorrent sonarr)
+             ~w(changedetection-io code-server firefox jellyfin pairdrop qbittorrent sonarr)
   end
 
   test "generates a Compose file with a pinned version" do
@@ -38,7 +38,18 @@ defmodule Host.Apps.LinuxServerTest do
     assert server["ports"] == ["${APP_BIND}:${APP_PORT}:8989"]
     assert server["volumes"] == ["config:/config"]
 
-    refute Map.has_key?(server(apps()["pairdrop"]), "volumes")
+    assert server(apps()["pairdrop"])["volumes"] == []
+  end
+
+  test "keeps folders that are needed in volumes" do
+    app = apps()["jellyfin"]
+    assert app.folders == ["/data/tvshows", "/data/movies"]
+
+    assert server(app)["volumes"] ==
+             ["config:/config", "data-tvshows:/data/tvshows", "data-movies:/data/movies"]
+
+    # Those of sonarr are optional
+    assert apps()["sonarr"].folders == ["/tv", "/downloads"]
   end
 
   test "makes a tagline of the description" do
@@ -68,6 +79,11 @@ defmodule Host.Apps.LinuxServerTest do
     assert apps(change("sonarr", &%{&1 | "version" => "1 @evil"})) == %{}
     assert apps(change("sonarr", &%{&1 | "name" => "../evil/image"})) == %{}
     assert apps(change("sonarr", &put_in(&1, ["config", "privileged"], true))) == %{}
+
+    socket = %{"path" => "/var/run/docker.sock", "host_path" => "/var/run/docker.sock"}
+    add = fn volume -> change("sonarr", &put_in(&1, ["config", "volumes"], [volume])) end
+    assert apps(add.(Map.put(socket, "optional", false))) == %{}
+    assert apps(add.(Map.put(socket, "optional", true)))["sonarr"].folders == []
 
     logo = change("sonarr", &%{&1 | "project_logo" => "https://x/${APP_SECRET}"})
     assert server(apps(logo)["sonarr"])["labels"]["host.logo"] == "https://x/$${APP_SECRET}"
