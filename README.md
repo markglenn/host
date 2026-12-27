@@ -91,7 +91,7 @@ The tests check that the text of every theme is readable. In pages, use the colo
 
 The parts of the home screen are widgets, which can be moved, removed and added with its Edit button. Those that are part of Host are modules in `lib/host_web/widgets`. A new one also goes in the list of `HostWeb.Widget`, and in the default layout of `Host.Home`.
 
-The others show data from an app or a service, and are added with "New widget". Each folder in `priv/widgets` is one: a `widget.yml` without any code. To make one, copy a folder, and change its name and the `id`. It has:
+The others show data from an app or a service, and are added with "New widget". Each folder in `priv/widgets` is one: a `widget.yml`. To make one, copy a folder, and change its name and the `id`. It has:
 
   * `size`: `small` or `wide`
   * `settings`: what to ask for. The `type` is `text`, `number`, `url`, `secret` or `choice`, which also has `options`
@@ -101,6 +101,15 @@ The others show data from an app or a service, and are added with "New widget". 
     * `progress`: a bar, with the `max` as a value or a number
     * `graph`: a line below the value. The `history` is where its numbers are. Without it, Host remembers the values while a page is open. With `from: lowest`, the graph doesn't start at zero
     * `list`: up to `limit` rows, 5 by default, from the list at `items`. The `value` and `detail` of a row start at its item. `@item` is the item itself, and `@key` and `@value` are for items such as `{"example.com": 12}`. The text in `empty` is for a list without items
+
+For a service that needs more than one request, such as a login first, add a `script.lua` next to it, with `script: script.lua` under `fetch`. The `url` is then only the server, and `headers` and `basic_auth` are left to the script. It returns the data that `show` uses. See `priv/widgets/pi-hole` for an example. A script has the usual functions of [Lua](https://www.lua.org/manual/5.3/), without files and commands, and:
+
+  * `settings`, such as `settings.password`. Those with `optional: true` can be empty texts
+  * `http.get(path, options)`, `http.post` and `http.delete`. The path starts with `/`. The options can have `headers`, and `json` to send. The result has `status`, `headers`, `body` and `json`
+  * `http.encode(text)`, to use a text in a path
+  * `error("...")` to stop, with a text that is shown to the user, and `print`, which writes to the debug log
+
+A script can make 10 requests, and is stopped after 10 seconds or when it uses too much memory.
 
 The `url` starts with a server, or with a setting of type `url`. Host only contacts that server, shows it before the widget is added, and doesn't follow redirects. The settings are kept in the database, with the passwords as they are, so keep that file private.
 

@@ -195,7 +195,7 @@ defmodule HostWeb.HomeLive.WidgetForm do
           <.field
             :for={setting <- @definition.settings}
             id={"#{@id}-#{setting.id}"}
-            label={setting.label}
+            label={if setting.optional, do: "#{setting.label} (optional)", else: setting.label}
             help={setting.help}
           >
             <select

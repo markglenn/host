@@ -7,10 +7,12 @@ defmodule Host.Widgets.Request do
   """
 
   alias Host.Widgets.Definition
+  alias Host.Widgets.Script
 
   @timeout :timer.seconds(10)
   @max_bytes 1_000_000
   @max_text 200
+  @headers [{"accept", "application/json"}, {"user-agent", "Host"}]
 
   # More points can't be told apart
   @max_points 200
@@ -40,17 +42,21 @@ defmodule Host.Widgets.Request do
   @spec run(Definition.t(), map(), String.t()) :: {:ok, shown()} | {:error, String.t()}
   def run(definition, settings, approved) do
     if origin(definition, settings) == {:ok, approved} do
-      # Also covers looking up the name, connecting, and a server that is slow all
-      # along. The task is linked, so it ends when nobody waits for it anymore
+      # Also covers looking up the name, connecting, and a server that is slow all along
       task =
-        Task.Supervisor.async(Host.Widgets.TaskSupervisor, fn ->
-          with {:ok, body} <- get(definition, settings, approved),
-               {:ok, data} <- decode(body),
+        Task.Supervisor.async_nolink(Host.Widgets.TaskSupervisor, fn ->
+          # Also ends when nobody waits for it anymore
+          {:ok, _timer} = :timer.kill_after(@timeout + 1000)
+
+          with {:ok, data} <- data(definition, settings, approved),
                do: show(definition.show, data)
         end)
 
       case Task.yield(task, @timeout) || Task.shutdown(task, :brutal_kill) do
         {:ok, result} -> result
+        {:exit, :killed} -> {:error, "This widget uses too much memory"}
+        {:exit, _reason} -> {:error, "Something went wrong"}
+        nil when definition.script != nil -> {:error, "This widget takes too long"}
         nil -> {:error, "#{approved} takes too long to answer"}
       end
     else
@@ -58,21 +64,54 @@ defmodule Host.Widgets.Request do
     end
   end
 
-  defp get(definition, settings, origin) do
-    request = Finch.build(:get, url(definition, settings), headers(definition, settings))
+  defp data(%{script: nil} = definition, settings, origin) do
+    with {:ok, response} <-
+           request(:get, url(definition, settings), headers(definition, settings), nil, origin),
+         {:ok, body} <- body(response, origin),
+         do: decode(body)
+  end
+
+  defp data(%{script: script} = definition, settings, origin) do
+    Script.limit()
+    base = definition |> url(settings) |> String.trim_trailing("/")
+
+    # Every setting is there, also in a widget from before the setting was added
+    settings = Map.new(definition.settings, &{&1.id, settings[&1.id] || ""})
+
+    Script.run(script, settings, fn method, path, headers, body ->
+      request(method, base <> path, headers, body, origin)
+    end)
+  end
+
+  defp request(method, url, headers, body, origin) do
+    headers = Enum.uniq_by(headers ++ @headers, &elem(&1, 0))
+    request = Finch.build(method, url, headers, body)
 
     collect = fn
       {:status, status}, acc -> {:cont, %{acc | status: status}}
-      {:data, _data}, %{status: status} = acc when status != 200 -> {:halt, acc}
+      {:headers, headers}, acc -> {:cont, %{acc | headers: acc.headers ++ headers}}
       {:data, data}, acc -> collect(data, acc)
       _other, acc -> {:cont, acc}
     end
 
-    acc = %{status: nil, body: [], size: 0}
+    acc = %{status: nil, headers: [], body: [], size: 0}
 
     case Finch.stream_while(request, Host.Finch, acc, collect, receive_timeout: @timeout) do
-      {:ok, acc} -> response(acc, origin)
-      {:error, error, _acc} -> {:error, reason(error, origin)}
+      {:ok, %{size: size}} when size > @max_bytes ->
+        {:error, "The answer is too large"}
+
+      {:ok, acc} ->
+        headers = Enum.group_by(acc.headers, &elem(&1, 0), &elem(&1, 1))
+
+        {:ok,
+         %{
+           status: acc.status,
+           headers: Map.new(headers, fn {name, values} -> {name, Enum.join(values, ", ")} end),
+           body: IO.iodata_to_binary(acc.body)
+         }}
+
+      {:error, error, _acc} ->
+        {:error, reason(error, origin)}
     end
   end
 
@@ -81,18 +120,15 @@ defmodule Host.Widgets.Request do
     if acc.size > @max_bytes, do: {:halt, acc}, else: {:cont, acc}
   end
 
-  defp response(%{size: size}, _origin) when size > @max_bytes,
-    do: {:error, "The answer is too large"}
+  defp body(%{status: 200, body: body}, _origin), do: {:ok, body}
 
-  defp response(%{status: 200, body: body}, _origin), do: {:ok, IO.iodata_to_binary(body)}
-
-  defp response(%{status: status}, origin) when status in [401, 403],
+  defp body(%{status: status}, origin) when status in [401, 403],
     do: {:error, "#{origin} didn't accept the login"}
 
-  defp response(%{status: status}, origin) when status in 300..399,
+  defp body(%{status: status}, origin) when status in 300..399,
     do: {:error, "#{origin} redirects to another address. Fill in that one instead"}
 
-  defp response(%{status: status}, origin),
+  defp body(%{status: status}, origin),
     do: {:error, "#{origin} answered with error #{status}"}
 
   defp reason(%{reason: {:tls_alert, _}}, origin),

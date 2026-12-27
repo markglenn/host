@@ -147,6 +147,13 @@ defmodule HostWeb.HomeLiveTest do
       refute has_element?(view, ~s([aria-label="Add Adverts"]))
     end
 
+    test "says which settings are optional", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/")
+      open_form(view, "pi-hole")
+      assert has_element?(view, "#widget-form label", "Password (optional)")
+      refute has_element?(view, "#widget-form label", "Address (optional)")
+    end
+
     test "can be added while the service doesn't work", %{conn: conn} do
       url = Host.FakeService.start(fn _ -> {401, ""} end)
       {:ok, view, _html} = live(conn, ~p"/")

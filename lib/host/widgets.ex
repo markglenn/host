@@ -115,6 +115,7 @@ defmodule Host.Widgets do
   end
 
   defp clean(%{type: :secret}, ""), do: {:ok, ""}
+  defp clean(%{optional: true}, ""), do: {:ok, ""}
   defp clean(%{label: label}, ""), do: {:error, "Fill in #{label}"}
 
   defp clean(%{label: label} = setting, value) do
@@ -158,18 +159,22 @@ defmodule Host.Widgets do
           settings[setting.id] == "",
           do: setting
 
+    # An optional one can only be left out when there was none before
+    needed =
+      Enum.reject(missing, &(&1.optional and (instance == nil or instance.settings[&1.id] == "")))
+
     cond do
-      missing == [] ->
+      needed == [] ->
         {:ok, settings}
 
       instance == nil ->
-        {:error, "Fill in #{hd(missing).label}"}
+        {:error, "Fill in #{hd(needed).label}"}
 
       instance.origin != origin ->
-        {:error, "Fill in #{hd(missing).label} again, as the address is another one"}
+        {:error, "Fill in #{hd(needed).label} again, as the address is another one"}
 
       true ->
-        {:ok, Map.merge(settings, Map.take(instance.settings, Enum.map(missing, & &1.id)))}
+        {:ok, Map.merge(settings, Map.take(instance.settings, Enum.map(needed, & &1.id)))}
     end
   end
 

@@ -1,0 +1,26 @@
+id: pi-hole
+name: Pi-hole
+description: How many requests Pi-hole has blocked. Needs version 6 or later.
+size: small
+
+settings:
+  - id: url
+    label: Address
+    type: url
+    help: Such as http://192.168.1.10, without /admin
+  - id: password
+    label: Password
+    type: secret
+    optional: true
+    help: Or an app password, from its settings under Web interface / API. Leave it empty when Pi-hole has none.
+
+fetch:
+  url: "{url}"
+  script: script.lua
+  every: 1m
+
+show:
+  type: number
+  value: queries.blocked
+  label: blocked
+  detail: { path: queries.total, after: " requests" }

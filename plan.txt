@@ -20,9 +20,9 @@ THEMES AND WIDGETS
    - Weather, AdGuard Home and Immich (done)
    - Show the address before a widget may reach it (done)
    - Lists, graphs and progress bars (done)
-   - Scripts in Lua, for services that need a login first, such as Pi-hole.
-     Probably with the "lua" package instead of Luerl: compare them first, on
-     the sandbox, limits on time and memory, and how clear the errors are
+   - Scripts in Lua, for services that need a login first, with the "lua"
+     package. Luerl let a script crash all of Host (done)
+   - Pi-hole (done)
    - Share an address and login between widgets of the same app
    - Offer the widget of an app when it is installed
    - No code from others in the page, as it would control the server

@@ -3,20 +3,23 @@ defmodule Host.Widgets.Definition do
   A kind of widget, as described by its `widget.yml`: the settings it needs,
   where it gets its data, and how that is shown.
 
-  It has no code and no HTML, so one made by someone else can only do what is
-  checked here. The address it contacts is either fixed, or a setting that the
+  It has no HTML, and its only code is a script in a sandbox, see
+  `Host.Widgets.Script`. So one made by someone else can only do what is checked here. The address it contacts is either fixed, or a setting that the
   user fills in. Other settings can't change it.
   """
 
+  alias Host.Widgets.Script
+
   @enforce_keys [:id, :name, :description, :size, :settings, :url, :every, :show]
-  defstruct @enforce_keys ++ [headers: [], basic_auth: nil]
+  defstruct @enforce_keys ++ [headers: [], basic_auth: nil, script: nil]
 
   @type setting :: %{
           id: String.t(),
           label: String.t(),
           type: :text | :number | :url | :secret | :choice,
           help: String.t() | nil,
-          options: [String.t()]
+          options: [String.t()],
+          optional: boolean()
         }
 
   @typedoc "Where a value is in the response, and how to write it"
@@ -38,6 +41,7 @@ defmodule Host.Widgets.Definition do
           url: String.t(),
           headers: [{String.t(), String.t()}],
           basic_auth: {String.t(), String.t()} | nil,
+          script: String.t() | nil,
           every: pos_integer(),
           show: show()
         }
@@ -84,7 +88,7 @@ defmodule Host.Widgets.Definition do
   @spec read(Path.t()) :: {:ok, t()} | {:error, String.t()}
   def read(path) do
     with {:ok, manifest} <- YamlElixir.read_from_file(Path.join(path, "widget.yml")),
-         {:ok, definition} <- parse(manifest) do
+         {:ok, definition} <- parse(manifest, script(path)) do
       if definition.id == Path.basename(path),
         do: {:ok, definition},
         else: {:error, "id must match the folder"}
@@ -94,17 +98,24 @@ defmodule Host.Widgets.Definition do
     end
   end
 
-  @spec parse(any()) :: {:ok, t()} | {:error, String.t()}
-  def parse(manifest) do
-    {:ok, parse!(manifest)}
+  defp script(path) do
+    case File.read(Path.join(path, "script.lua")) do
+      {:ok, script} -> script
+      {:error, _reason} -> nil
+    end
+  end
+
+  @spec parse(any(), String.t() | nil) :: {:ok, t()} | {:error, String.t()}
+  def parse(manifest, script \\ nil) do
+    {:ok, parse!(manifest, script)}
   catch
     {:invalid, message} -> {:error, message}
   end
 
-  defp parse!(manifest) do
+  defp parse!(manifest, script) do
     known!(manifest, ~w(id name description size settings fetch show), "the widget")
     fetch = manifest["fetch"]
-    known!(fetch, ~w(url headers basic_auth every), "fetch")
+    known!(fetch, ~w(url headers basic_auth script every), "fetch")
     settings = settings!(manifest["settings"] || [])
 
     %__MODULE__{
@@ -116,6 +127,7 @@ defmodule Host.Widgets.Definition do
       url: url!(fetch["url"], settings),
       headers: headers!(fetch["headers"] || %{}, settings),
       basic_auth: basic_auth!(fetch["basic_auth"], settings),
+      script: script!(fetch, script),
       every: every!(fetch["every"] || "1m"),
       show: show!(manifest["show"])
     }
@@ -131,7 +143,7 @@ defmodule Host.Widgets.Definition do
   defp settings!(_settings), do: invalid("settings must be a list")
 
   defp setting!(setting) do
-    known!(setting, ~w(id label type help options), "a setting")
+    known!(setting, ~w(id label type help options optional), "a setting")
     id = id!(setting["id"], "the id of a setting")
     type = one_of!(setting["type"] || "text", @types, "the type of #{id}")
     options = setting["options"] || []
@@ -145,7 +157,8 @@ defmodule Host.Widgets.Definition do
       label: text!(setting["label"], "the label of #{id}"),
       type: type,
       help: optional_text!(setting["help"], "the help of #{id}"),
-      options: options
+      options: options,
+      optional: setting["optional"] == true
     }
   end
 
@@ -201,6 +214,22 @@ defmodule Host.Widgets.Definition do
   end
 
   defp basic_auth!(_other, _settings), do: invalid("basic_auth must be a user and a password")
+
+  defp script!(%{"script" => name} = fetch, script) do
+    if name != "script.lua" or script == nil,
+      do: invalid("script must be script.lua, a file next to widget.yml")
+
+    if fetch["headers"] || fetch["basic_auth"],
+      do: invalid("a script sets the headers and the login by itself")
+
+    if String.contains?(fetch["url"], "?"),
+      do: invalid("the url for a script can't have a ?, as the script adds the path")
+
+    with {:error, message} <- Script.validate(script), do: invalid(message)
+    script
+  end
+
+  defp script!(_fetch, _script), do: nil
 
   defp used!(text, settings, what) do
     ids = Enum.map(settings, & &1.id)
