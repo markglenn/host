@@ -101,3 +101,7 @@ Installed apps are in `apps_dev` in development. In production they are in `apps
   * Docs: https://hexdocs.pm/phoenix
   * Forum: https://elixirforum.com/c/phoenix-forum
   * Source: https://github.com/phoenixframework/phoenix
+
+## License
+
+Host has the [MIT license](LICENSE). The fonts Figtree and IBM Plex Mono have the SIL Open Font License, which is [next to them](priv/static/fonts).

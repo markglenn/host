@@ -1,0 +1,64 @@
+PLAN FOR HOST
+
+Features to add, in the order to build them. Nothing here is started.
+
+
+NEXT
+
+1. App backups
+   - Save an app's volumes and its folder (docker-compose.yml, .env, app.yml)
+   - Back up automatically before each update, as updates can't be undone
+   - "Back up now" and "Restore" buttons
+   - Choose where backups are stored, and how many to keep
+   - Leave out connected folders, such as /mnt/music, and say so
+   - Stop the app while it is copied, so that its database is consistent
+
+2. Alerts
+   - Send a message when an app crashes or turns unhealthy
+   - Through ntfy, email or a webhook
+   - Send one when it works again, and don't repeat the same alert
+   - Keep a history of alerts (the first real use of the database)
+
+3. Usage history
+   - Store CPU and memory use, for the machine and for each app
+   - Graphs over a day, a week and a month
+   - Delete old measurements, so the database stays small
+
+
+BEFORE THE FIRST RELEASE (v0.1.0)
+
+4. Login
+   - One admin account, with a password that is set on the first visit
+   - Cover the pages, the LiveView connections and the terminal socket
+   - Limit how often a password can be tried
+   - Log out, and log out everywhere
+
+5. Release
+   - Try the image on a NAS, such as Synology, Unraid or TrueNAS
+   - Offer their usual folders in the folder picker, such as /volume1
+   - Remove "There is no release yet" from the README
+   - Make the image on GitHub public, and tag v0.1.0
+
+
+LATER
+
+6. Terminal
+   - Open a shell for users that have "nologin" as theirs, such as www-data
+   - Keep a session when the connection drops, and return to it
+
+7. Home screen
+   - Change the order of apps, and hide or pin them
+
+8. Several users
+   - Separate accounts, and which apps each of them can use
+   - Only worth it together with permissions, as access to Host is access to
+     the whole server
+
+9. Upkeep
+   - Move to Phoenix 1.8, Gettext 1.0 and the latest LiveDashboard
+
+
+NOT PLANNED
+
+- Virtual machines: removed, as containers cover what is needed
+- An app list in the database: the app folders are the source of truth
