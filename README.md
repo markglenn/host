@@ -53,7 +53,7 @@ Here too, Host can only be opened from the machine itself. To change that, edit 
 
   * `BIND`: the address to listen on, `0.0.0.0` for all
   * `PHX_HOST`: the names and addresses that you open Host with in the browser, separated by commas
-  * `APPS_BIND`: the same as `BIND`, for the apps that you install
+  * `APPS_BIND`: the same as `BIND`, for the apps that you install. The settings of Host can change it later
 
 Host keeps its data in `/var/lib/host`, and its log is in `journalctl -u host`. To remove it, run `sudo sh install.sh --uninstall`. That keeps the data, the settings, and the apps that you installed.
 
@@ -97,13 +97,13 @@ The apps in the store are the folders in `priv/catalog`. Each has an `app.yml` t
 
 The store also has the images of [LinuxServer.io](https://www.linuxserver.io) that need no more than a `/config` folder and folders that you pick. The list comes from their API and is refreshed daily. `priv/linuxserver.yml` has what their data lacks, such as the variables for a password. An app in `priv/catalog` replaces theirs with the same id.
 
-Folders can be picked inside the home folder of the user that runs Host, `/mnt`, `/media`, `/run/media` and `/srv`. In a container, that is the home folder of every user, and the folders that were shared one by one. In production, `FOLDER_ROOTS` replaces these places, separated by colons. Hidden folders can't be picked. Apps run as the same user as Host, so they can use the same files.
+Folders can be picked inside the home folder of the user that runs Host, `/mnt`, `/media`, `/run/media` and `/srv`. In a container, that is the home folder of every user, and the folders that were shared one by one. More places can be added in the settings. In production, `FOLDER_ROOTS` replaces the ones that are always there, separated by colons. Hidden folders can't be picked. Apps run as the same user as Host, so they can use the same files.
 
 Installed apps are updated from the store, to the version in the catalog. An update can't be undone once the app has started, as it may have changed its data. So don't raise the major version of a database in `priv/catalog`: most can't read the data of an older one. Set `major_steps: true` for an app that can't skip a major version, and `changes_url` to link to its release notes.
 
 Containers are named by their `host.name` label. Add `host.helper: "true"` to those that shouldn't be on the home screen, such as a database. Keep data in named volumes, so it can be kept when the app is uninstalled.
 
-Installed apps are in `apps_dev` in development. In production they are in `apps` next to the database, or in `APPS_PATH`. Apps can only be opened from the machine itself, unless `APPS_BIND` is set to another address, such as `0.0.0.0`. Host has no login yet, so don't expose it to a network you don't trust.
+Installed apps are in `apps_dev` in development. In production they are in `apps` next to the database, or in `APPS_PATH`. Apps can only be opened from the machine itself, unless that is changed in the settings. `APPS_BIND` is what is used until then. Host has no login yet, so don't expose it to a network you don't trust.
 
 ## Learn more
 

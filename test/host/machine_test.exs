@@ -1,6 +1,6 @@
 defmodule Host.MachineTest do
   # Not async, as Host is made to run in a container
-  use ExUnit.Case
+  use Host.DataCase
 
   import ExUnit.CaptureLog
 

@@ -30,7 +30,8 @@ defmodule HostWeb.Router do
       live "/containers/:id/shell", ContainerLive.Shell, :show
       live "/containers/:id/logs", ContainerLive.Logs, :show
 
-      live "/themes", ThemeLive, :index
+      live "/settings", SettingsLive, :index
+      live "/settings/:section", SettingsLive, :show
     end
   end
 

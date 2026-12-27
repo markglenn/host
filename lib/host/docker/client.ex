@@ -33,6 +33,15 @@ defmodule Host.Docker.Client do
   @spec socket_path() :: String.t()
   def socket_path, do: Application.get_env(:host, :docker_socket, "/var/run/docker.sock")
 
+  @spec get_version() :: {:error, any()} | {:ok, String.t()}
+  def get_version do
+    case Tesla.get(client(), "/version") do
+      {:ok, %{status: 200, body: %{"Version" => version}}} -> {:ok, version}
+      {:ok, response} -> {:error, response.body}
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
   @spec list_containers(keyword()) :: {:error, any()} | {:ok, list(map())}
   def list_containers(opts \\ []) do
     # Determine if we should get all containers or not

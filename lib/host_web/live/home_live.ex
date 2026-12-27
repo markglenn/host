@@ -6,6 +6,7 @@ defmodule HostWeb.HomeLive do
 
   alias Host.Containers
   alias Host.Containers.Container
+  alias Host.Clock
   alias Host.Metrics
   alias HostWeb.ContainerLive.Actions
 
@@ -25,6 +26,7 @@ defmodule HostWeb.HomeLive do
      socket
      |> assign(
        active_tab: :home,
+       clock: Clock.format(),
        page_title: "Home",
        notice_id: nil,
        cpu_history: [],
@@ -98,7 +100,7 @@ defmodule HostWeb.HomeLive do
     ~H"""
     <main class="flex w-full max-w-[1180px] flex-wrap items-start gap-x-[72px] gap-y-12 pt-6 text-base">
       <div class="flex min-w-0 flex-[999_1_480px] flex-col gap-12">
-        <.clock />
+        <.clock format={@clock} />
         <p :if={@docker_error} role="alert" class="glass px-6 py-5">
           Can't reach Docker. Check that it is running and that Host may use its socket.
         </p>
@@ -169,17 +171,19 @@ defmodule HostWeb.HomeLive do
     """
   end
 
+  attr :format, :string, required: true
+
   defp clock(assigns) do
     assigns = assign(assigns, :now, NaiveDateTime.local_now())
 
     ~H"""
-    <div id="clock" phx-hook="ClockHook" phx-update="ignore">
+    <div id="clock" phx-hook="ClockHook" phx-update="ignore" data-format={@format}>
       <h1 data-clock="greeting" class="text-[26px] font-medium leading-[1.4]">Welcome</h1>
       <div
         data-clock="time"
         class="text-[80px] font-light leading-[1.05] tracking-[-0.03em] tabular-nums sm:text-[104px]"
       >
-        {Calendar.strftime(@now, "%-I:%M")}
+        {Calendar.strftime(@now, if(@format == "24", do: "%H:%M", else: "%-I:%M"))}
       </div>
       <div data-clock="date" class="mt-1 text-lg text-label">
         {Calendar.strftime(@now, "%A, %B %-d")}

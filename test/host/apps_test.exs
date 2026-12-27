@@ -1,6 +1,6 @@
 defmodule Host.AppsTest do
   # The apps are installed in the same folder for every test
-  use ExUnit.Case, async: false
+  use Host.DataCase
 
   alias Host.Apps
   alias Host.Apps.App
@@ -90,6 +90,46 @@ defmodule Host.AppsTest do
           do: Regex.run(~r/APP_PORT=\d+/, File.read!(Path.join(data_dir, "#{id}/.env")))
 
     assert ports == Enum.uniq(ports)
+  end
+
+  describe "access" do
+    defp env(data_dir, id), do: File.read!(Path.join(data_dir, "#{id}/.env"))
+
+    test "is changed for installed apps when asked to", %{data_dir: data_dir} do
+      install("working")
+      before = env(data_dir, "working")
+      assert before =~ "APP_BIND=127.0.0.1\n"
+      assert Apps.list_other_access() == []
+
+      assert {:error, :not_found} = Apps.put_access("1.2.3.4")
+      assert :ok = Apps.put_access("0.0.0.0")
+      assert env(data_dir, "working") == before
+      assert [%App{id: "working"}] = Apps.list_other_access()
+
+      assert :ok = Apps.apply_access("working")
+      assert_receive {:app_finished, "working", :access, :ok}, 5_000
+      assert Apps.list_other_access() == []
+
+      # Everything else is kept, and still private
+      assert env(data_dir, "working") ==
+               String.replace(before, "APP_BIND=127.0.0.1", "APP_BIND=0.0.0.0")
+
+      assert File.stat!(Path.join(data_dir, "working/.env")).mode |> Bitwise.band(0o777) == 0o600
+
+      install("other")
+      assert env(data_dir, "other") =~ "APP_BIND=0.0.0.0\n"
+    end
+
+    test "is put back when the app doesn't start with it", %{data_dir: data_dir} do
+      install("working")
+      before = env(data_dir, "working")
+      File.write!(Path.join(data_dir, "working/docker-compose.yml"), "# unmountable")
+
+      Apps.put_access("0.0.0.0")
+      assert :ok = Apps.apply_access("working")
+      assert_receive {:app_finished, "working", :access, {:error, "invalid mount config"}}, 5_000
+      assert env(data_dir, "working") == before
+    end
   end
 
   describe "updates" do

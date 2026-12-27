@@ -21,6 +21,7 @@ defmodule Host.Apps do
   alias Host.Containers.Container
   alias Host.Folders
   alias Host.Machine
+  alias Host.Settings
   alias Phoenix.PubSub
 
   @topic "apps"
@@ -180,6 +181,71 @@ defmodule Host.Apps do
     end
   end
 
+  @doc """
+  The address that apps can be opened on, and so who can: `127.0.0.1` for only
+  this machine, and `0.0.0.0` for every device that can reach it.
+  """
+  @spec access() :: String.t()
+  def access, do: Settings.get("apps_access") || config(:bind)
+
+  @doc """
+  The addresses to choose from. That has the configured one, which can be another.
+  """
+  @spec access_options() :: [String.t()]
+  def access_options, do: Enum.uniq(["127.0.0.1", "0.0.0.0", config(:bind)])
+
+  @doc """
+  Changes the address for apps. Installed apps keep theirs until `apply_access/1`.
+  """
+  @spec put_access(String.t()) :: :ok | {:error, :not_found}
+  def put_access(address) do
+    if address in access_options(),
+      do: Settings.put("apps_access", address),
+      else: {:error, :not_found}
+  end
+
+  @doc """
+  The installed apps that can still be opened on another address.
+  """
+  @spec list_other_access() :: [App.t()]
+  def list_other_access do
+    access = access()
+    Enum.filter(list_installed(), &(read_variables(&1.id)["APP_BIND"] != access))
+  end
+
+  @doc """
+  Gives an installed app the current address in the background, which restarts it.
+  """
+  @spec apply_access(App.id()) :: :ok | {:error, :busy | :not_found}
+  def apply_access(id) do
+    if find(list_installed(), id) do
+      progress = %{action: :access, step: :restarting, percent: nil}
+      Operation.start(id, progress, fn _report -> run_access(id, access()) end)
+    else
+      {:error, :not_found}
+    end
+  end
+
+  defp run_access(id, address) do
+    env_path = Path.join(app_dir(id), ".env")
+    previous = read_variables(id)
+    variables = Map.put(previous, "APP_BIND", address)
+    up = up(id)
+
+    write_private!(env_path, encode_variables(variables))
+
+    with {:error, message} <- compose(id, variables, up) do
+      write_private!(env_path, encode_variables(previous))
+      compose(id, previous, up)
+      {:error, message}
+    end
+  end
+
+  # An app that was stopped by the user shouldn't start by changing it
+  defp up(id) do
+    ["up", if(stopped?(id), do: "--no-start", else: "--detach"), "--remove-orphans"]
+  end
+
   defp run_connect(app, mounts) do
     previous = File.read!(compose_path(app.id))
     variables = read_variables(app.id)
@@ -255,8 +321,7 @@ defmodule Host.Apps do
 
     with :ok <- pull(app.id, variables, &report.(%{progress | percent: &1})) do
       report.(%{progress | step: :restarting, percent: nil})
-      up = if stopped?(app.id), do: ["up", "--no-start"], else: ["up", "--detach"]
-      up = up ++ ["--remove-orphans"]
+      up = up(app.id)
 
       with {:error, message} <- compose(app.id, variables, up) do
         restore.()
@@ -274,7 +339,6 @@ defmodule Host.Apps do
     end
   end
 
-  # An app that was stopped by the user shouldn't start by updating it
   defp stopped?(id) do
     case Containers.fetch_containers() do
       {:ok, containers} ->
@@ -345,7 +409,7 @@ defmodule Host.Apps do
     %{
       "APP_UID" => uid,
       "APP_GID" => gid,
-      "APP_BIND" => config(:bind),
+      "APP_BIND" => access(),
       "APP_PORT" => to_string(free_port(app.port)),
       "APP_TIMEZONE" => timezone(),
       "APP_PASSWORD" => app.id |> secret("password") |> binary_part(0, 24),
@@ -402,7 +466,7 @@ defmodule Host.Apps do
   end
 
   defp available?(port) do
-    {:ok, ip} = config(:bind) |> to_charlist() |> :inet.parse_address()
+    {:ok, ip} = access() |> to_charlist() |> :inet.parse_address()
 
     case :gen_tcp.listen(port, ip: ip, reuseaddr: true) do
       {:ok, socket} -> :gen_tcp.close(socket) == :ok

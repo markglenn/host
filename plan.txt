@@ -8,7 +8,8 @@ THEMES AND WIDGETS
 1. Themes (done)
    - Colors, corners and wallpaper come from a theme, without any CSS
    - What Host looked like before is the first theme, Dusk
-   - Ember, Aurora and Daylight, and a page to pick one
+   - Ember, Aurora and Daylight
+   - Picked in the settings, which also have folders, app access and the clock
 
 2. Arrange the home screen
    - Turn the clock, storage, graphs and "Needs attention" into widgets
@@ -58,7 +59,8 @@ BEFORE THE FIRST RELEASE (v0.1.0)
 
 9. Release
    - Try the image on a NAS, such as Synology, Unraid or TrueNAS
-   - Offer their usual folders in the folder picker, such as /volume1
+   - Offer their usual folders by themselves, such as /volume1. For now they
+     can be added in the settings
    - Remove "There is no release yet" from the README
    - Make the image on GitHub public, and tag v0.1.0
 

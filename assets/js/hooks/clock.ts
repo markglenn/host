@@ -17,7 +17,12 @@ class ClockHook extends Hook {
     const now = new Date();
     const hour = now.getHours();
 
-    const time = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' })
+    // Without a choice, this is how the browser's language shows it
+    const format: Intl.DateTimeFormatOptions = { hour: 'numeric', minute: '2-digit' };
+    if (this.el.dataset.format === '12') format.hour12 = true;
+    if (this.el.dataset.format === '24') Object.assign(format, { hour: '2-digit', hourCycle: 'h23' });
+
+    const time = new Intl.DateTimeFormat(undefined, format)
       .formatToParts(now)
       .filter(part => part.type !== 'dayPeriod')
       .map(part => part.value)

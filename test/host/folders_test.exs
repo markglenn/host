@@ -1,5 +1,5 @@
 defmodule Host.FoldersTest do
-  use ExUnit.Case, async: false
+  use Host.DataCase
 
   alias Host.Folders
 
@@ -72,5 +72,51 @@ defmodule Host.FoldersTest do
         do: assert({:error, _} = Folders.create(root, name))
 
     assert {:error, _} = Folders.create("/tmp", "out")
+  end
+
+  describe "added places" do
+    setup do
+      other = Path.expand("tmp/test_places")
+      for path <- ["Shows", ".ssh"], do: File.mkdir_p!(Path.join(other, path))
+      on_exit(fn -> File.rm_rf!(other) end)
+      %{other: other}
+    end
+
+    test "can be used until they are removed", %{root: root, other: other} do
+      assert {:error, _} = Folders.validate(other <> "/Shows")
+
+      assert :ok = Folders.add_place(" #{other}/Shows/.. ")
+      assert {:error, _} = Folders.add_place(other)
+
+      assert Folders.places() == [
+               %{path: root, added: false, found: true},
+               %{path: other, added: true, found: true}
+             ]
+
+      assert Folders.validate(other <> "/Shows") == {:ok, other <> "/Shows"}
+      assert Folders.validate(other) == {:ok, other}
+      assert {:error, _} = Folders.validate(other <> "/.ssh")
+
+      # Such as a disk that isn't connected
+      File.rm_rf!(other)
+      assert %{path: ^other, found: false} = List.last(Folders.places())
+      assert Folders.roots() == [root]
+
+      assert :ok = Folders.remove_place(other)
+      assert [%{path: ^root}] = Folders.places()
+    end
+
+    test "can't be those of the system, hidden or missing", %{other: other} do
+      File.ln_s!("/etc", Path.join(other, "link"))
+
+      for path <-
+            ["/", "/etc", "/usr/share", "/var", other <> "/link", other <> "/.ssh"] ++
+              [other <> "/missing", "relative", "", "/mnt\0"] do
+        assert {:error, message} = Folders.add_place(path)
+        assert is_binary(message)
+      end
+
+      assert [%{added: false}] = Folders.places()
+    end
   end
 end
