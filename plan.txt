@@ -11,8 +11,8 @@ THEMES AND WIDGETS
    - Ember, Aurora and Daylight
    - Picked in the settings, which also have folders, app access and the clock
 
-2. Arrange the home screen
-   - Edit mode, to add, remove and move widgets in two areas (done)
+2. Arrange the home screen (done)
+   - Edit mode, to add, remove and move widgets in two areas
    - Change the order of apps, and hide them
 
 3. Installable widgets

@@ -87,6 +87,71 @@ defmodule HostWeb.HomeLiveTest do
     end
   end
 
+  describe "editing apps" do
+    defp app(id, name, status \\ "Up 1 hour") do
+      %{
+        "Id" => id,
+        "Names" => ["/#{name}"],
+        "Image" => name,
+        "State" => if(status =~ "Up", do: "running", else: "exited"),
+        "Status" => status,
+        "Ports" => [],
+        "Labels" => %{}
+      }
+    end
+
+    defp apps(view, attribute \\ "id") do
+      view
+      |> element("#widget-apps")
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query("[id^=app-], [data-app]")
+      |> LazyHTML.attribute(attribute)
+    end
+
+    test "changes the order and hides them on every open page", %{conn: conn} do
+      Host.FakeDocker.start(fn "GET", "/containers/json" <> _ ->
+        {200, [app("1", "alpha"), app("2", "beta"), app("3", "gamma", "Exited (1) 2 hours ago")]}
+      end)
+
+      {:ok, other, _html} = live(conn, ~p"/")
+      {:ok, view, _html} = live(conn, ~p"/")
+      assert apps(view) == ~w(app-1 app-2 app-3)
+
+      view |> element("button", "Edit") |> render_click()
+      # What the script sends after dragging
+      view |> element("#home-apps") |> render_hook("move-app", %{key: "gamma", index: 0})
+      assert apps(view, "data-app") == ~w(gamma alpha beta)
+      assert has_element?(view, "[role=status]", "gamma moved")
+
+      view |> element(~s([aria-label="Move gamma right"])) |> render_click()
+      assert_push_event(view, "focus-app", %{key: "gamma", direction: :right})
+      assert apps(other) == ~w(app-1 app-3 app-2)
+
+      view |> element(~s([aria-label="Hide gamma"])) |> render_click()
+      assert apps(view, "data-app") == ~w(alpha beta)
+      assert apps(other) == ~w(app-1 app-2)
+
+      # Its problem is still there to see
+      assert has_element?(other, "#widget-attention", "gamma")
+
+      for name <- ~w(alpha beta),
+          do: view |> element(~s([aria-label="Hide #{name}"])) |> render_click()
+
+      assert has_element?(other, "#widget-apps", "All apps are hidden")
+
+      view |> element(~s([aria-label="Show gamma"])) |> render_click()
+      assert apps(other) == ~w(app-3)
+
+      # Such as from a page that is out of date
+      render_hook(view, "hide-app", %{key: "unknown"})
+      assert Host.Home.Apps.get().hidden == ~w(alpha beta)
+
+      view |> element("button", "Reset") |> render_click()
+      assert apps(other) == ~w(app-1 app-2 app-3)
+    end
+  end
+
   describe "widgets with data from elsewhere" do
     @stats %{"num_blocked_filtering" => 12_345, "num_dns_queries" => 99_000}
 

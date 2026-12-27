@@ -26,7 +26,8 @@ defmodule Host.Home do
   @widgets @default.main ++ @default.side
 
   @doc """
-  Sends `{:home_changed, layout}` when it is changed by another process.
+  Sends `{:home_changed, layout}`, or `{:home_apps_changed, apps}` from
+  `Host.Home.Apps`, when it is changed by another process.
   """
   def subscribe, do: PubSub.subscribe(Host.PubSub, @topic)
 

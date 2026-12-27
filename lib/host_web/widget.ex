@@ -17,6 +17,9 @@ defmodule HostWeb.Widget do
   @doc "Whether there is something to show, as not every machine can measure everything."
   @callback available?(assigns :: map()) :: boolean()
 
+  @doc "Whether it has something to change while the home screen is edited."
+  @callback editable?() :: boolean()
+
   @callback render(assigns :: map()) :: Phoenix.LiveView.Rendered.t()
 
   @modules %{
@@ -35,7 +38,11 @@ defmodule HostWeb.Widget do
 
       @impl true
       def available?(_assigns), do: true
-      defoverridable available?: 1
+
+      @impl true
+      def editable?, do: false
+
+      defoverridable available?: 1, editable?: 0
     end
   end
 
@@ -63,6 +70,13 @@ defmodule HostWeb.Widget do
     end
   end
 
+  def editable?(id) do
+    case @modules do
+      %{^id => module} -> module.editable?()
+      _ -> false
+    end
+  end
+
   attr :id, :string, required: true
   attr :clock, :string, required: true
   attr :containers, :list, required: true
@@ -72,6 +86,8 @@ defmodule HostWeb.Widget do
   attr :cpu_history, :list, required: true
   attr :memory_history, :list, required: true
   attr :custom, :map, required: true
+  attr :apps, Host.Home.Apps, required: true
+  attr :editing, :boolean, required: true
 
   def widget(%{id: id} = assigns) do
     case @modules do

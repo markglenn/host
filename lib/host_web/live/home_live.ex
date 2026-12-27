@@ -37,6 +37,7 @@ defmodule HostWeb.HomeLive do
        custom: custom,
        form: nil,
        home: Home.layout(),
+       apps: Home.Apps.get(),
        editing: false,
        moved: nil,
        clock: Clock.format(),
@@ -74,7 +75,9 @@ defmodule HostWeb.HomeLive do
        socket |> assign(editing: false, form: nil, custom: Poller.views()) |> Actions.load()}
 
   def handle_event("reset", _params, socket),
-    do: {:noreply, assign(socket, :home, Home.reset())}
+    do:
+      {:noreply,
+       assign(socket, home: Home.reset(), apps: Home.Apps.reset(), moved: "Everything is reset")}
 
   def handle_event("add", %{"id" => id}, socket),
     do: {:noreply, change(socket, id, &Home.add/1, "added")}
@@ -87,6 +90,25 @@ defmodule HostWeb.HomeLive do
     area = String.to_existing_atom(area)
     {:noreply, change(socket, id, &Home.move(&1, area, index), "moved")}
   end
+
+  def handle_event("move-app", %{"key" => key, "index" => index}, socket) when is_integer(index),
+    do: {:noreply, change_app(socket, key, &Home.Apps.move(key, index, &1), "moved")}
+
+  def handle_event("shift-app", %{"key" => key, "direction" => direction}, socket)
+      when direction in ["left", "right"] do
+    direction = String.to_existing_atom(direction)
+
+    {:noreply,
+     socket
+     |> change_app(key, &Home.Apps.shift(key, direction, &1), "moved")
+     |> push_event("focus-app", %{key: key, direction: direction})}
+  end
+
+  def handle_event("hide-app", %{"key" => key}, socket),
+    do: {:noreply, change_app(socket, key, fn _shown -> Home.Apps.hide(key) end, "hidden")}
+
+  def handle_event("show-app", %{"key" => key}, socket),
+    do: {:noreply, change_app(socket, key, fn _shown -> Home.Apps.show(key) end, "shown")}
 
   def handle_event("new-widget", _params, socket),
     do: {:noreply, assign(socket, :form, %{instance: nil})}
@@ -112,6 +134,18 @@ defmodule HostWeb.HomeLive do
 
   defp change(socket, id, fun, what),
     do: assign(socket, home: fun.(id), moved: "#{Widget.name(id, socket.assigns.custom)} #{what}")
+
+  defp change_app(socket, key, fun, what) do
+    %{containers: containers, apps: apps} = socket.assigns
+
+    if container = Enum.find(containers, &(Home.Apps.key(&1) == key)) do
+      {shown, _hidden} = Home.Apps.arrange(containers, apps)
+      apps = shown |> Enum.map(&Home.Apps.key/1) |> fun.()
+      assign(socket, apps: apps, moved: "#{container.name} #{what}")
+    else
+      socket
+    end
+  end
 
   # A widget that is being dragged would jump back when the page is updated
   @impl true
@@ -143,6 +177,9 @@ defmodule HostWeb.HomeLive do
 
   def handle_info({:home_changed, layout}, socket),
     do: {:noreply, assign(socket, :home, layout)}
+
+  def handle_info({:home_apps_changed, apps}, socket),
+    do: {:noreply, assign(socket, :apps, apps)}
 
   def handle_info(:refresh, socket) do
     {:noreply,
@@ -224,6 +261,8 @@ defmodule HostWeb.HomeLive do
               cpu_history={@cpu_history}
               memory_history={@memory_history}
               custom={@custom}
+              apps={@apps}
+              editing={@editing}
             />
             <p :if={not Widget.available?(id, assigns)} class="glass px-6 py-5">
               {Widget.name(id, @custom)} {if Widget.custom?(id),
@@ -261,7 +300,7 @@ defmodule HostWeb.HomeLive do
       aria-label="Edit the home screen"
       class="glass sticky top-4 z-20 flex flex-wrap items-center gap-x-6 gap-y-3 px-5 py-3"
     >
-      <p class="min-w-0 flex-[1_1_220px] text-sm">Drag the widgets, or use their buttons.</p>
+      <p class="min-w-0 flex-[1_1_220px] text-sm">Drag the widgets and apps, or use their buttons.</p>
       <div class="flex flex-wrap items-center gap-2">
         <.button
           :for={id <- @unused}
@@ -278,7 +317,14 @@ defmodule HostWeb.HomeLive do
         </.button>
       </div>
       <div class="flex gap-2">
-        <.button type="button" variant="secondary" phx-click="reset">Reset</.button>
+        <.button
+          type="button"
+          variant="secondary"
+          phx-click="reset"
+          data-confirm="Put all widgets and apps back in their first places? Your own widgets are kept."
+        >
+          Reset
+        </.button>
         <.button type="button" phx-click="done">Done</.button>
       </div>
     </section>
@@ -326,16 +372,28 @@ defmodule HostWeb.HomeLive do
         @editing && "cursor-grab select-none"
       ]}
     >
-      <div inert={@editing} class={@editing && "min-h-[72px] opacity-60"}>
+      <div
+        inert={@editing and not Widget.editable?(@id)}
+        class={
+          @editing &&
+            if(Widget.editable?(@id), do: "px-3 pb-5 pt-16", else: "min-h-[72px] opacity-60")
+        }
+      >
         {render_slot(@inner_block)}
       </div>
       <div
         :if={@editing}
         role="group"
         aria-label={@name}
-        class="absolute inset-0 flex items-center justify-center rounded-[calc(26px*var(--corner))] ring-1 ring-ink/40"
+        class={[
+          "absolute inset-0 flex justify-center rounded-[calc(26px*var(--corner))] ring-1 ring-ink/40",
+          if(Widget.editable?(@id),
+            do: "pointer-events-none items-start pt-2.5",
+            else: "items-center"
+          )
+        ]}
       >
-        <span class="toast flex max-w-full p-0.5">
+        <span class="toast pointer-events-auto flex max-w-full p-0.5">
           <.item_button id={@id} name={@name} direction="up" icon="hero-arrow-up-mini" label="up" />
           <.item_button
             id={@id}

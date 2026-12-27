@@ -181,6 +181,20 @@ defmodule Host.Containers.Container do
     end
   end
 
+  @doc """
+  The project, service and number that Docker Compose gave the container.
+  """
+  @spec compose_service(t()) :: {String.t(), String.t(), String.t()} | nil
+  def compose_service(%__MODULE__{raw: raw}) do
+    case labels(raw) do
+      %{"com.docker.compose.project" => project, "com.docker.compose.service" => service} = labels ->
+        {project, service, labels["com.docker.compose.container-number"] || "1"}
+
+      _ ->
+        nil
+    end
+  end
+
   # Apps from the store have a label with a name that is nicer to read
   defp get_name(container, name),
     do: labels(container)["host.name"] || String.replace_leading(name, "/", "")

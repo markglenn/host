@@ -89,7 +89,7 @@ The tests check that the text of every theme is readable. In pages, use the colo
 
 ## Widgets
 
-The parts of the home screen are widgets, which can be moved, removed and added with its Edit button. Those that are part of Host are modules in `lib/host_web/widgets`. A new one also goes in the list of `HostWeb.Widget`, and in the default layout of `Host.Home`.
+The parts of the home screen are widgets, which can be moved, removed and added with its Edit button. That also changes the order of apps, and hides them. Hidden apps are still under Manage, and in "Needs attention" when something is wrong. Those that are part of Host are modules in `lib/host_web/widgets`. A new one also goes in the list of `HostWeb.Widget`, and in the default layout of `Host.Home`.
 
 The others show data from an app or a service, and are added with "New widget". Each folder in `priv/widgets` is one: a `widget.yml`. To make one, copy a folder, and change its name and the `id`. It has:
 
