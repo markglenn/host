@@ -51,10 +51,19 @@ defmodule Host.ContainersTest do
 
       "GET", "/containers/gone/stats?stream=false" ->
         {404, %{"message" => "No such container"}}
+
+      # Removed while it was measured
+      "GET", "/containers/removed/stats?stream=false" ->
+        {200, ""}
     end)
 
     containers =
-      for {id, state} <- [{"abc", "running"}, {"gone", "running"}, {"off", "exited"}],
+      for {id, state} <- [
+            {"abc", "running"},
+            {"gone", "running"},
+            {"removed", "running"},
+            {"off", "exited"}
+          ],
           do: Container.new(listed_container(%{"Id" => id, "State" => state}))
 
     assert %{"abc" => %Stats{memory: 300}} = stats = Containers.list_stats(containers)

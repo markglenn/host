@@ -40,7 +40,7 @@ defmodule Host.FakeDocker do
       send(test, {:docker, method, path})
 
       {status, body} = respond.(method, path)
-      body = Jason.encode!(body)
+      body = if body == "", do: "", else: Jason.encode!(body)
 
       :gen_tcp.send(
         conn,

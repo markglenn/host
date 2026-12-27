@@ -68,7 +68,8 @@ defmodule Host.Docker.Client do
   @spec get_stats(Container.id()) :: {:error, any()} | {:ok, map()}
   def get_stats(container_id) do
     case get("/containers/#{container_id}/stats", query: [stream: false]) do
-      {:ok, %{status: 200, body: body}} ->
+      # The body is empty when the container is removed while it is measured
+      {:ok, %{status: 200, body: body}} when is_map(body) ->
         {:ok, body}
 
       {:ok, response} ->
