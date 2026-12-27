@@ -24,7 +24,7 @@ defmodule HostWeb.Widgets.Attention do
       <div class="divide-y divide-ink/20">
         <.link
           :for={container <- @problems}
-          navigate={~p"/containers/#{container.id}"}
+          navigate={~p"/manage/#{container.id}"}
           class="flex min-h-[60px] items-center justify-between gap-3 py-2"
         >
           <% {title, text} = problem_text(container) %>

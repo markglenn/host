@@ -363,7 +363,7 @@ defmodule HostWeb.HomeLive do
       <a :if={@url} href={@url} target="_blank" rel="noopener" class={notice_action()}>Open</a>
       <.link
         :if={@state in [:running, :crashing] and is_nil(@url)}
-        navigate={~p"/containers/#{@container.id}"}
+        navigate={~p"/manage/#{@container.id}"}
         class={notice_action()}
       >
         See logs

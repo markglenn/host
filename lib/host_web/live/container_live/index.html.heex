@@ -1,7 +1,7 @@
 <main class="panel flex w-full max-w-[1296px] flex-col gap-5 px-5 py-6 sm:px-7">
   <div class="flex flex-wrap items-center gap-x-6 gap-y-3">
-    <h1 class="text-[30px] font-semibold leading-tight tracking-[-0.01em]">Apps</h1>
-    <div role="group" aria-label="Filter apps" class="flex gap-1">
+    <h1 class="text-[30px] font-semibold leading-tight tracking-[-0.01em]">Manage</h1>
+    <div role="group" aria-label="Filter apps" class="flex flex-wrap gap-1">
       <button
         :for={{filter, label} <- filters()}
         type="button"
@@ -9,11 +9,17 @@
         phx-value-filter={filter}
         aria-pressed={to_string(@filter == filter)}
         class={[
-          "min-h-[44px] rounded-xl px-3.5 font-medium",
+          "min-h-[44px] whitespace-nowrap rounded-xl px-2 text-[14px] font-medium sm:px-3.5 sm:text-[length:inherit]",
           if(@filter == filter, do: "bg-ink/20", else: "text-soft hover:bg-ink/10")
         ]}
       >
-        {label} {length(filter(@containers, filter))}
+        {label}
+        <span class={[
+          "ml-1 inline-flex h-5 min-w-[20px] items-center justify-center rounded-full px-1.5 text-[12px] sm:ml-1.5 sm:h-6 sm:min-w-[24px] sm:text-[13px] font-semibold tabular-nums",
+          if(@filter == filter, do: "bg-ink/20 text-ink", else: "bg-ink/10 text-soft")
+        ]}>
+          {length(filter(@containers, filter))}
+        </span>
       </button>
     </div>
   </div>
@@ -46,7 +52,7 @@
           >
             <th scope="row" class="py-2 pl-5 pr-3 font-normal">
               <.link
-                patch={~p"/containers/#{container.id}"}
+                patch={~p"/manage/#{container.id}"}
                 aria-current={@selected.id == container.id && "true"}
                 class="flex min-h-[56px] w-full flex-col justify-center"
               >
@@ -128,7 +134,7 @@
           <a
             :if={running?(@selected)}
             id={"terminal-link-#{@selected.id}"}
-            href={~p"/containers/#{@selected.id}/shell"}
+            href={~p"/manage/#{@selected.id}/shell"}
             phx-hook="PopoutHook"
             data-width="800"
             data-height="600"
@@ -157,7 +163,7 @@
         <a
           :if={@pane == "logs"}
           id={"logs-link-#{@selected.id}"}
-          href={~p"/containers/#{@selected.id}/logs"}
+          href={~p"/manage/#{@selected.id}/logs"}
           phx-hook="PopoutHook"
           data-width="800"
           data-height="600"

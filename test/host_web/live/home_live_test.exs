@@ -13,12 +13,13 @@ defmodule HostWeb.HomeLiveTest do
   end
 
   test "shows the apps, also with an unknown container in the URL", %{conn: conn} do
-    {:ok, view, _html} = live(conn, ~p"/containers")
+    {:ok, view, _html} = live(conn, ~p"/manage")
     assert has_element?(view, ~s(nav a[aria-current="page"]), "Manage")
 
-    assert view |> element("button", "Not running") |> render_click() =~ "Apps"
+    assert has_element?(view, "h1", "Manage")
+    assert view |> element("button", "Not running") |> render_click() =~ "Not running"
 
-    assert {:ok, _view, _html} = live(conn, ~p"/containers/unknown")
+    assert {:ok, _view, _html} = live(conn, ~p"/manage/unknown")
   end
 
   describe "editing" do

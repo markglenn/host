@@ -20,7 +20,7 @@ defmodule HostWeb.ContainerLive.Index do
      socket
      |> assign(
        active_tab: :manage,
-       page_title: "Apps",
+       page_title: "Manage",
        filter: "all",
        pane: "logs",
        stats: %{},

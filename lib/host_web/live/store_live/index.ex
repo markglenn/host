@@ -373,7 +373,7 @@ defmodule HostWeb.StoreLive.Index do
         </a>
         <.link
           :if={@installed && @container}
-          navigate={~p"/containers/#{@container.id}"}
+          navigate={~p"/manage/#{@container.id}"}
           class={button_class("secondary")}
         >
           Manage

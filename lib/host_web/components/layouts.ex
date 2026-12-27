@@ -33,7 +33,7 @@ defmodule HostWeb.Layouts do
           stroke-linecap="round"
         />
       </.dock_link>
-      <.dock_link navigate={~p"/containers"} active={@active == :manage} label="Manage">
+      <.dock_link navigate={~p"/manage"} active={@active == :manage} label="Manage">
         <rect x="4" y="5" width="24" height="9" rx="3" fill="currentColor" />
         <rect x="4" y="18" width="24" height="9" rx="3" fill="currentColor" />
         <circle cx="9.5" cy="9.5" r="1.8" class="fill-surface" />
