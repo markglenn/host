@@ -79,6 +79,12 @@ defmodule HostWeb.StoreLive.Index do
   def handle_event("set-env", %{"env" => env}, socket) when is_map(env),
     do: {:noreply, assign(socket, :env, env)}
 
+  def handle_event("save-env", %{"env" => env}, %{assigns: %{selected_id: id}} = socket)
+      when is_map(env) do
+    {:noreply,
+     socket |> assign(:env, env) |> clear_error(id) |> put_result(id, Apps.change_values(id, env))}
+  end
+
   def handle_event("save-port", %{"port" => port}, %{assigns: %{selected_id: id}} = socket) do
     socket = assign(socket, :port, port)
 
@@ -259,7 +265,7 @@ defmodule HostWeb.StoreLive.Index do
     assign(socket,
       mounts: connected(socket.assigns),
       port: (app && Apps.port(app)) || "",
-      env: %{},
+      env: if(app, do: Apps.values(app), else: %{}),
       picking: nil
     )
   end
@@ -773,8 +779,9 @@ defmodule HostWeb.StoreLive.Index do
       </form>
     </section>
     <.environment
-      :if={!@installed && @app.source != :compose}
-      app={@app}
+      :if={(@installed || @app).source != :compose}
+      app={@installed || @app}
+      installed?={@installed != nil}
       env={@env}
       disabled={@operation != nil}
     />
@@ -946,6 +953,7 @@ defmodule HostWeb.StoreLive.Index do
   end
 
   attr :app, Apps.App, required: true
+  attr :installed?, :boolean, required: true
   attr :env, :map, required: true
   attr :disabled, :boolean, required: true
 
@@ -962,7 +970,11 @@ defmodule HostWeb.StoreLive.Index do
         ],
         managed: managed,
         any?: managed != [] or entries != [],
-        kept?: Apps.kept_values?(assigns.app.id)
+        password?: Enum.any?(entries, &(&1.variable == "APP_PASSWORD")),
+        kept?: !assigns.installed? && Apps.kept_values?(assigns.app.id),
+        changed?: assigns.installed? && filled_in(assigns.env) != Apps.values(assigns.app),
+        # Another one has other values, also when it is of the same app
+        key: "#{assigns.app.id}-#{if assigns.installed?, do: "installed", else: "new"}"
       )
 
     ~H"""
@@ -970,14 +982,22 @@ defmodule HostWeb.StoreLive.Index do
       <h2 class="font-semibold">Settings</h2>
       <p class="mt-1 max-w-[70ch] text-soft">
         The environment variables of {@app.name}. What you leave empty keeps its default.
-        <span :if={Enum.any?(@main, &(&1.variable == "APP_PASSWORD"))}>
+        <span :if={@password? && !@installed?}>
           For the password, Host then makes a strong one, which you can see here once it is installed.
         </span>
       </p>
       <p :if={@kept?} class="mt-1 max-w-[70ch] text-soft">
         The data from before is still there, so what you leave empty is what it was then. {@app.name} may ignore a new password.
       </p>
-      <form id="environment-form" phx-change="set-env" phx-submit="set-env" autocomplete="off">
+      <p :if={@password? && @installed?} class="mt-1 max-w-[70ch] text-soft">
+        Many apps only read their username and password the first time they start. If the new ones don't work, change them in {@app.name} itself.
+      </p>
+      <form
+        id="environment-form"
+        phx-change="set-env"
+        phx-submit={if @installed?, do: "save-env", else: "set-env"}
+        autocomplete="off"
+      >
         <fieldset disabled={@disabled} class="contents">
           <div :if={@main != []} class="mt-3 grid gap-4 sm:grid-cols-2">
             <.env_field :for={entry <- @main} entry={entry} value={@env[entry.name]} />
@@ -985,7 +1005,7 @@ defmodule HostWeb.StoreLive.Index do
           <details
             :for={{id, title, entries} <- @more}
             :if={entries != []}
-            id={"environment-#{id}-#{@app.id}"}
+            id={"environment-#{id}-#{@key}"}
             class="mt-3"
             phx-update="ignore"
           >
@@ -996,11 +1016,14 @@ defmodule HostWeb.StoreLive.Index do
               <.env_field :for={entry <- entries} entry={entry} value={@env[entry.name]} />
             </div>
           </details>
+          <.button :if={@changed? && !@disabled} type="submit" class="mt-3">
+            Save and restart {@app.name}
+          </.button>
         </fieldset>
       </form>
       <details
         :if={@managed != []}
-        id={"environment-managed-#{@app.id}"}
+        id={"environment-managed-#{@key}"}
         class="mt-3"
         phx-update="ignore"
       >
@@ -1017,6 +1040,8 @@ defmodule HostWeb.StoreLive.Index do
     </section>
     """
   end
+
+  defp filled_in(env), do: Map.reject(env, fn {_name, value} -> String.trim(value) == "" end)
 
   attr :entry, :map, required: true
   attr :value, :string, required: true

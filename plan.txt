@@ -20,6 +20,9 @@ Themes and widgets
      package. Luerl let a script crash all of Host
    - Weather, AdGuard Home, Immich and Pi-hole
 
+Apps from the store
+   - Choose their variables, port and folders when installing them, and later
+
 Apps from a Compose file, which Host keeps like one of the store
    - Install by pasting a file. Host shows the images, ports, folders and
      variables first, and warns about control of the machine

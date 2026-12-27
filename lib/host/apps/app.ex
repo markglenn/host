@@ -107,8 +107,14 @@ defmodule Host.Apps.App do
   The app's Compose file.
   """
   @spec compose(t()) :: String.t()
-  def compose(%__MODULE__{path: nil, compose: compose}), do: compose
-  def compose(%__MODULE__{path: path}), do: File.read!(Path.join(path, "docker-compose.yml"))
+  def compose(app) do
+    {:ok, compose} = fetch_compose(app)
+    compose
+  end
+
+  @spec fetch_compose(t()) :: {:ok, String.t()} | {:error, File.posix()}
+  def fetch_compose(%__MODULE__{path: nil, compose: compose}), do: {:ok, compose}
+  def fetch_compose(%__MODULE__{path: path}), do: File.read(Path.join(path, "docker-compose.yml"))
 
   @doc """
   Writes the app's Compose file to a folder.

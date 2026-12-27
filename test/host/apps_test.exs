@@ -452,6 +452,75 @@ defmodule Host.AppsTest do
       assert env(data_dir, "code-server") =~ "APP_ENV_DEFAULT_WORKSPACE=/config/x\n"
     end
 
+    defp change_values(id, values) do
+      with :ok <- Apps.change_values(id, values) do
+        assert_receive {:app_finished, ^id, :configure, result}, 5_000
+        result
+      end
+    end
+
+    test "can be changed later, and go back to the default", %{data_dir: data_dir} do
+      files = fn ->
+        for file <- [".env", "docker-compose.yml"],
+            do: File.read!(Path.join([data_dir, "firefox", file]))
+      end
+
+      values = fn -> Apps.values(hd(Apps.list_installed())) end
+      assert :ok = install("firefox", %{})
+      before = files.()
+      assert values.() == %{}
+
+      chosen = %{"CUSTOM_USER" => "mark", "PASSWORD" => "mine", "FIREFOX_CLI" => "--kiosk"}
+      assert :ok = change_values("firefox", Map.put(chosen, "TZ", ""))
+      assert values.() == chosen
+      assert Apps.login(hd(Apps.list_installed())) == %{username: "mark", password: "mine"}
+      assert server(data_dir, "firefox")["FIREFOX_CLI"] == "${APP_ENV_FIREFOX_CLI}"
+      assert commands(data_dir, "firefox") =~ ~r/up --detach --remove-orphans\n\z/
+
+      assert :ok = change_values("firefox", %{"PASSWORD" => "mine"})
+      assert server(data_dir, "firefox")["CUSTOM_USER"] == "admin"
+      refute is_map_key(server(data_dir, "firefox"), "FIREFOX_CLI")
+
+      assert :ok = change_values("firefox", %{})
+      assert values.() == %{}
+      assert [env, compose] = files.()
+      assert Enum.sort(String.split(env, "\n")) == Enum.sort(String.split(hd(before), "\n"))
+      assert Jason.decode!(compose) == Jason.decode!(List.last(before))
+
+      # Such as for a page that is still open while it is uninstalled
+      [app] = Apps.list_installed()
+      File.rm!(Path.join(data_dir, "firefox/docker-compose.yml"))
+      assert Apps.values(app) == %{}
+      File.write!(Path.join(data_dir, "firefox/docker-compose.yml"), compose)
+
+      assert {:error, "TZ must be" <> _} = change_values("firefox", %{"TZ" => "a b"})
+      assert {:error, :not_found} = change_values("gone", %{})
+    end
+
+    test "go back when the app stops right away", %{data_dir: data_dir} do
+      assert :ok = install("firefox", %{"PASSWORD" => "mine"})
+      path = Path.join(data_dir, "firefox")
+      before = for file <- File.ls!(path), do: {file, File.read!(Path.join(path, file))}
+
+      crashed =
+        Host.ContainersFixtures.listed_container(%{
+          "State" => "restarting",
+          "Status" => "Restarting (1) 1 second ago",
+          "Labels" => %{
+            "com.docker.compose.project" => "host-firefox",
+            "com.docker.compose.service" => "server"
+          }
+        })
+
+      # Instead of the one without containers
+      stop_supervised!(Task)
+      Host.FakeDocker.start(fn "GET", "/containers/json" <> _ -> {200, [crashed]} end)
+      assert {:error, message} = change_values("firefox", %{"PASSWORD" => "other"})
+      assert message =~ "server stopped right after it was started"
+      assert message =~ "went back"
+      assert before == for(file <- File.ls!(path), do: {file, File.read!(Path.join(path, file))})
+    end
+
     test "leave out those that something else depends on" do
       {:ok, app} = App.read(Application.app_dir(:host, "priv/catalog/miniflux"))
       entries = Host.Apps.Environment.list(app)
@@ -480,7 +549,11 @@ defmodule Host.AppsTest do
         |> YamlElixir.read_from_string!()
 
       path = ["services", "server", "environment", "ADMIN_USERNAME"]
-      assert changed == put_in(before, path, "${APP_USERNAME}")
+
+      assert Map.delete(changed, "x-host-environment") ==
+               put_in(before, path, "${APP_USERNAME}")
+
+      assert changed["x-host-environment"] == %{"server" => %{"ADMIN_USERNAME" => "admin"}}
     end
   end
 

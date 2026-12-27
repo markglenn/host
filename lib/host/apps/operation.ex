@@ -22,6 +22,7 @@ defmodule Host.Apps.Operation do
             | :edit
             | :port
             | :access
+            | :configure
             | :backup
             | :restore,
           step:

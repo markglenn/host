@@ -132,7 +132,7 @@ The apps in the store are the folders in `priv/catalog`. Each has an `app.yml` t
   * `APP_TIMEZONE`: the timezone of the machine
   * `APP_PASSWORD` and `APP_SECRET`: generated for each app, and the same when it is installed again
 
-When an app is installed, its page asks for the variables under `environment` in the Compose file. What is chosen stays when the app is updated, and when it is installed again with the data that was kept. Variables of a `host.helper` can't be chosen, and neither can those with `APP_PORT`, `APP_BIND` or `APP_SECRET` in them, or `APP_PASSWORD` as only a part. The page lists those as managed by Host.
+When an app is installed, its page asks for the variables under `environment` in the Compose file. They can be changed there later too, which restarts the app, and goes back when a container stops within a few seconds. What is chosen stays when the app is updated, and when it is installed again with the data that was kept. Variables of a `host.helper` can't be chosen, and neither can those with `APP_PORT`, `APP_BIND` or `APP_SECRET` in them, or `APP_PASSWORD` as only a part. The page lists those as managed by Host.
 
 The `environment` in `app.yml` describes them by their name. One that isn't in the Compose file is offered as well, and set for the service `server`. Each can have:
 

@@ -9,13 +9,15 @@ defmodule Host.Apps.Environment do
 
   What is chosen is kept in the app's `.env`, so it stays when the app is updated.
   Some already use a variable of Host there, such as `APP_PASSWORD`. For others the
-  value in the Compose file is replaced by a variable.
+  value in the Compose file is replaced by a variable. What it was is kept in that
+  file under `x-host-environment`, which Compose ignores, to go back to it.
   """
 
   alias Host.Apps.App
 
   @prefix "APP_ENV_"
   @username "APP_USERNAME"
+  @original "x-host-environment"
 
   # The values that can be replaced, although they are from Host
   @own %{
@@ -50,8 +52,11 @@ defmodule Host.Apps.Environment do
   def list(%App{source: source}) when source in [:compose, :adopted], do: []
 
   def list(app) do
-    case app |> App.compose() |> YamlElixir.read_from_string() do
-      {:ok, compose} -> entries(compose, app)
+    # The file can be gone, for a page that still shows an app being uninstalled
+    with {:ok, text} <- App.fetch_compose(app),
+         {:ok, compose} <- YamlElixir.read_from_string(text) do
+      compose |> reset() |> entries(app)
+    else
       {:error, _error} -> []
     end
   end
@@ -174,42 +179,96 @@ defmodule Host.Apps.Environment do
   end
 
   @doc """
-  Has the Compose file use the variables that were chosen.
+  The values that were chosen for an installed app, by the name in the app. Those
+  that are the same as in `defaults` aren't seen as chosen.
+  """
+  @spec chosen(App.t(), map(), map()) :: map()
+  def chosen(app, variables, defaults) do
+    for %{managed: nil, name: name, variable: variable} <- list(app),
+        value = variables[variable],
+        value != defaults[variable],
+        into: %{},
+        do: {name, value}
+  end
+
+  @doc """
+  Has the Compose file use the variables that were chosen, and the defaults for
+  the others.
   """
   @spec put(String.t(), App.t(), map()) :: String.t()
   def put(compose, app, variables) do
+    current = YamlElixir.read_from_string!(compose)
+    original = reset(current)
+
     # Those with a variable of Host already use it
     chosen =
-      for %{variable: variable} = entry <- list(app),
+      for %{variable: variable} = entry <- entries(original, app),
           entry.default != nil or entry.group == :optional,
           is_map_key(variables, variable),
           do: {entry.name, entry.group, "${#{variable}}"}
 
-    if chosen == [] do
-      compose
-    else
-      compose
-      |> YamlElixir.read_from_string!()
-      |> Map.update!("services", fn services ->
-        Map.new(services, fn {name, service} = pair ->
-          if helper?(pair), do: pair, else: {name, put_chosen(name, service, chosen)}
-        end)
-      end)
-      |> Jason.encode!(pretty: true)
+    replaced =
+      for {name, service} = pair <- original["services"] || %{},
+          not helper?(pair),
+          new = replacements(name, service, chosen),
+          new != %{},
+          into: %{},
+          do: {name, new}
+
+    cond do
+      replaced != %{} -> original |> replace(replaced) |> Jason.encode!(pretty: true)
+      original != current -> Jason.encode!(original, pretty: true)
+      true -> compose
     end
   end
 
   # One that isn't set yet is for the app itself
-  defp put_chosen(service_name, service, chosen) do
-    environment = environment(service)
+  defp replacements(service_name, service, chosen) do
+    for {name, group, value} <- chosen,
+        is_map_key(environment(service), name) or
+          (group == :optional and service_name == "server"),
+        into: %{},
+        do: {name, value}
+  end
 
-    new =
-      for {name, group, value} <- chosen,
-          is_map_key(environment, name) or (group == :optional and service_name == "server"),
-          into: %{},
-          do: {name, value}
+  defp replace(compose, replaced) do
+    originals =
+      Map.new(replaced, fn {name, new} ->
+        environment = environment(compose["services"][name])
+        # Without a value for those that weren't set
+        {name, Map.new(new, fn {key, _value} -> {key, environment[key]} end)}
+      end)
 
-    if new == %{}, do: service, else: Map.put(service, "environment", Map.merge(environment, new))
+    replaced
+    |> Enum.reduce(compose, fn {name, new}, compose ->
+      update_in(
+        compose,
+        ["services", name],
+        &Map.put(&1, "environment", Map.merge(environment(&1), new))
+      )
+    end)
+    |> Map.put(@original, originals)
+  end
+
+  # The Compose file as it was before anything was chosen
+  defp reset(compose) do
+    {originals, compose} = Map.pop(compose, @original, %{})
+
+    Enum.reduce(originals, compose, fn {name, values}, compose ->
+      {unset, set} = Enum.split_with(values, fn {_key, value} -> value == nil end)
+
+      update_in(compose, ["services", name], fn service ->
+        environment =
+          service
+          |> environment()
+          |> Map.drop(Enum.map(unset, &elem(&1, 0)))
+          |> Map.merge(Map.new(set))
+
+        if environment == %{},
+          do: Map.delete(service, "environment"),
+          else: Map.put(service, "environment", environment)
+      end)
+    end)
   end
 
   @doc """

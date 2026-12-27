@@ -153,6 +153,62 @@ defmodule Host.Apps do
     end
   end
 
+  @doc """
+  The values that were chosen for the variables of an installed app of the store,
+  by their name in `Host.Apps.Environment.list/1`.
+  """
+  @spec values(App.t()) :: map()
+  def values(app), do: Environment.chosen(app, read_variables(app.id), variables(app))
+
+  @doc """
+  Changes the variables of an installed app of the store, which restarts it. Those
+  without a value get their default.
+
+  It goes back to the old ones when the app doesn't start.
+  """
+  @spec change_values(App.id(), map()) :: :ok | {:error, :busy | :not_found | String.t()}
+  def change_values(id, values) do
+    with %App{source: source} = app when source != :compose <-
+           find(list_installed(), id) || {:error, :not_found},
+         {:ok, chosen} <- Environment.variables(app, values) do
+      progress = %{action: :configure, step: :restarting, percent: nil}
+      Operation.start(id, progress, fn _report -> run_change_values(app, chosen) end)
+    else
+      %App{} -> {:error, :not_found}
+      error -> error
+    end
+  end
+
+  defp run_change_values(%{id: id} = app, chosen) do
+    names = for %{managed: nil, variable: variable} <- Environment.list(app), do: variable
+    defaults = app |> variables() |> Map.take(names)
+
+    variables =
+      id |> read_variables() |> Map.drop(names) |> Map.merge(defaults) |> Map.merge(chosen)
+
+    previous = read_files(app_dir(id))
+    start? = not Project.stopped?(project(id))
+    up = up(id)
+
+    result =
+      rescue_errors(fn ->
+        App.write_private!(Path.join(app_dir(id), ".env"), encode_variables(variables))
+        App.write_private!(compose_path(id), Environment.put(previous.compose, app, variables))
+
+        with :ok <- compose(id, variables, up),
+             do: if(start?, do: check_started(app, variables), else: :ok)
+      end)
+
+    with {:error, message} <- result do
+      write_files!(app_dir(id), previous)
+
+      case compose(id, read_variables(id), up) do
+        :ok -> {:error, "#{message}\n\nHost went back to how the app was before"}
+        {:error, other} -> {:error, "#{message}\n\nGoing back also failed: #{other}"}
+      end
+    end
+  end
+
   defp read_port(id, text) do
     port = ComposeFile.port_number(text)
     variables = read_variables(id)
