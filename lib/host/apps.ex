@@ -17,6 +17,7 @@ defmodule Host.Apps do
   alias Host.Apps.Backup
   alias Host.Apps.Compose
   alias Host.Apps.ComposeFile
+  alias Host.Apps.Environment
   alias Host.Apps.Folder
   alias Host.Apps.LinuxServer
   alias Host.Apps.Mounts
@@ -108,6 +109,11 @@ defmodule Host.Apps do
   def login(%App{login: login} = app) do
     variables = read_variables(app.id)
 
+    login =
+      if login.username,
+        do: Map.update!(login, :username, &(Environment.username(variables) || &1)),
+        else: login
+
     Map.new(login, fn {key, text} ->
       text = text || ""
       {key, Regex.replace(~r/\$\{(\w+)\}/, text, fn _, name -> variables[name] || "" end)}
@@ -118,18 +124,20 @@ defmodule Host.Apps do
   Installs an app from the catalog in the background, with folders of this
   machine connected to it.
 
-  Without a port, it gets its usual one, or the next one that is free.
+  Without a port, it gets its usual one, or the next one that is free. The
+  values are for the variables in `Host.Apps.Environment.list/1`, by their name.
   """
-  @spec install(App.id(), Mounts.t(), String.t() | nil) ::
+  @spec install(App.id(), Mounts.t(), String.t() | nil, map()) ::
           :ok | {:error, :busy | :not_found | :already_installed | String.t()}
-  def install(id, mounts \\ %{}, port \\ nil) do
+  def install(id, mounts \\ %{}, port \\ nil, values \\ %{}) do
     cond do
       find(list_installed(), id) ->
         {:error, :already_installed}
 
       app = find(list_catalog(), id) ->
         with {:ok, port} <- if(port in [nil, ""], do: {:ok, app.port}, else: read_port(id, port)),
-             do: start_install(%{app | port: port}, mounts)
+             {:ok, variables} <- Environment.variables(app, values),
+             do: start_install(%{app | port: port, variables: variables}, mounts)
 
       true ->
         {:error, :not_found}
@@ -1003,12 +1011,13 @@ defmodule Host.Apps do
     # Apps can be installed at the same time, and must not pick the same port
     variables =
       :global.trans({__MODULE__, self()}, fn ->
-        variables = variables(app)
+        # Data from an earlier install can still need what was chosen then
+        variables = app |> variables() |> Map.merge(read_kept(app.id)) |> Map.merge(app.variables)
         App.write_private!(Path.join(path, ".env"), encode_variables(variables))
         variables
       end)
 
-    write_compose!(app, mounts)
+    write_compose!(app, mounts, variables)
 
     downloading = %{progress | step: :downloading, percent: 0}
     report.(downloading)
@@ -1017,6 +1026,8 @@ defmodule Host.Apps do
          :ok = report.(%{progress | step: :starting}),
          :ok <- compose(app.id, variables, ["up", "--detach", "--remove-orphans"]) do
       App.write_manifest!(app, path)
+      File.rm(kept_path(app.id))
+      :ok
     else
       {:error, message} ->
         compose(app.id, variables, ["down", "--remove-orphans"])
@@ -1025,8 +1036,11 @@ defmodule Host.Apps do
     end
   end
 
-  defp write_compose!(app, mounts) do
-    App.write_compose!(app, app_dir(app.id))
+  defp write_compose!(app, mounts, variables) do
+    App.write_private!(
+      compose_path(app.id),
+      app |> App.compose() |> Environment.put(app, variables)
+    )
 
     if app.original,
       do: App.write_private!(Path.join(app_dir(app.id), Folder.original()), app.original)
@@ -1060,7 +1074,7 @@ defmodule Host.Apps do
         rescue_errors(fn ->
           mounts = connected_folders(installed)
           App.write_private!(Path.join(app_dir(app.id), ".env"), encode_variables(variables))
-          write_compose!(app, mounts)
+          write_compose!(app, mounts, variables)
           up = if start?, do: "--detach", else: "--no-start"
 
           with :ok <- compose(app.id, variables, ["up", up, "--remove-orphans"]),
@@ -1139,7 +1153,7 @@ defmodule Host.Apps do
     result =
       rescue_errors(fn ->
         App.write_private!(Path.join(path, ".env"), encode_variables(app.variables))
-        write_compose!(app, %{})
+        write_compose!(app, %{}, app.variables)
 
         case pull(app.id, app.variables, &report.(%{progress | percent: &1})) do
           :ok ->
@@ -1197,11 +1211,36 @@ defmodule Host.Apps do
 
     with :ok <- compose(id, read_variables(id), args),
          :ok <- if(delete_data? and app.source == :compose, do: delete_volumes(id), else: :ok) do
+      if delete_data?, do: File.rm(kept_path(id)), else: write_kept!(app)
+
       if delete_data?,
         do: Folder.delete(app_dir(id)),
         else: Folder.delete_files(app_dir(id))
     end
   end
+
+  # The dot keeps it from being seen as an app
+  defp kept_path(id), do: Path.join(config(:data_dir), ".kept-" <> id)
+
+  defp read_kept(id), do: read_env_file(kept_path(id))
+
+  defp write_kept!(%{source: :compose}), do: :ok
+
+  defp write_kept!(app) do
+    kept = app.id |> read_variables() |> Environment.kept(variables(app))
+
+    if kept == %{},
+      do: File.rm(kept_path(app.id)),
+      else: App.write_private!(kept_path(app.id), encode_variables(kept))
+
+    :ok
+  end
+
+  @doc """
+  Whether data of an earlier install was kept, with values that were chosen then.
+  """
+  @spec kept_values?(App.id()) :: boolean()
+  def kept_values?(id), do: File.exists?(kept_path(id))
 
   # Those that were in the Compose file before it was changed
   defp delete_volumes(id) do
@@ -1267,8 +1306,10 @@ defmodule Host.Apps do
 
   defp read_variables(id), do: read_env(app_dir(id))
 
-  defp read_env(path) do
-    case File.read(Path.join(path, ".env")) do
+  defp read_env(path), do: read_env_file(Path.join(path, ".env"))
+
+  defp read_env_file(path) do
+    case File.read(path) do
       {:ok, text} ->
         for line <- String.split(text, "\n", trim: true),
             [name, value] <- [String.split(line, "=", parts: 2)],

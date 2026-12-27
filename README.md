@@ -132,7 +132,17 @@ The apps in the store are the folders in `priv/catalog`. Each has an `app.yml` t
   * `APP_TIMEZONE`: the timezone of the machine
   * `APP_PASSWORD` and `APP_SECRET`: generated for each app, and the same when it is installed again
 
-The store also has the images of [LinuxServer.io](https://www.linuxserver.io) that need no more than a `/config` folder and folders that you pick. The list comes from their API and is refreshed daily. `priv/linuxserver.yml` has what their data lacks, such as the variables for a password. An app in `priv/catalog` replaces theirs with the same id.
+When an app is installed, its page asks for the variables under `environment` in the Compose file. What is chosen stays when the app is updated, and when it is installed again with the data that was kept. Variables of a `host.helper` can't be chosen, and neither can those with `APP_PORT`, `APP_BIND` or `APP_SECRET` in them, or `APP_PASSWORD` as only a part. The page lists those as managed by Host.
+
+The `environment` in `app.yml` describes them by their name. One that isn't in the Compose file is offered as well, and set for the service `server`. Each can have:
+
+  * `description`: what it is for
+  * `example`: a value to show, when it isn't in the Compose file
+  * `secret: true`: hides what is typed. This isn't needed for `APP_PASSWORD`
+  * `username: true`: this is the username of `login`
+  * `managed`: why it can't be chosen
+
+The store also has the images of [LinuxServer.io](https://www.linuxserver.io) that need no more than a `/config` folder and folders that you pick. The list comes from their API and is refreshed daily. `priv/linuxserver.yml` has what their data lacks, such as the variables for a password. The variables that an image can have are taken from their data. An app in `priv/catalog` replaces theirs with the same id.
 
 Folders can be picked inside the home folder of the user that runs Host, `/mnt`, `/media`, `/run/media` and `/srv`. In a container, that is the home folder of every user, and the folders that were shared one by one. More places can be added in the settings. In production, `FOLDER_ROOTS` replaces the ones that are always there, separated by colons. Hidden folders can't be picked. Apps run as the same user as Host, so they can use the same files.
 

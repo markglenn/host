@@ -9,3 +9,5 @@ description: >-
 website: https://about.gitea.com
 changes_url: https://github.com/go-gitea/gitea/releases
 port: 3000
+environment:
+  GITEA__server__DISABLE_SSH: {managed: Host doesn't open a port for SSH}

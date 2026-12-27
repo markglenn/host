@@ -59,6 +59,24 @@ defmodule HostWeb.StoreLiveTest do
     assert [%{id: "sonarr", source: :linuxserver}] = Apps.list_installed()
   end
 
+  test "asks for the variables of an app", %{conn: conn} do
+    {:ok, view, _html} = live(conn, ~p"/store/code-server")
+    form = element(view, "#environment-form")
+    assert has_element?(view, "#environment-optional-code-server", "Example: /config/workspace")
+    assert has_element?(view, "#environment-managed-code-server", "HASHED_PASSWORD")
+
+    render_change(form, %{env: %{"PASSWORD" => "\"x"}})
+    view |> element("button", "Install") |> render_click()
+    assert render(view) =~ "PASSWORD can&#39;t start with a quote"
+
+    render_change(form, %{env: %{"PASSWORD" => "my own password"}})
+    view |> element("button", "Install") |> render_click()
+    assert_receive {:app_finished, "code-server", :install, :ok}, 5_000
+    refute has_element?(view, "#environment")
+    view |> element("button", "Show") |> render_click()
+    assert render(view) =~ "my own password"
+  end
+
   test "connects a folder that is made in the picker", %{conn: conn} do
     [root] = Application.fetch_env!(:host, Host.Folders)[:roots]
     File.rm_rf!(root)

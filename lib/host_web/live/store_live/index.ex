@@ -8,6 +8,7 @@ defmodule HostWeb.StoreLive.Index do
   alias Host.Apps.Adopted
   alias Host.Apps.App
   alias Host.Apps.Backup
+  alias Host.Apps.Environment
   alias Host.Apps.Mounts
   alias Host.Containers.Container
   alias HostWeb.ContainerLive.Actions
@@ -33,6 +34,7 @@ defmodule HostWeb.StoreLive.Index do
        show_password: false,
        mounts: %{},
        port: "",
+       env: %{},
        picking: nil,
        search: "",
        category: "web"
@@ -65,11 +67,17 @@ defmodule HostWeb.StoreLive.Index do
     {:noreply,
      socket
      |> clear_error(id)
-     |> put_result(id, Apps.install(id, socket.assigns.mounts, socket.assigns.port))}
+     |> put_result(
+       id,
+       Apps.install(id, socket.assigns.mounts, socket.assigns.port, socket.assigns.env)
+     )}
   end
 
   def handle_event("set-port", %{"port" => port}, socket),
     do: {:noreply, assign(socket, :port, port)}
+
+  def handle_event("set-env", %{"env" => env}, socket) when is_map(env),
+    do: {:noreply, assign(socket, :env, env)}
 
   def handle_event("save-port", %{"port" => port}, %{assigns: %{selected_id: id}} = socket) do
     socket = assign(socket, :port, port)
@@ -251,6 +259,7 @@ defmodule HostWeb.StoreLive.Index do
     assign(socket,
       mounts: connected(socket.assigns),
       port: (app && Apps.port(app)) || "",
+      env: %{},
       picking: nil
     )
   end
@@ -335,6 +344,7 @@ defmodule HostWeb.StoreLive.Index do
         show_password={@show_password}
         mounts={@mounts}
         port={@port}
+        env={@env}
       />
 
       <.live_component
@@ -576,6 +586,7 @@ defmodule HostWeb.StoreLive.Index do
   attr :show_password, :boolean, required: true
   attr :mounts, :map, required: true
   attr :port, :string, required: true, doc: "as it is filled in"
+  attr :env, :map, required: true, doc: "as it is filled in"
 
   defp details(assigns) do
     assigns =
@@ -761,6 +772,12 @@ defmodule HostWeb.StoreLive.Index do
         </.button>
       </form>
     </section>
+    <.environment
+      :if={!@installed && @app.source != :compose}
+      app={@app}
+      env={@env}
+      disabled={@operation != nil}
+    />
     <section :if={(@installed || @app).folders != []} id="folders" class="card px-5 py-4">
       <h2 class="font-semibold">Folders</h2>
       <p class="mt-1 text-soft">
@@ -927,6 +944,129 @@ defmodule HostWeb.StoreLive.Index do
     </p>
     """
   end
+
+  attr :app, Apps.App, required: true
+  attr :env, :map, required: true
+  attr :disabled, :boolean, required: true
+
+  defp environment(assigns) do
+    {managed, entries} = assigns.app |> Environment.list() |> Enum.split_with(& &1.managed)
+    groups = Enum.group_by(entries, & &1.group)
+
+    assigns =
+      assign(assigns,
+        main: groups[:main] || [],
+        more: [
+          {"optional", "Not set by default", groups[:optional] || []},
+          {"common", "User and timezone", groups[:common] || []}
+        ],
+        managed: managed,
+        any?: managed != [] or entries != [],
+        kept?: Apps.kept_values?(assigns.app.id)
+      )
+
+    ~H"""
+    <section :if={@any?} id="environment" class="card px-5 py-4">
+      <h2 class="font-semibold">Settings</h2>
+      <p class="mt-1 max-w-[70ch] text-soft">
+        The environment variables of {@app.name}. What you leave empty keeps its default.
+        <span :if={Enum.any?(@main, &(&1.variable == "APP_PASSWORD"))}>
+          For the password, Host then makes a strong one, which you can see here once it is installed.
+        </span>
+      </p>
+      <p :if={@kept?} class="mt-1 max-w-[70ch] text-soft">
+        The data from before is still there, so what you leave empty is what it was then. {@app.name} may ignore a new password.
+      </p>
+      <form id="environment-form" phx-change="set-env" phx-submit="set-env" autocomplete="off">
+        <fieldset disabled={@disabled} class="contents">
+          <div :if={@main != []} class="mt-3 grid gap-4 sm:grid-cols-2">
+            <.env_field :for={entry <- @main} entry={entry} value={@env[entry.name]} />
+          </div>
+          <details
+            :for={{id, title, entries} <- @more}
+            :if={entries != []}
+            id={"environment-#{id}-#{@app.id}"}
+            class="mt-3"
+            phx-update="ignore"
+          >
+            <summary class="min-h-[44px] cursor-pointer py-2.5 font-medium">
+              {title} ({length(entries)})
+            </summary>
+            <div class="mt-1 grid gap-4 sm:grid-cols-2">
+              <.env_field :for={entry <- entries} entry={entry} value={@env[entry.name]} />
+            </div>
+          </details>
+        </fieldset>
+      </form>
+      <details
+        :if={@managed != []}
+        id={"environment-managed-#{@app.id}"}
+        class="mt-3"
+        phx-update="ignore"
+      >
+        <summary class="min-h-[44px] cursor-pointer py-2.5 font-medium">
+          Managed by Host ({length(@managed)})
+        </summary>
+        <dl class="mt-1 grid gap-x-5 gap-y-2 sm:grid-cols-[auto_1fr]">
+          <%= for entry <- @managed do %>
+            <dt class="font-mono text-sm [overflow-wrap:anywhere]">{entry.name}</dt>
+            <dd class="text-sm text-soft">{entry.managed}</dd>
+          <% end %>
+        </dl>
+      </details>
+    </section>
+    """
+  end
+
+  attr :entry, :map, required: true
+  attr :value, :string, required: true
+
+  defp env_field(assigns) do
+    ~H"""
+    <div class="min-w-0">
+      <label
+        for={"env-#{@entry.name}"}
+        class="mb-1 block font-mono text-sm [overflow-wrap:anywhere]"
+      >
+        {@entry.name}
+      </label>
+      <input
+        type={if @entry.secret?, do: "password", else: "text"}
+        id={"env-#{@entry.name}"}
+        name={"env[#{@entry.name}]"}
+        value={@value}
+        placeholder={env_placeholder(@entry)}
+        aria-describedby={env_help(@entry) && "env-help-#{@entry.name}"}
+        autocomplete={if @entry.secret?, do: "new-password", else: "off"}
+        maxlength="1000"
+        phx-debounce="200"
+        class="min-h-[44px] w-full rounded-xl border-ink/30 bg-field text-ink placeholder:text-soft"
+      />
+      <p
+        :if={help = env_help(@entry)}
+        id={"env-help-#{@entry.name}"}
+        class="mt-1 text-sm text-soft [overflow-wrap:anywhere]"
+      >
+        {help}
+      </p>
+    </div>
+    """
+  end
+
+  defp env_placeholder(%{variable: "APP_PASSWORD"}), do: "Made by Host"
+  defp env_placeholder(%{group: :optional}), do: "Not set"
+  defp env_placeholder(%{group: :common, name: name}), do: Apps.suggested_variables()[name]
+  defp env_placeholder(%{default: default}), do: default
+
+  # The default is already shown for those that have one
+  defp env_help(%{group: :optional, example: example, description: description})
+       when is_binary(example),
+       do:
+         String.trim(
+           "#{String.replace(description || "", ~r/[^.]\z/, "\\0.")} Example: #{example}"
+         )
+
+  defp env_help(%{description: description}), do: if(description != "", do: description)
 
   defp backup_reason(:restore), do: ", made before restoring"
   defp backup_reason(:update), do: ", made before updating"

@@ -31,7 +31,8 @@ defmodule Host.Apps.App do
     adopted: nil,
     source: :host,
     categories: [],
-    folders: []
+    folders: [],
+    environment: %{}
   ]
 
   @type id :: String.t()
@@ -52,6 +53,7 @@ defmodule Host.Apps.App do
           adopted: map() | nil,
           categories: [String.t()],
           folders: [String.t()],
+          environment: %{String.t() => map()},
           setup_url: String.t() | nil,
           changes_url: String.t() | nil,
           major_steps: boolean(),
@@ -100,6 +102,13 @@ defmodule Host.Apps.App do
       :error -> nil
     end
   end
+
+  @doc """
+  The app's Compose file.
+  """
+  @spec compose(t()) :: String.t()
+  def compose(%__MODULE__{path: nil, compose: compose}), do: compose
+  def compose(%__MODULE__{path: path}), do: File.read!(Path.join(path, "docker-compose.yml"))
 
   @doc """
   Writes the app's Compose file to a folder.
@@ -153,6 +162,7 @@ defmodule Host.Apps.App do
          :ok <- validate_texts(manifest, ~w(name version tagline)),
          :ok <- validate_port(manifest["port"], manifest["source"]),
          :ok <- validate_adopted(manifest["source"], manifest["adopted"]),
+         :ok <- validate_environment(manifest["environment"]),
          {:ok, login} <- login(manifest["login"]) do
       {:ok,
        %__MODULE__{
@@ -172,6 +182,7 @@ defmodule Host.Apps.App do
          source: source(manifest["source"]),
          categories: manifest["categories"] || [],
          folders: manifest["folders"] || [],
+         environment: manifest["environment"] || %{},
          chosen_folders: manifest["chosen_folders"] || %{},
          chosen_ports: manifest["chosen_ports"] || %{},
          adopted: manifest["adopted"],
@@ -215,6 +226,19 @@ defmodule Host.Apps.App do
 
   defp validate_adopted("adopted", _adopted), do: {:error, "must say where its files are"}
   defp validate_adopted(_source, _adopted), do: :ok
+
+  defp validate_environment(nil), do: :ok
+
+  defp validate_environment(%{} = environment) do
+    valid? =
+      Enum.all?(environment, fn {name, about} ->
+        to_string(name) =~ ~r/\A[A-Za-z_][A-Za-z0-9_]*\z/ and is_map(about)
+      end)
+
+    if valid?, do: :ok, else: {:error, "environment must describe each variable"}
+  end
+
+  defp validate_environment(_environment), do: {:error, "environment must be a map"}
 
   defp login(nil), do: {:ok, nil}
 

@@ -320,6 +320,148 @@ defmodule Host.AppsTest do
     end
   end
 
+  describe "variables" do
+    setup do
+      dir = Application.fetch_env!(:host, Apps)[:backups_dir]
+      File.rm_rf!(dir)
+      on_exit(fn -> File.rm_rf!(dir) end)
+
+      Host.FakeDocker.start(fn
+        "GET", "/volumes" <> _ -> {200, %{Volumes: []}}
+        "GET", "/containers/json" <> _ -> {200, []}
+      end)
+    end
+
+    defp install(id, values) do
+      with :ok <- Apps.install(id, %{}, nil, values) do
+        assert_receive {:app_finished, ^id, :install, result}, 5_000
+        result
+      end
+    end
+
+    defp server(data_dir, id) do
+      path = Path.join([data_dir, id, "docker-compose.yml"])
+      YamlElixir.read_from_file!(path)["services"]["server"]["environment"]
+    end
+
+    test "are chosen when installing, and stay after an update", %{data_dir: data_dir} do
+      values = %{
+        "CUSTOM_USER" => "mark",
+        "PASSWORD" => "it's $HOME #1",
+        "PUID" => " ",
+        "TZ" => "Asia/Tokyo"
+      }
+
+      assert :ok = install("firefox", values)
+      [app] = Apps.list_installed()
+      assert Apps.login(app) == %{username: "mark", password: "it's $HOME #1"}
+
+      expected = %{
+        "CUSTOM_USER" => "${APP_USERNAME}",
+        "PASSWORD" => "${APP_PASSWORD}",
+        "PUID" => "${APP_UID}",
+        "PGID" => "${APP_GID}",
+        "TZ" => "${APP_TIMEZONE}"
+      }
+
+      assert server(data_dir, "firefox") == expected
+      assert env(data_dir, "firefox") =~ "APP_TIMEZONE=Asia/Tokyo\n"
+
+      for file <- ["app.yml", "docker-compose.yml"] do
+        file = Path.join([data_dir, "firefox", file])
+        File.write!(file, file |> File.read!() |> String.replace(app.version, "0.9"))
+      end
+
+      assert :ok = Apps.update("firefox")
+      assert_receive {:app_finished, "firefox", :update, :ok}, 5_000
+      assert server(data_dir, "firefox") == expected
+      assert Apps.login(hd(Apps.list_installed())).username == "mark"
+    end
+
+    test "are used again for data that was kept", %{data_dir: data_dir} do
+      login = fn -> Apps.login(hd(Apps.list_installed())) end
+
+      uninstall = fn opts ->
+        :ok = Apps.uninstall("firefox", opts)
+        assert_receive {:app_finished, "firefox", :uninstall, :ok}, 5_000
+      end
+
+      assert :ok = install("firefox", %{"CUSTOM_USER" => "mark", "PASSWORD" => "mine"})
+      uninstall.([])
+      assert Apps.kept_values?("firefox")
+      kept = Path.join(data_dir, ".kept-firefox")
+      assert Bitwise.band(File.stat!(kept).mode, 0o777) == 0o600
+
+      assert :ok = install("firefox", %{"PASSWORD" => "other"})
+      assert login.() == %{username: "mark", password: "other"}
+      refute Apps.kept_values?("firefox")
+
+      uninstall.(delete_data: true)
+      refute Apps.kept_values?("firefox")
+      assert :ok = install("firefox")
+      assert %{username: "admin", password: <<_::binary-size(24)>>} = login.()
+
+      # Nothing was chosen
+      uninstall.([])
+      refute Apps.kept_values?("firefox")
+    end
+
+    test "are refused when they can't be used", %{data_dir: data_dir} do
+      for values <- [
+            %{"PASSWORD" => "a\nAPP_BIND=0.0.0.0"},
+            %{"PASSWORD" => "\"open"},
+            %{"PUID" => "0"},
+            %{"TZ" => "a b"},
+            %{"APP_BIND" => "0.0.0.0"}
+          ] do
+        assert {:error, message} = install("firefox", values)
+        assert is_binary(message)
+      end
+
+      refute File.exists?(Path.join(data_dir, "firefox"))
+    end
+
+    test "can be ones that aren't set by default", %{data_dir: data_dir} do
+      assert :ok = install("code-server", %{"DEFAULT_WORKSPACE" => "/config/x"})
+      environment = server(data_dir, "code-server")
+      assert environment["DEFAULT_WORKSPACE"] == "${APP_ENV_DEFAULT_WORKSPACE}"
+      assert environment["PASSWORD"] == "${APP_PASSWORD}"
+      refute is_map_key(environment, "SUDO_PASSWORD")
+      assert env(data_dir, "code-server") =~ "APP_ENV_DEFAULT_WORKSPACE=/config/x\n"
+    end
+
+    test "leave out those that something else depends on" do
+      {:ok, app} = App.read(Application.app_dir(:host, "priv/catalog/miniflux"))
+      entries = Host.Apps.Environment.list(app)
+
+      {managed, chosen} = Enum.split_with(entries, & &1.managed)
+
+      assert [
+               %{name: "ADMIN_PASSWORD", variable: "APP_PASSWORD", secret?: true},
+               %{name: "ADMIN_USERNAME", variable: "APP_USERNAME", secret?: false}
+             ] = chosen
+
+      assert Enum.map(managed, & &1.name) ==
+               ~w(CREATE_ADMIN DATABASE_URL POSTGRES_DB POSTGRES_PASSWORD POSTGRES_USER RUN_MIGRATIONS)
+
+      assert Enum.find(managed, &(&1.name == "POSTGRES_USER")).managed =~ "the database"
+      assert {:error, _} = Host.Apps.Environment.variables(app, %{"DATABASE_URL" => "x"})
+
+      # Only what was chosen is changed
+      compose = App.compose(app)
+      assert Host.Apps.Environment.put(compose, app, %{"APP_PASSWORD" => "x"}) == compose
+      before = YamlElixir.read_from_string!(compose)
+
+      changed =
+        compose
+        |> Host.Apps.Environment.put(app, %{"APP_USERNAME" => "mark"})
+        |> YamlElixir.read_from_string!()
+
+      path = ["services", "server", "environment", "ADMIN_USERNAME"]
+      assert changed == put_in(before, path, "${APP_USERNAME}")
+    end
+  end
+
   test "refuses ids that aren't in the catalog" do
     assert {:error, :not_found} = Apps.install("../working")
     assert {:error, :not_found} = Apps.uninstall("working")

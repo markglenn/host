@@ -11,3 +11,8 @@ port: 8080
 login:
   username: admin
   password: ${APP_PASSWORD}
+environment:
+  ADMIN_USERNAME: {username: true, description: The username to sign in with.}
+  ADMIN_PASSWORD: {description: The password to sign in with.}
+  CREATE_ADMIN: {managed: Makes the account that you sign in with}
+  RUN_MIGRATIONS: {managed: Prepares the database}

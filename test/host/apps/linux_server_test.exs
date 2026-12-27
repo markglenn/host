@@ -75,6 +75,27 @@ defmodule Host.Apps.LinuxServerTest do
     assert server(apps()["code-server"])["environment"]["PASSWORD"] == "${APP_PASSWORD}"
   end
 
+  test "describes the variables" do
+    entries = fn id -> Map.new(Host.Apps.Environment.list(apps()[id]), &{&1.name, &1}) end
+    code = entries.("code-server")
+
+    assert %{group: :main, secret?: true, variable: "APP_PASSWORD"} = code["PASSWORD"]
+    assert %{group: :common} = code["TZ"]
+    assert %{managed: "It would replace" <> _, variable: nil} = code["HASHED_PASSWORD"]
+
+    # An example isn't a default, and one of a password isn't shown
+    assert %{group: :optional, default: nil, secret?: true, example: nil} = code["SUDO_PASSWORD"]
+    assert %{example: "/config/workspace", secret?: false} = code["DEFAULT_WORKSPACE"]
+    assert code["PROXY_DOMAIN"].description =~ "See Documentation"
+
+    assert %{variable: "APP_USERNAME", default: "admin"} = entries.("firefox")["CUSTOM_USER"]
+    assert %{managed: "Follows the port" <> _} = entries.("qbittorrent")["WEBUI_PORT"]
+
+    evil = [%{"name" => "A\nB", "optional" => true}, %{"name" => "A=B", "optional" => true}]
+    evil = apps(change("sonarr", &put_in(&1, ["config", "env_vars"], evil)))["sonarr"]
+    assert evil.environment == %{}
+  end
+
   test "ignores data that could run something else" do
     assert apps(change("sonarr", &%{&1 | "version" => "1 @evil"})) == %{}
     assert apps(change("sonarr", &%{&1 | "name" => "../evil/image"})) == %{}

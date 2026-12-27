@@ -153,6 +153,7 @@ defmodule Host.Apps.LinuxServer do
         changes_url: changes_url(image),
         major_steps: extra["major_steps"] == true,
         folders: folders(config),
+        environment: variables(config, desktop?, extra),
         login: login(extra["login"], desktop?)
       }
 
@@ -208,6 +209,51 @@ defmodule Host.Apps.LinuxServer do
     do: to_string(path) =~ ~r{\A(/[\w.-]+)+(:ro)?\z}
 
   defp user_folder?(_volume), do: false
+
+  # Their data has an example for each, which often isn't what is used without it.
+  # It doesn't say which are secret, so that can only be seen by the name.
+  defp variables(config, desktop?, extra) do
+    own =
+      if desktop?,
+        do: %{
+          "CUSTOM_USER" => %{"description" => "The username to sign in with.", "username" => true},
+          "PASSWORD" => %{"description" => "The password to sign in with.", "secret" => true}
+        },
+        else: %{}
+
+    theirs =
+      for %{"name" => name} = variable <- list(config, "env_vars"),
+          is_binary(name) and name =~ ~r/\A[A-Za-z_][A-Za-z0-9_]*\z/,
+          name not in @common_env,
+          into: %{} do
+        secret? = name =~ ~r/PASS|SECRET|TOKEN|HASH|KEY(_|\z)/i
+        example = to_string(variable["value"])
+
+        about = %{
+          "description" => plain(variable["desc"]),
+          "secret" => secret?,
+          "example" => if(example != "" and not secret?, do: example)
+        }
+
+        {name, about}
+      end
+
+    managed = Map.new(extra["managed"] || %{}, fn {name, why} -> {name, %{"managed" => why}} end)
+    username = if name = extra["username"], do: %{name => %{"username" => true}}, else: %{}
+
+    Enum.reduce([theirs, managed, username], own, fn more, variables ->
+      Map.merge(variables, more, fn _name, a, b -> Map.merge(a, b) end)
+    end)
+  end
+
+  # Without the marks of Markdown
+  defp plain(text) do
+    text
+    |> to_string()
+    |> String.replace(~r/\[([^\]]+)\]\([^)]*\)/, "\\1")
+    |> String.replace(["`", "**"], "")
+    |> String.trim()
+  end
 
   defp compose(app, image, web_port, desktop?, extra) do
     port = extra["web_port"] || to_string(web_port["internal"])
