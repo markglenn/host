@@ -45,6 +45,7 @@ B. Install by pasting a Compose file (done)
    - Warn about control of the machine, access to Docker and system folders
    - Pick a name and an icon
    - Ports follow the setting for app access
+   - Pick other folders than those in the file, or instead of a volume
    - Refuse files that build their own image, for now
 C. Edit the file and its variables
    - Go back to the old ones when the app doesn't start

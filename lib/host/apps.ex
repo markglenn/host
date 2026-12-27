@@ -107,7 +107,8 @@ defmodule Host.Apps do
   Checks a Compose file of the user, without running anything in it.
 
   The attributes are its `:text`, a `:name` and `:logo` for the app, and the
-  `:variables`. The variables that the file uses are returned with either result.
+  `:variables`. It can have the `:folders` that were picked instead of those in the
+  file. The variables that the file uses are returned with either result.
   """
   @spec check_compose(map()) ::
           {:ok, ComposeFile.review(), [ComposeFile.variable()]}
@@ -141,7 +142,14 @@ defmodule Host.Apps do
          :ok <- validate_values(values),
          labels = %{name: name, logo: logo},
          {:ok, review, variables} <-
-           ComposeFile.review(text, config(:data_dir), project(id), values, labels) do
+           ComposeFile.review(
+             text,
+             config(:data_dir),
+             project(id),
+             values,
+             labels,
+             attrs[:folders] || %{}
+           ) do
       case validate_free(review, id) do
         :ok ->
           app = %App{
@@ -154,7 +162,8 @@ defmodule Host.Apps do
             logo: logo,
             compose: review.compose,
             original: text,
-            variables: values
+            variables: values,
+            chosen_folders: review.chosen
           }
 
           {:ok, app, review, variables}
@@ -224,10 +233,11 @@ defmodule Host.Apps do
          {:ok, volumes} <- Client.list_volumes() do
       names = for %{raw: %{"Names" => names}} <- containers, "/" <> name <- names, do: name
       container = Enum.find(review.containers, &(&1 in names))
+      names_of_volumes = for %{chosen: nil, name: name} <- review.volumes, do: name
 
       volume =
         Enum.find(volumes, fn volume ->
-          volume["Name"] in review.volumes and
+          volume["Name"] in names_of_volumes and
             volume["Labels"]["com.docker.compose.project"] != project(id)
         end)
 

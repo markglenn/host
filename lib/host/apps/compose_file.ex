@@ -23,6 +23,9 @@ defmodule Host.Apps.ComposeFile do
   # the checks.
   @inline_anchor ~r/&[^\s,\[\]{}]+\s+(?:#.*\s+|!\S*\s+)*[\[{]/
 
+  @file_types ~w(.conf .cfg .ini .json .yml .yaml .toml .xml .properties .sh .sql .crt .pem .key
+                 .html .js .py .lua .txt)
+
   @docker_sockets ["/var/run/docker.sock", "/run/docker.sock"]
   @harmless ["/etc/localtime", "/etc/timezone", "/etc/machine-id"]
 
@@ -38,6 +41,12 @@ defmodule Host.Apps.ComposeFile do
 
   @type variable :: %{name: String.t(), default: String.t(), required: boolean()}
 
+  @typedoc """
+  The folders that the user picked, by the folder in the file, or by
+  `volume:name` for a Docker volume.
+  """
+  @type choices :: %{String.t() => Path.t()}
+
   @type review :: %{
           compose: String.t(),
           image: String.t(),
@@ -50,8 +59,20 @@ defmodule Host.Apps.ComposeFile do
               protocol: String.t()
             }
           ],
-          folders: [%{path: String.t(), read_only: boolean()}],
-          volumes: [String.t()],
+          folders: [
+            %{
+              key: String.t(),
+              chosen: Path.t() | nil,
+              read_only: boolean(),
+              kind: :own | :folder | :system,
+              changeable: boolean(),
+              missing: boolean()
+            }
+          ],
+          volumes: [
+            %{key: String.t(), chosen: Path.t() | nil, name: String.t(), changeable: boolean()}
+          ],
+          chosen: choices(),
           containers: [String.t()],
           warnings: [String.t()]
         }
@@ -62,9 +83,9 @@ defmodule Host.Apps.ComposeFile do
   The variables that it uses are also returned when it can't be used yet, as they
   may be what is missing.
   """
-  @spec review(String.t(), Path.t(), String.t(), map(), map()) ::
+  @spec review(String.t(), Path.t(), String.t(), map(), map(), choices()) ::
           {:ok, review(), [variable()]} | {:error, String.t(), [variable()]}
-  def review(text, dir, project, values, app) do
+  def review(text, dir, project, values, app, choices \\ %{}) do
     with :ok <- validate_text(text),
          {:ok, raw} <- parse(text),
          :ok <- validate_raw(raw) do
@@ -76,7 +97,7 @@ defmodule Host.Apps.ComposeFile do
       try do
         File.write!(Path.join(path, "docker-compose.yml"), text)
         File.write!(Path.join(path, ".env"), Enum.map(values, &quote_variable/1))
-        run(path, project, values, app)
+        run(path, project, values, app, choices)
       after
         File.rm_rf!(path)
       end
@@ -85,13 +106,14 @@ defmodule Host.Apps.ComposeFile do
     end
   end
 
-  defp run(path, project, values, app) do
+  defp run(path, project, values, app, choices) do
     with {:ok, variables} <- variables(path, project) do
       with {:ok, json} <-
              Compose.output(path, project, values, ["config", "--format", "json"]),
            {:ok, config} <- Jason.decode(json),
-           :ok <- validate_config(config, path) do
-        {:ok, describe(config, path, app), variables}
+           :ok <- validate_config(config, path),
+           {:ok, review} <- describe(config, path, app, choices) do
+        {:ok, review, variables}
       else
         {:error, %Jason.DecodeError{}} -> {:error, "Compose gave an unexpected answer", variables}
         {:error, message} -> {:error, message, variables}
@@ -265,53 +287,179 @@ defmodule Host.Apps.ComposeFile do
           {:error,
            "#{name} uses a folder outside its own, starting with ../. Write its whole path"}
 
+        file = needed_file(service, path) ->
+          {:error, "#{name} needs the file #{file}, which Host doesn't have"}
+
         true ->
           :ok
       end
     end)
   end
 
-  defp binds(service) do
-    for %{"type" => "bind", "source" => source} <- List.wrap(service["volumes"]),
-        do: Path.expand(source)
+  # Docker would make an empty folder instead
+  defp needed_file(service, path) do
+    Enum.find_value(List.wrap(service["volumes"]), fn
+      %{"type" => "bind", "source" => source, "target" => target} ->
+        parts = Machine.relative(source, path)
+
+        if parts not in [nil, [], [".env"]] and
+             (Path.extname(target) in @file_types or Path.basename(target) == "Caddyfile"),
+           do: "./" <> Path.join(parts)
+
+      _ ->
+        nil
+    end)
   end
 
-  defp describe(config, path, app) do
-    services = config["services"]
-    main = main_service(services)
+  # Those outside of the app's own folder, once that is written as `./`
+  defp binds(service) do
+    for %{"type" => "bind", "source" => "/" <> _ = source} <- List.wrap(service["volumes"]),
+        do: source |> unescape() |> Path.expand()
+  end
 
-    changed =
-      Map.new(services, fn {name, service} ->
+  defp describe(config, path, app, choices) do
+    main = main_service(config["services"])
+
+    services =
+      Map.new(config["services"], fn {name, service} ->
         {name,
          service |> change_ports() |> change_folders(path) |> change_labels(name, main, app)}
       end)
 
-    %{
-      compose: Jason.encode!(%{config | "services" => changed}, pretty: true),
-      image: services[main]["image"],
-      services: for({name, service} <- services, do: %{name: name, image: service["image"]}),
-      ports: Enum.flat_map(services, fn {_name, service} -> ports(service) end),
-      folders:
-        for {_name, service} <- changed,
-            %{"type" => "bind"} = bind <- List.wrap(service["volumes"]),
-            uniq: true do
-          %{path: bind["source"], read_only: bind["read_only"] == true}
-        end,
-      volumes:
-        for(
-          {_key, volume} <- map(config["volumes"]),
-          is_map(volume),
-          volume["external"] != true,
-          do: volume["name"] || ""
-        ),
-      containers:
-        for({_name, %{"container_name" => container}} <- services, container, do: container),
-      warnings:
-        Enum.uniq(
-          Enum.flat_map(services, &warnings(&1, path)) ++
-            Enum.flat_map(map(config["volumes"]), &volume_warnings/1)
-        )
-    }
+    folders = folders(services)
+    volumes = volumes(config["volumes"], services)
+
+    with {:ok, chosen} <- validate_choices(choices, folders ++ volumes) do
+      services =
+        Map.new(services, fn {name, service} -> {name, connect(service, chosen)} end)
+
+      # A volume that nothing uses anymore would still be created
+      kept = Map.drop(map(config["volumes"]), for("volume:" <> key <- Map.keys(chosen), do: key))
+      config = Map.merge(config, %{"services" => services, "volumes" => kept})
+
+      {:ok,
+       %{
+         compose: Jason.encode!(config, pretty: true),
+         image: services[main]["image"],
+         services: for({name, service} <- services, do: %{name: name, image: service["image"]}),
+         ports:
+           Enum.flat_map(config["services"], fn {_name, service} -> shown_ports(service) end),
+         folders: Enum.map(folders, &Map.put(&1, :chosen, chosen[&1.key])),
+         volumes: Enum.map(volumes, &Map.put(&1, :chosen, chosen[&1.key])),
+         chosen: chosen,
+         containers:
+           for({_name, %{"container_name" => container}} <- services, container, do: container),
+         warnings:
+           Enum.uniq(
+             Enum.flat_map(services, &warnings/1) ++ Enum.flat_map(kept, &volume_warnings/1)
+           )
+       }}
+    end
+  end
+
+  defp folders(services) do
+    binds =
+      for {_name, service} <- services,
+          %{"type" => "bind", "source" => source} = bind <- List.wrap(service["volumes"]),
+          do: {unescape(source), bind["read_only"] == true}
+
+    for {path, uses} <- Enum.group_by(binds, &elem(&1, 0), &elem(&1, 1)) do
+      kind = folder_kind(path)
+
+      %{
+        key: path,
+        read_only: Enum.all?(uses),
+        kind: kind,
+        changeable: kind != :system,
+        missing: kind == :folder and missing?(path)
+      }
+    end
+  end
+
+  # An app needs a file, or a part of the system, exactly where it is
+  defp folder_kind("." <> _), do: :own
+
+  defp folder_kind(path) do
+    if Folders.system?(path) or match?({:ok, %{type: type}} when type != :directory, stat(path)),
+      do: :system,
+      else: :folder
+  end
+
+  defp missing?(path), do: stat(path) == {:error, :enoent}
+
+  defp stat(path) do
+    with {:ok, local} <- Machine.local(path), do: File.stat(local)
+  end
+
+  defp volumes(volumes, services) do
+    mounts =
+      for {_name, service} <- services,
+          %{"type" => "volume", "source" => key} = mount <- List.wrap(service["volumes"]),
+          do: {key, mount}
+
+    for {key, volume} <- map(volumes), is_map(volume), volume["external"] != true do
+      # A part of a volume, or one with settings, isn't the same as a folder
+      plain? =
+        not Map.has_key?(volume, "driver_opts") and
+          Enum.all?(mounts, fn {used, mount} -> used != key or not subpath?(mount) end)
+
+      used? = List.keymember?(mounts, key, 0)
+      %{key: "volume:#{key}", name: volume["name"] || key, changeable: plain? and used?}
+    end
+  end
+
+  defp subpath?(mount), do: Map.has_key?(map(mount["volume"]), "subpath")
+
+  # The others are for something that isn't in the file anymore
+  defp validate_choices(choices, places) do
+    changeable = for %{changeable: true, key: key} <- places, do: key
+
+    choices
+    |> Map.take(changeable)
+    |> Enum.reduce_while({:ok, %{}}, fn {key, path}, {:ok, chosen} ->
+      case Folders.validate(path) do
+        {:ok, real} -> {:cont, {:ok, Map.put(chosen, key, real)}}
+        {:error, message} -> {:halt, {:error, message}}
+      end
+    end)
+  end
+
+  defp connect(%{"volumes" => volumes} = service, chosen) when is_list(volumes) do
+    volumes =
+      Enum.map(volumes, fn
+        %{"type" => type, "source" => source} = mount when type in ["bind", "volume"] ->
+          key = if type == "volume", do: "volume:#{source}", else: unescape(source)
+
+          case chosen[key] do
+            nil ->
+              mount
+
+            folder ->
+              mount
+              |> Map.delete("volume")
+              |> Map.merge(%{
+                "type" => "bind",
+                "source" => String.replace(folder, "$", "$$"),
+                # Fail instead of writing to an empty folder, such as when a disk is missing
+                "bind" => Map.put(map(mount["bind"]), "create_host_path", false)
+              })
+          end
+
+        mount ->
+          mount
+      end)
+
+    %{service | "volumes" => volumes}
+  end
+
+  defp connect(service, _chosen), do: service
+
+  defp unescape(text), do: String.replace(text, "$$", "$")
+
+  # Without the address that Host fills in
+  defp shown_ports(service) do
+    for port <- ports(service),
+        do: if(port.address == "${#{@bind}}", do: %{port | address: nil}, else: port)
   end
 
   # The one with a web page is most likely what the user opens
@@ -370,15 +518,16 @@ defmodule Host.Apps.ComposeFile do
     Map.put(service, "labels", Map.merge(labels, map(service["labels"])))
   end
 
-  defp warnings({name, service}, path) do
+  defp warnings({name, service}) do
     List.flatten([
       if(service["privileged"], do: "#{name} has full control of this machine"),
       for source <- binds(service),
           Enum.any?(@docker_sockets, &(Machine.relative(&1, source) != nil)) do
         "#{name} can control Docker, and so this machine and all your apps"
       end,
-      for %{"type" => "bind", "source" => source} = bind <- List.wrap(service["volumes"]) do
-        folder_warning(name, Path.expand(source), bind["read_only"] == true, path)
+      for %{"type" => "bind", "source" => "/" <> _ = source} = bind <-
+            List.wrap(service["volumes"]) do
+        folder_warning(name, source |> unescape() |> Path.expand(), bind["read_only"] == true)
       end,
       if(service["network_mode"] == "host",
         do:
@@ -414,11 +563,10 @@ defmodule Host.Apps.ComposeFile do
 
   defp volume_warnings(_volume), do: []
 
-  defp folder_warning(name, source, read_only?, path) do
+  defp folder_warning(name, source, read_only?) do
     verb = if read_only?, do: "read", else: "read and change"
 
     cond do
-      Machine.relative(source, path) != nil -> nil
       source in @harmless -> nil
       Enum.any?(@docker_sockets, &(Machine.relative(&1, source) != nil)) and source != "/" -> nil
       Folders.safe?(source) -> nil

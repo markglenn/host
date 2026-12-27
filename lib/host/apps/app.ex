@@ -26,6 +26,7 @@ defmodule Host.Apps.App do
     :changes_url,
     major_steps: false,
     variables: %{},
+    chosen_folders: %{},
     source: :host,
     categories: [],
     folders: []
@@ -43,6 +44,7 @@ defmodule Host.Apps.App do
           compose: String.t() | nil,
           original: String.t() | nil,
           variables: map(),
+          chosen_folders: Host.Apps.ComposeFile.choices(),
           source: :host | :linuxserver | :compose,
           categories: [String.t()],
           folders: [String.t()],
@@ -165,6 +167,7 @@ defmodule Host.Apps.App do
          source: source(manifest["source"]),
          categories: manifest["categories"] || [],
          folders: manifest["folders"] || [],
+         chosen_folders: manifest["chosen_folders"] || %{},
          login: login
        }}
     end

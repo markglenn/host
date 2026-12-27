@@ -22,6 +22,9 @@ defmodule HostWeb.StoreLive.Compose do
        # What was filled in, also for variables that the file doesn't use anymore
        values: Apps.suggested_variables(),
        variables: [],
+       # Those that were picked instead of the ones in the file
+       folders: %{},
+       picking: nil,
        review: nil,
        error: nil,
        installing: nil,
@@ -54,7 +57,24 @@ defmodule HostWeb.StoreLive.Compose do
 
   def handle_event("install", _params, socket), do: {:noreply, socket}
 
+  def handle_event("pick-folder", %{"key" => key}, %{assigns: %{review: review}} = socket)
+      when review != nil do
+    place = Enum.find(review.folders ++ review.volumes, &(&1.key == key and &1.changeable))
+    {:noreply, assign(socket, :picking, place)}
+  end
+
+  def handle_event("pick-folder", _params, socket), do: {:noreply, socket}
+  def handle_event("close-picker", _params, socket), do: {:noreply, assign(socket, :picking, nil)}
+
+  def handle_event("reset-folder", %{"key" => key}, socket),
+    do: {:noreply, choose(socket, Map.delete(socket.assigns.folders, key))}
+
   @impl true
+  def handle_info({:folder_picked, key, path}, socket) do
+    socket = assign(socket, :picking, nil)
+    {:noreply, choose(socket, Map.put(socket.assigns.folders, key, path))}
+  end
+
   def handle_info({:app_progress, id, progress}, %{assigns: %{installing: id}} = socket),
     do: {:noreply, assign(socket, :operation, progress)}
 
@@ -69,6 +89,20 @@ defmodule HostWeb.StoreLive.Compose do
   end
 
   def handle_info(_message, socket), do: {:noreply, socket}
+
+  # Another folder can have other warnings, so it is checked again
+  defp choose(%{assigns: %{review: review, installing: nil}} = socket, folders)
+       when review != nil do
+    case Apps.check_compose(attrs(%{socket.assigns | folders: folders})) do
+      {:ok, review, variables} ->
+        assign(socket, folders: folders, review: review, variables: variables, error: nil)
+
+      {:error, message, _variables} ->
+        assign(socket, review: nil, error: message)
+    end
+  end
+
+  defp choose(socket, _folders), do: socket
 
   defp change(socket, params) do
     %{form: form, values: values} = socket.assigns
@@ -86,7 +120,7 @@ defmodule HostWeb.StoreLive.Compose do
       else: assign(socket, form: new, values: values, review: nil, error: nil)
   end
 
-  defp attrs(%{form: form, values: values, variables: variables}) do
+  defp attrs(%{form: form, values: values, variables: variables, folders: folders}) do
     # A service can use everything that is in the .env file
     names =
       Map.keys(ComposeFile.parse_variables(form["env_variables"])) ++
@@ -96,7 +130,13 @@ defmodule HostWeb.StoreLive.Compose do
     values =
       for {name, value} <- Map.take(values, names), value != "", into: %{}, do: {name, value}
 
-    %{name: form["name"], logo: form["logo"], text: form["text"], variables: values}
+    %{
+      name: form["name"],
+      logo: form["logo"],
+      text: form["text"],
+      variables: values,
+      folders: folders
+    }
   end
 
   @impl true
@@ -212,7 +252,16 @@ defmodule HostWeb.StoreLive.Compose do
         </.button>
       </form>
 
-      <.review :if={@review} review={@review} />
+      <.review :if={@review} review={@review} disabled={@installing != nil} />
+
+      <.live_component
+        :if={@picking}
+        module={HostWeb.StoreLive.FolderPicker}
+        id="folder-picker"
+        target={@picking.key}
+        label={String.replace_prefix(@picking.key, "volume:", "")}
+        path={@picking.chosen || start_path(@picking)}
+      />
 
       <div :if={@operation} role="status" class="card px-5 py-4">
         <p class="font-medium">{HostWeb.StoreLive.Index.progress_text(@operation)}</p>
@@ -238,6 +287,7 @@ defmodule HostWeb.StoreLive.Compose do
   end
 
   attr :review, :map, required: true
+  attr :disabled, :boolean, required: true, doc: "whether folders can't be changed now"
 
   defp review(assigns) do
     ~H"""
@@ -265,24 +315,94 @@ defmodule HostWeb.StoreLive.Compose do
         </.fact>
         <.fact label="Folders">
           <p :if={@review.folders == []}>None</p>
-          <p :for={folder <- @review.folders}>
-            <span class="font-mono text-sm">{folder.path}</span>
-            <span :if={folder.read_only} class="text-soft">(only read)</span>
-            <span :if={String.starts_with?(folder.path, ".")} class="text-soft">
-              (in the app's own folder)
-            </span>
-          </p>
+          <ul class="flex flex-col gap-3">
+            <.place
+              :for={folder <- @review.folders}
+              place={folder}
+              name={folder.key}
+              disabled={@disabled}
+              change="Change"
+              undo={if folder.kind == :own, do: "Use the app's own folder", else: "Undo"}
+            >
+              {folder_note(folder)}
+            </.place>
+          </ul>
         </.fact>
         <.fact label="Docker volumes">
-          {if @review.volumes == [], do: "None", else: Enum.join(@review.volumes, ", ")}
+          <p :if={@review.volumes == []}>None</p>
+          <ul class="flex flex-col gap-3">
+            <.place
+              :for={volume <- @review.volumes}
+              place={volume}
+              name={volume.name}
+              disabled={@disabled}
+              change="Use a folder instead"
+              undo="Use the volume"
+            >
+              {if volume.chosen, do: "Not in backups. A database may not work on a network drive."}
+            </.place>
+          </ul>
         </.fact>
       </dl>
-      <p :if={@review.folders != []} class="mt-2 max-w-[70ch] text-sm text-soft">
-        Backups have the volumes and the app's own folder, but not other folders.
-      </p>
     </section>
     """
   end
+
+  attr :place, :map, required: true
+  attr :name, :string, required: true
+  attr :disabled, :boolean, required: true
+  attr :change, :string, required: true
+  attr :undo, :string, required: true
+  slot :inner_block, required: true
+
+  # A folder or a volume, that can be somewhere else than the file says
+  defp place(assigns) do
+    ~H"""
+    <li class="flex flex-wrap items-start justify-between gap-x-4">
+      <div class="min-w-0 flex-1 basis-[220px]">
+        <p class="font-mono text-sm leading-6">{@place.chosen || @name}</p>
+        <p :if={@place.chosen} class="text-sm text-soft">
+          Instead of <span class="font-mono">{@name}</span>
+        </p>
+        <p class="text-sm text-soft">{render_slot(@inner_block)}</p>
+      </div>
+      <div :if={@place.changeable && !@disabled} class="flex flex-wrap gap-x-4">
+        <button
+          type="button"
+          phx-click="pick-folder"
+          phx-value-key={@place.key}
+          aria-label={"#{if @place.chosen, do: "Change", else: @change}: #{@name}"}
+          class={link_class()}
+        >
+          {if @place.chosen, do: "Change", else: @change}
+        </button>
+        <button
+          :if={@place.chosen}
+          type="button"
+          phx-click="reset-folder"
+          phx-value-key={@place.key}
+          aria-label={"#{@undo}: #{@name}"}
+          class={link_class()}
+        >
+          {@undo}
+        </button>
+      </div>
+    </li>
+    """
+  end
+
+  defp link_class,
+    do: "min-h-[44px] text-sm font-medium underline underline-offset-4 sm:min-h-[24px]"
+
+  defp folder_note(%{chosen: nil, kind: :own}), do: "In the app's own folder"
+  defp folder_note(%{chosen: nil, kind: :system, read_only: true}), do: "Only read"
+  defp folder_note(%{chosen: nil, kind: :system}), do: nil
+
+  defp folder_note(%{chosen: nil, missing: true}),
+    do: "This folder isn't there. Pick the one you want to use, or Docker makes an empty one."
+
+  defp folder_note(%{read_only: true}), do: "Only read. Not in backups."
+  defp folder_note(_folder), do: "Not in backups"
 
   attr :label, :string, required: true
   slot :inner_block, required: true
@@ -312,6 +432,9 @@ defmodule HostWeb.StoreLive.Compose do
     </div>
     """
   end
+
+  defp start_path(%{kind: :folder, missing: false, key: path}), do: path
+  defp start_path(_place), do: nil
 
   defp input_class,
     do: "min-h-[44px] w-full rounded-xl border-ink/30 bg-field text-ink placeholder:text-soft"

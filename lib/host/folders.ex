@@ -96,7 +96,7 @@ defmodule Host.Folders do
 
   defp validate_place(real) do
     cond do
-      real == "/" or (Enum.any?(@system, &inside?(real, &1)) and not inside?(real, "/run/media")) ->
+      system?(real) ->
         {:error, "Apps can't use the folders of the system"}
 
       real |> Path.split() |> Enum.any?(&String.starts_with?(&1, ".")) ->
@@ -108,6 +108,15 @@ defmodule Host.Folders do
       true ->
         :ok
     end
+  end
+
+  @doc """
+  Whether a path is part of the system, without following links.
+  """
+  @spec system?(Path.t()) :: boolean()
+  def system?(path) do
+    path == "/" or
+      (Enum.any?(@system, &inside?(path, &1)) and not inside?(path, "/run/media"))
   end
 
   @doc """

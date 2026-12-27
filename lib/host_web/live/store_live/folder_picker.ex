@@ -11,7 +11,13 @@ defmodule HostWeb.StoreLive.FolderPicker do
 
   @impl true
   def update(assigns, socket) do
-    socket = assign(socket, id: assigns.id, target: assigns.target, error: nil)
+    socket =
+      assign(socket,
+        id: assigns.id,
+        target: assigns.target,
+        label: assigns[:label] || assigns.target,
+        error: nil
+      )
 
     # Starts at the folder that is connected now, unless that is gone
     with {:error, _} <- open(socket, assigns.path),
@@ -60,7 +66,7 @@ defmodule HostWeb.StoreLive.FolderPicker do
     <div>
       <.modal id={@id} show on_cancel={JS.push("close-picker")}>
         <h2 id={"#{@id}-title"} class="pr-8 text-xl font-semibold">
-          Pick a folder for <span class="font-mono text-lg">{@target}</span>
+          Pick a folder for <span class="font-mono text-lg [overflow-wrap:anywhere]">{@label}</span>
         </h2>
         <p id={"#{@id}-description"} class="mt-1 text-soft [overflow-wrap:anywhere]">
           {@listing.path || "Where is it?"}

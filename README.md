@@ -146,7 +146,7 @@ Installed apps are in `apps_dev` in development. In production they are in `apps
 
 "Add from a Compose file" in the store installs an app that isn't in it. Host shows what the file does first, asks for its variables, and warns about settings that give it control of the machine. It can't build images, or use files that come with the Compose file, apart from an `.env` file.
 
-Host runs a copy of the file with the variables filled in. Ports without an address get the one from the "App access" setting. The original is kept as `compose.original.yml` in the app's folder.
+Host runs a copy of the file with the variables filled in. You can pick another folder for the ones in the file, or for a Docker volume. Ports without an address get the one from the "App access" setting. The original is kept as `compose.original.yml` in the app's folder.
 
 ### Backups
 

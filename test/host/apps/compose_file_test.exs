@@ -90,7 +90,8 @@ defmodule Host.Apps.ComposeFileTest do
     assert variables == [%{name: "PASS", default: "", required: true}]
     assert Enum.map(review.services, & &1.name) == ["db", "web"]
     assert [%{port: "41900", address: nil}, %{port: "41901", protocol: "udp"}] = review.ports
-    assert review.folders == [%{path: "./html", read_only: true}]
+    assert [%{key: "./html", read_only: true, kind: :own, chosen: nil}] = review.folders
+    assert [%{key: "volume:data", name: "host-my-shop_data", changeable: true}] = review.volumes
     assert review.warnings == []
 
     # Nothing is left of the check
@@ -246,6 +247,91 @@ defmodule Host.Apps.ComposeFileTest do
     """)
 
     assert {:error, "required variable PASS is missing a value", [%{name: "PASS"}]} = check()
+  end
+
+  test "uses other folders that were picked", %{dir: dir, volumes: volumes} do
+    root = Path.join(System.tmp_dir!(), "host-picked-#{System.unique_integer([:positive])}")
+    # A name that Compose would see as a variable
+    disk = Path.join(root, "big $disk")
+    File.mkdir_p!(disk)
+    config = Application.get_env(:host, Host.Folders, [])
+    Application.put_env(:host, Host.Folders, Keyword.put(config, :roots, [root]))
+
+    on_exit(fn ->
+      Application.put_env(:host, Host.Folders, config)
+      File.rm_rf!(root)
+    end)
+
+    answer(
+      service(%{
+        "volumes" => [
+          bind("FOLDER/html"),
+          Map.put(bind("/path/to/media"), "read_only", true),
+          bind("/etc/localtime"),
+          %{"type" => "volume", "source" => "data", "target" => "/shared", "volume" => %{}}
+        ]
+      })
+    )
+
+    assert {:ok, review, _} = check()
+
+    assert [
+             %{key: "./html", changeable: true, missing: false},
+             %{key: "/etc/localtime", changeable: false},
+             %{key: "/path/to/media", changeable: true, missing: true, kind: :folder}
+           ] = review.folders
+
+    # It isn't used, so it isn't in the way either
+    Agent.update(volumes, fn _ -> [%{"Name" => "host-my-shop_data", "Labels" => %{}}] end)
+    assert {:error, "The volume" <> _, _} = check()
+
+    folders = %{
+      "/path/to/media" => disk,
+      "volume:data" => disk,
+      # These can't be changed, or aren't in the file
+      "/etc/localtime" => disk,
+      "/gone" => disk
+    }
+
+    Apps.subscribe()
+    attrs = %{name: "My Shop", logo: "", text: @text, variables: %{}, folders: folders}
+    assert {:ok, id} = Apps.install_compose(attrs)
+    assert_receive {:app_finished, ^id, :install, :ok}, 5_000
+
+    assert [%{chosen_folders: chosen}] = Apps.list_installed()
+    assert Map.keys(chosen) == ["/path/to/media", "volume:data"]
+    assert File.read!(Path.join(dir, "#{id}/compose.original.yml")) == @text
+
+    compose = dir |> Path.join("#{id}/docker-compose.yml") |> File.read!() |> Jason.decode!()
+    source = String.replace(disk, "$", "$$")
+    picked = %{"type" => "bind", "source" => source, "bind" => %{"create_host_path" => false}}
+
+    assert compose["services"]["web"]["volumes"] == [
+             bind("./html"),
+             Map.merge(picked, %{"target" => "/x", "read_only" => true}),
+             bind("/etc/localtime"),
+             Map.put(picked, "target", "/shared")
+           ]
+
+    assert compose["services"]["db"]["volumes"] == [Map.put(picked, "target", "/data")]
+    assert compose["volumes"] == %{}
+
+    for path <- ["/etc", root, "/nowhere"] do
+      attrs = %{name: "Other", folders: %{"./html" => path}, variables: %{}}
+      Agent.update(volumes, fn _ -> [] end)
+      assert {:error, message, _} = check(attrs)
+      refute message =~ "volume"
+    end
+  end
+
+  test "refuses files that are missing next to it" do
+    mount = %{"type" => "bind", "source" => "FOLDER/nginx.conf", "target" => "/etc/nginx.conf"}
+    answer(service(%{"volumes" => [mount]}))
+    assert {:error, "web needs the file ./nginx.conf" <> _, _} = check()
+
+    mount = %{mount | "source" => "FOLDER/.env", "target" => "/app/config.txt"}
+    answer(service(%{"volumes" => [mount]}))
+    assert {:ok, _, _} = check()
   end
 
   test "reads an .env file" do

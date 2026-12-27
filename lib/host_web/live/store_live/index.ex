@@ -593,6 +593,9 @@ defmodule HostWeb.StoreLive.Index do
             <span :if={(@installed || @app).folders != []}>
               Folders that you connected aren't in it.
             </span>
+            <span :if={(@installed || @app).source == :compose}>
+              Folders elsewhere on this machine aren't in it.
+            </span>
           </p>
         </div>
         <.button
