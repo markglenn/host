@@ -1,5 +1,23 @@
 # Host
 
+A web dashboard for the Docker containers on a home server. Open your apps, install new ones from a store, and see what needs attention.
+
+![The home screen, with the apps, storage, CPU and memory](docs/screenshots/home.webp)
+
+Install apps from the store:
+
+![The store, with a list of apps to install](docs/screenshots/store.webp)
+
+Start, stop and restart containers, and read their logs:
+
+![The list of apps, with the logs of the selected one](docs/screenshots/manage.webp)
+
+Open a terminal in a container:
+
+![A shell in a container](docs/screenshots/terminal.webp)
+
+## Getting started
+
 To start your Phoenix server:
 
   * Run `mix setup` to install and setup dependencies
@@ -9,7 +27,7 @@ Now you can visit [`localhost:5000`](http://localhost:5000) from your browser.
 
 ## Database
 
-Host stores its data in SQLite, so there is no database server to run. Development uses `host_dev.db` in the project root. In production, set `DATABASE_PATH` to a file outside the release directory, such as `/var/lib/host/host.db`.
+Host has a SQLite database, but doesn't store anything in it yet. Containers are read from Docker, and installed apps are [folders](#app-store). Development uses `data/host_dev.db`. In production, set `DATABASE_PATH` to a file outside the release directory, such as `/var/lib/host/host.db`.
 
 ## App store
 

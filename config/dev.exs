@@ -2,7 +2,7 @@ import Config
 
 # Configure your database
 config :host, Host.Repo,
-  database: Path.expand("../host_dev.db", __DIR__),
+  database: Path.expand("../data/host_dev.db", __DIR__),
   stacktrace: true,
   show_sensitive_data_on_connection_error: true,
   pool_size: 5

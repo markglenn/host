@@ -6,7 +6,7 @@ import Config
 # to provide built-in test partitioning in CI environment.
 # Run `mix help test` for more information.
 config :host, Host.Repo,
-  database: Path.expand("../host_test#{System.get_env("MIX_TEST_PARTITION")}.db", __DIR__),
+  database: Path.expand("../data/host_test#{System.get_env("MIX_TEST_PARTITION")}.db", __DIR__),
   pool: Ecto.Adapters.SQL.Sandbox,
   pool_size: 5
 
