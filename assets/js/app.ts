@@ -5,6 +5,7 @@ import "phoenix_html"
 import TerminalHook from "./hooks/terminal"
 import PopoutHook from "./hooks/popout"
 import ClockHook from "./hooks/clock"
+import HomeAreaHook from "./hooks/home_area"
 
 // Establish Phoenix Socket and LiveView configuration.
 import { Socket } from "phoenix"
@@ -27,7 +28,8 @@ let liveSocket = new LiveSocket("/live", Socket, {
   hooks: {
     TerminalHook,
     PopoutHook,
-    ClockHook
+    ClockHook,
+    HomeAreaHook
   }
 });
 

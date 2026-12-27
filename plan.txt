@@ -12,9 +12,8 @@ THEMES AND WIDGETS
    - Picked in the settings, which also have folders, app access and the clock
 
 2. Arrange the home screen
-   - Turn the clock, storage, graphs and "Needs attention" into widgets
-   - Add, remove and reorder them
-   - Change the order of apps, and hide or pin them
+   - Edit mode, to add, remove and move widgets in two areas (done)
+   - Change the order of apps, and hide them
 
 3. Installable widgets
    - Described in YAML: fetch an address, and show a number, list or graph

@@ -87,6 +87,10 @@ Each folder in `priv/themes` is a theme: a `theme.yml` and its wallpapers. To ma
 
 The tests check that the text of every theme is readable. In pages, use the colors of the theme, such as `text-ink` and `bg-surface`, and not fixed ones like `text-white`. They are in `assets/tailwind.config.js`.
 
+## Widgets
+
+The parts of the home screen are widgets, which can be moved, removed and added with its Edit button. Each is a module in `lib/host_web/widgets`. A new one also goes in the list of `HostWeb.Widget`, and in the default layout of `Host.Home`.
+
 ## App store
 
 The apps in the store are the folders in `priv/catalog`. Each has an `app.yml` that describes the app, and a `docker-compose.yml` that runs it with these variables:
