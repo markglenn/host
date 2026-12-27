@@ -13,8 +13,18 @@ defmodule Host.Apps.Operation do
   alias Host.Apps.App
 
   @type progress :: %{
-          action: :install | :uninstall | :connect | :update | :access,
-          step: :preparing | :downloading | :starting | :removing | :restarting,
+          optional(:bytes) => non_neg_integer(),
+          action: :install | :uninstall | :connect | :update | :access | :backup | :restore,
+          step:
+            :preparing
+            | :downloading
+            | :starting
+            | :removing
+            | :restarting
+            | :stopping
+            | :saving
+            | :checking
+            | :restoring,
           percent: 0..100 | nil
         }
 

@@ -127,11 +127,19 @@ The store also has the images of [LinuxServer.io](https://www.linuxserver.io) th
 
 Folders can be picked inside the home folder of the user that runs Host, `/mnt`, `/media`, `/run/media` and `/srv`. In a container, that is the home folder of every user, and the folders that were shared one by one. More places can be added in the settings. In production, `FOLDER_ROOTS` replaces the ones that are always there, separated by colons. Hidden folders can't be picked. Apps run as the same user as Host, so they can use the same files.
 
-Installed apps are updated from the store, to the version in the catalog. An update can't be undone once the app has started, as it may have changed its data. So don't raise the major version of a database in `priv/catalog`: most can't read the data of an older one. Set `major_steps: true` for an app that can't skip a major version, and `changes_url` to link to its release notes.
+Installed apps are updated from the store, to the version in the catalog. An update can only be undone with a [backup](#backups) once the app has started, as it may have changed its data. So don't raise the major version of a database in `priv/catalog`: most can't read the data of an older one. Set `major_steps: true` for an app that can't skip a major version, and `changes_url` to link to its release notes.
 
 Containers are named by their `host.name` label. Add `host.helper: "true"` to those that shouldn't be on the home screen, such as a database. Keep data in named volumes, so it can be kept when the app is uninstalled.
 
 Installed apps are in `apps_dev` in development. In production they are in `apps` next to the database, or in `APPS_PATH`. Apps can only be opened from the machine itself, unless that is changed in the settings. `APPS_BIND` is what is used until then. Host has no login yet, so don't expose it to a network you don't trust.
+
+### Backups
+
+An app's page in the store can back it up, and go back to a backup. A backup has the app's volumes, its settings and its version. It doesn't have the folders that you connected. The app is stopped while its volumes are copied, as a copy of a database that is in use may not work.
+
+Restoring first makes a backup of how the app is now, and goes back to that when something fails. Only the last of those is kept. Backups stay when an app is uninstalled, and restoring one installs it again.
+
+Backups are in `backups` next to the database, or in `BACKUPS_PATH`, and in `data/backups` in development. Each is a folder that you can copy to another disk or machine, with the volumes as `.tar.gz` files. They also have the app's passwords, so keep them private. A backup on the same disk doesn't help when that disk breaks.
 
 ## Learn more
 

@@ -3,7 +3,8 @@ defmodule Host.FakeDocker do
   A Docker for tests that aren't async, as it is used by the whole app.
 
   The function gets the method and path of a request, and returns the status and
-  body of the response. The test also receives `{:docker, method, path}`.
+  body of the response, which is `{:raw, body}` when it isn't JSON. The test also
+  receives `{:docker, method, path}`, and `{:docker_upload, path, body}` for a file.
   """
   import ExUnit.Callbacks
 
@@ -33,14 +34,21 @@ defmodule Host.FakeDocker do
     accept(listener, respond, test)
   end
 
-  # Requests are small enough to arrive in one piece, and their body isn't used
+  # Requests are small enough to arrive in one piece, except for uploads
   defp serve(conn, respond, test) do
     with {:ok, request} <- :gen_tcp.recv(conn, 0) do
       [method, path | _] = String.split(request, " ")
       send(test, {:docker, method, path})
+      if method == "PUT", do: send(test, {:docker_upload, path, upload(conn, request)})
 
       {status, body} = respond.(method, path)
-      body = if body == "", do: "", else: Jason.encode!(body)
+
+      body =
+        case body do
+          "" -> ""
+          {:raw, body} -> body
+          body -> Jason.encode!(body)
+        end
 
       :gen_tcp.send(
         conn,
@@ -49,6 +57,29 @@ defmodule Host.FakeDocker do
       )
 
       :gen_tcp.close(conn)
+    end
+  end
+
+  defp upload(conn, request) do
+    if String.ends_with?(request, "\r\n0\r\n\r\n") do
+      [_headers, chunks] = String.split(request, "\r\n\r\n", parts: 2)
+      join_chunks(chunks)
+    else
+      {:ok, more} = :gen_tcp.recv(conn, 0)
+      upload(conn, request <> more)
+    end
+  end
+
+  defp join_chunks(chunks) do
+    [size, rest] = String.split(chunks, "\r\n", parts: 2)
+
+    case String.to_integer(size, 16) do
+      0 ->
+        ""
+
+      size ->
+        <<chunk::binary-size(^size), "\r\n", rest::binary>> = rest
+        chunk <> join_chunks(rest)
     end
   end
 end

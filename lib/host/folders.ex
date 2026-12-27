@@ -271,26 +271,22 @@ defmodule Host.Folders do
     in_root? and not in_data_dir?(real)
   end
 
-  # Has the passwords of the installed apps
-  defp in_data_dir?(real) do
-    case data_dir() do
-      {:ok, data_dir} -> Machine.relative(real, data_dir) != nil
-      _ -> false
-    end
-  end
+  # Have the passwords of the installed apps
+  defp in_data_dir?(real), do: Enum.any?(data_dirs(), &(Machine.relative(real, &1) != nil))
 
-  defp has_data_dir?(path) do
-    case data_dir() do
-      {:ok, data_dir} -> Machine.relative(data_dir, path) != nil
-      _ -> false
-    end
-  end
+  defp has_data_dir?(path), do: Enum.any?(data_dirs(), &(Machine.relative(&1, path) != nil))
 
-  defp data_dir do
-    with {:ok, path} <- Machine.real(Application.fetch_env!(:host, Host.Apps)[:data_dir]),
-         # It doesn't exist until the first app is installed
-         {:error, _reason} <- resolve(path),
-         do: {:ok, path}
+  defp data_dirs do
+    config = Application.fetch_env!(:host, Host.Apps)
+
+    for path <- [config[:data_dir], config[:backups_dir]],
+        {:ok, path} <- [Machine.real(path)] do
+      # They don't exist until the first app is installed or backed up
+      case resolve(path) do
+        {:ok, real} -> real
+        {:error, _reason} -> path
+      end
+    end
   end
 
   defp dir?(path) do

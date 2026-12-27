@@ -122,4 +122,36 @@ defmodule HostWeb.StoreLiveTest do
   test "goes to the store for an unknown app", %{conn: conn} do
     assert {:error, {:live_redirect, %{to: "/store"}}} = live(conn, ~p"/store/unknown")
   end
+
+  test "backs up an app, and restores it after it was uninstalled", %{conn: conn} do
+    dir = Application.fetch_env!(:host, Apps)[:backups_dir]
+    File.rm_rf!(dir)
+    on_exit(fn -> File.rm_rf!(dir) end)
+
+    # An app without volumes or containers
+    Host.FakeDocker.start(fn
+      "GET", "/volumes" <> _ -> {200, %{Volumes: []}}
+      "GET", "/containers/json" <> _ -> {200, []}
+    end)
+
+    {:ok, view, _html} = live(conn, ~p"/store/working")
+    refute has_element?(view, "#backups")
+    view |> element("button", "Install") |> render_click()
+    assert_receive {:app_finished, "working", :install, :ok}, 5_000
+
+    view |> element("button", "Back up now") |> render_click()
+    assert_receive {:app_finished, "working", :backup, :ok}, 5_000
+    assert has_element?(view, "#backups li", "Version 1.0, less than 1 MB")
+
+    :ok = Apps.uninstall("working", delete_data: true)
+    assert_receive {:app_finished, "working", :uninstall, :ok}, 5_000
+    view |> element("#backups button", "Restore") |> render_click()
+    assert has_element?(view, "#backups li", "is installed again")
+    view |> element("button", "Restore this backup") |> render_click()
+    assert_receive {:app_finished, "working", :restore, :ok}, 5_000
+    assert has_element?(view, "button", "Uninstall")
+
+    view |> element("#backups button", "Delete") |> render_click()
+    refute has_element?(view, "#backups li")
+  end
 end

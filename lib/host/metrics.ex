@@ -72,6 +72,17 @@ defmodule Host.Metrics do
     end
   end
 
+  @doc """
+  The usage of the disk that a path is on.
+  """
+  @spec disk(Path.t()) :: usage() | nil
+  def disk(path) do
+    case System.cmd("df", ["-Pk", path], stderr_to_stdout: true) do
+      {output, 0} -> parse_storage(output)
+      _ -> nil
+    end
+  end
+
   defp storage do
     root =
       case Host.Machine.local("/") do
@@ -80,10 +91,7 @@ defmodule Host.Metrics do
         :error -> "/"
       end
 
-    case System.cmd("df", ["-Pk", root], stderr_to_stdout: true) do
-      {output, 0} -> parse_storage(output)
-      _ -> nil
-    end
+    disk(root)
   end
 
   defp read(path, parser) do

@@ -28,6 +28,9 @@ defmodule Host.Docker.Client do
   # The terminal in the browser keeps 1000 lines of history
   @log_tail 1000
 
+  # Docker can be busy for a while with a large file
+  @archive_options [receive_timeout: :timer.minutes(10)]
+
   @middleware [{Tesla.Middleware.BaseUrl, "http://localhost"}, Tesla.Middleware.JSON]
 
   @spec socket_path() :: String.t()
@@ -194,6 +197,106 @@ defmodule Host.Docker.Client do
   end
 
   @doc """
+  The volumes that Compose made for a project.
+  """
+  @spec list_volumes(String.t()) :: {:ok, [map()]} | {:error, String.t()}
+  def list_volumes(project) do
+    filters = Jason.encode!(%{label: ["com.docker.compose.project=#{project}"]})
+
+    case Tesla.get(client(), "/volumes", query: [filters: filters]) do
+      {:ok, %{status: 200, body: %{"Volumes" => volumes}}} -> {:ok, volumes || []}
+      response -> failure(response)
+    end
+  end
+
+  @spec create_volume(map()) :: :ok | {:error, String.t()}
+  def create_volume(params), do: client() |> Tesla.post("/volumes/create", params) |> result()
+
+  @spec delete_volume(String.t()) :: :ok | {:error, String.t()}
+  def delete_volume(name), do: client() |> Tesla.delete("/volumes/#{name}") |> result()
+
+  @spec create_container(String.t(), map()) :: {:ok, Container.id()} | {:error, String.t()}
+  def create_container(name, params) do
+    case Tesla.post(client(), "/containers/create", params, query: [name: name]) do
+      {:ok, %{status: 201, body: %{"Id" => id}}} -> {:ok, id}
+      response -> failure(response)
+    end
+  end
+
+  @doc """
+  Deletes a container with its unnamed volumes, if it is there.
+  """
+  @spec delete_container(String.t()) :: :ok | {:error, String.t()}
+  def delete_container(name) do
+    case Tesla.delete(client(), "/containers/#{name}", query: [force: true, v: true]) do
+      {:ok, %{status: 404}} -> :ok
+      response -> result(response)
+    end
+  end
+
+  @doc """
+  Reads a folder of a container as a tar archive, which can be a large one.
+
+  Calls `fun` with each part and `acc`. It returns `{:cont, acc}`, or
+  `{:halt, acc}` to stop. Docker waits for it, so only a part is in memory.
+  """
+  @spec read_archive(Container.id(), Path.t(), acc, (binary(), acc ->
+                                                       {:cont, acc} | {:halt, acc})) ::
+          {:ok, acc} | {:error, String.t()}
+        when acc: any()
+  def read_archive(container_id, path, acc, fun) do
+    request = archive_request(:get, container_id, [path: path], nil)
+
+    handle = fn
+      {:status, status}, {_status, body, acc} ->
+        {:cont, {status, body, acc}}
+
+      {:data, data}, {200, body, acc} ->
+        with({next, acc} <- fun.(data, acc), do: {next, {200, body, acc}})
+
+      {:data, data}, {status, body, acc} ->
+        {:cont, {status, body <> data, acc}}
+
+      _other, state ->
+        {:cont, state}
+    end
+
+    case Finch.stream_while(request, Host.Finch, {nil, "", acc}, handle, @archive_options) do
+      {:ok, {200, _body, acc}} -> {:ok, acc}
+      {:ok, {_status, body, _acc}} -> archive_error(body)
+      {:error, reason, _acc} -> {:error, error_message(reason)}
+    end
+  end
+
+  @doc """
+  Extracts a tar archive in a folder of a container, keeping the owners of files.
+  """
+  @spec write_archive(Container.id(), Path.t(), Enumerable.t()) :: :ok | {:error, String.t()}
+  def write_archive(container_id, path, body) do
+    query = [path: path, copyUIDGID: true]
+    request = archive_request(:put, container_id, query, {:stream, body})
+
+    case Finch.request(request, Host.Finch, @archive_options) do
+      {:ok, %{status: 200}} -> :ok
+      {:ok, %{body: body}} -> archive_error(body)
+      {:error, reason} -> {:error, error_message(reason)}
+    end
+  end
+
+  defp archive_request(method, container_id, query, body) do
+    url = "http://localhost/containers/#{container_id}/archive?#{URI.encode_query(query)}"
+    headers = [{"content-type", "application/x-tar"}]
+    Finch.build(method, url, headers, body, unix_socket: socket_path())
+  end
+
+  defp archive_error(body) do
+    case Jason.decode(body) do
+      {:ok, error} -> {:error, error_message(error)}
+      {:error, _reason} -> {:error, error_message(:unexpected_response)}
+    end
+  end
+
+  @doc """
   Describes an error for the user: the body of a response, or why there was none.
   """
   @spec error_message(any()) :: String.t()
@@ -212,6 +315,11 @@ defmodule Host.Docker.Client do
   defp result({:ok, %{body: %{"message" => _} = body}}), do: {:error, error_message(body)}
   defp result({:ok, _response}), do: {:error, error_message(:unexpected_response)}
   defp result({:error, reason}), do: {:error, error_message(reason)}
+
+  # For when something else than `:ok` was expected
+  defp failure(response) do
+    with :ok <- result(response), do: {:error, error_message(:unexpected_response)}
+  end
 
   defp client do
     Tesla.client(

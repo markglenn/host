@@ -37,7 +37,7 @@ NEXT
 5. App backups
    - Save an app's volumes and its folder (docker-compose.yml, .env, app.yml)
    - Back up automatically before each update, as updates can't be undone
-   - "Back up now" and "Restore" buttons
+   - "Back up now" and "Restore" buttons (done)
    - Choose where backups are stored, and how many to keep
    - Leave out connected folders, such as /mnt/music, and say so
    - Stop the app while it is copied, so that its database is consistent

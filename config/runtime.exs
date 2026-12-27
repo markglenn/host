@@ -34,6 +34,8 @@ if config_env() == :prod do
 
   config :host, Host.Apps,
     data_dir: System.get_env("APPS_PATH") || Path.join(Path.dirname(database_path), "apps"),
+    backups_dir:
+      System.get_env("BACKUPS_PATH") || Path.join(Path.dirname(database_path), "backups"),
     bind: System.get_env("APPS_BIND") || "127.0.0.1"
 
   # Set in the image

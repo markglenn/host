@@ -2,10 +2,11 @@ defmodule HostWeb.StoreLive.Index do
   use HostWeb, :live_view
 
   import HostWeb.AppIcon
-  import HostWeb.ContainerLive.Components, only: [app_url: 2]
+  import HostWeb.ContainerLive.Components, only: [app_url: 2, format_bytes: 1]
 
   alias Host.Apps
   alias Host.Apps.App
+  alias Host.Apps.Backup
   alias Host.Apps.Mounts
   alias Host.Containers.Container
   alias HostWeb.ContainerLive.Actions
@@ -25,6 +26,8 @@ defmodule HostWeb.StoreLive.Index do
        operations: Apps.list_operations(),
        errors: %{},
        confirm_uninstall: false,
+       confirm_restore: nil,
+       backups: [],
        show_password: false,
        mounts: %{},
        picking: nil,
@@ -42,12 +45,13 @@ defmodule HostWeb.StoreLive.Index do
         host: URI.parse(uri).host,
         selected_id: params["id"],
         confirm_uninstall: false,
+        confirm_restore: nil,
         show_password: false
       )
 
     if params["id"] && is_nil(selected(socket.assigns)),
       do: {:noreply, push_patch(socket, to: ~p"/store")},
-      else: {:noreply, load_mounts(socket)}
+      else: {:noreply, socket |> load_mounts() |> load_backups()}
   end
 
   @impl true
@@ -98,6 +102,29 @@ defmodule HostWeb.StoreLive.Index do
      |> put_result(id, Apps.uninstall(id, delete_data: data == "delete"))}
   end
 
+  def handle_event("backup", %{"id" => id}, socket),
+    do: {:noreply, socket |> clear_error(id) |> put_result(id, Apps.backup(id))}
+
+  def handle_event("confirm-restore", %{"backup" => backup}, socket),
+    do: {:noreply, assign(socket, :confirm_restore, backup)}
+
+  def handle_event("cancel-restore", _params, socket),
+    do: {:noreply, assign(socket, :confirm_restore, nil)}
+
+  def handle_event("restore", %{"id" => id, "backup" => backup}, socket) do
+    {:noreply,
+     socket
+     |> clear_error(id)
+     |> assign(:confirm_restore, nil)
+     |> put_result(id, Apps.restore(id, backup))
+     |> load_backups()}
+  end
+
+  def handle_event("delete-backup", %{"id" => id, "backup" => backup}, socket) do
+    Apps.delete_backup(id, backup)
+    {:noreply, load_backups(socket)}
+  end
+
   def handle_event("show-password", _params, socket),
     do: {:noreply, assign(socket, :show_password, true)}
 
@@ -106,7 +133,12 @@ defmodule HostWeb.StoreLive.Index do
     do: {:noreply, update(socket, :operations, &Map.put(&1, id, progress))}
 
   def handle_info({:app_finished, id, _action, result}, socket) do
-    socket = socket |> update(:operations, &Map.delete(&1, id)) |> load_apps() |> Actions.load()
+    socket =
+      socket
+      |> update(:operations, &Map.delete(&1, id))
+      |> load_apps()
+      |> load_backups()
+      |> Actions.load()
 
     case result do
       :ok ->
@@ -187,6 +219,11 @@ defmodule HostWeb.StoreLive.Index do
     if app = installed[id], do: Apps.connected_folders(app), else: %{}
   end
 
+  defp load_backups(%{assigns: %{selected_id: nil}} = socket), do: assign(socket, :backups, [])
+
+  defp load_backups(%{assigns: %{selected_id: id}} = socket),
+    do: assign(socket, :backups, Apps.list_backups(id))
+
   defp put_result(socket, _id, :ok), do: socket
 
   defp put_result(socket, id, {:error, message}) when is_binary(message),
@@ -227,6 +264,8 @@ defmodule HostWeb.StoreLive.Index do
         container={container(@containers, @selected)}
         host={@host}
         confirm_uninstall={@confirm_uninstall}
+        confirm_restore={@confirm_restore}
+        backups={@backups}
         show_password={@show_password}
         mounts={@mounts}
       />
@@ -331,6 +370,8 @@ defmodule HostWeb.StoreLive.Index do
   attr :container, :any, required: true
   attr :host, :string, required: true
   attr :confirm_uninstall, :boolean, required: true
+  attr :confirm_restore, :string, required: true
+  attr :backups, :list, required: true
   attr :show_password, :boolean, required: true
   attr :mounts, :map, required: true
 
@@ -413,7 +454,7 @@ defmodule HostWeb.StoreLive.Index do
       <div class="min-w-0 flex-[1_1_300px]">
         <h2 class="font-semibold">Version {new.version} is available</h2>
         <p :if={status == :available} class="mt-1 max-w-[70ch] text-soft">
-          Your settings, folders and data are kept. You can't go back to version {@installed.version} afterwards, so make a backup first of data you can't lose.
+          Your settings, folders and data are kept. You can only go back to version {@installed.version} with a backup, so make one first.
         </p>
         <p :if={status == :blocked} class="mt-1 max-w-[70ch] text-soft">
           You have version {@installed.version}. {@app.name} can't skip a major version, so the
@@ -441,8 +482,8 @@ defmodule HostWeb.StoreLive.Index do
     >
       <h2 class="font-semibold">Uninstall {@app.name}?</h2>
       <p class="mt-1 text-soft">
-        If you keep its data, it is there again when you reinstall the app. Deleted data can't be restored.
-        Folders that you connected are never deleted.
+        If you keep its data, it is there again when you reinstall the app. Deleted data is gone, except for what is in its backups.
+        Those are kept, and folders that you connected are never deleted.
       </p>
       <div class="mt-4 flex flex-wrap gap-2">
         <.button type="button" phx-click="uninstall" phx-value-id={@app.id} phx-value-data="keep">
@@ -539,6 +580,89 @@ defmodule HostWeb.StoreLive.Index do
       </.button>
     </section>
 
+    <section :if={@installed || @backups != []} id="backups" class="card px-5 py-4">
+      <div class="flex flex-wrap items-center gap-x-5 gap-y-3">
+        <div class="min-w-0 flex-[1_1_300px]">
+          <h2 class="font-semibold">Backups</h2>
+          <p class="mt-1 max-w-[70ch] text-soft">
+            A backup has the data, settings and version of {@app.name}. {@app.name} stops while one is made.
+            <span :if={(@installed || @app).folders != []}>
+              Folders that you connected aren't in it.
+            </span>
+          </p>
+        </div>
+        <.button
+          :if={@installed && !@operation}
+          type="button"
+          variant="secondary"
+          phx-click="backup"
+          phx-value-id={@app.id}
+        >
+          Back up now
+        </.button>
+      </div>
+      <ul :if={@backups != []} class="mt-3 divide-y divide-ink/10">
+        <li :for={backup <- @backups} id={"backup-#{backup.id}"} class="py-2">
+          <div class="flex flex-wrap items-center gap-x-5 gap-y-1">
+            <div class="min-w-0 flex-[1_1_240px]">
+              <time
+                id={"backup-time-#{backup.id}"}
+                phx-hook="LocalTimeHook"
+                phx-update="ignore"
+                datetime={DateTime.to_iso8601(backup.made_at)}
+              >
+                {Calendar.strftime(backup.made_at, "%Y-%m-%d %H:%M UTC")}
+              </time>
+              <p class="text-sm text-soft">
+                Version {backup.version}, {backup_size(backup)}{if backup.kind == :restore,
+                  do: ", made before restoring"}
+              </p>
+            </div>
+            <span :if={!@operation && @confirm_restore != backup.id} class="flex gap-2">
+              <.button
+                type="button"
+                variant="secondary"
+                phx-click="confirm-restore"
+                phx-value-backup={backup.id}
+              >
+                Restore
+              </.button>
+              <.button
+                type="button"
+                variant="secondary"
+                phx-click="delete-backup"
+                phx-value-id={@app.id}
+                phx-value-backup={backup.id}
+                data-confirm="Delete this backup? It can't be brought back."
+              >
+                Delete
+              </.button>
+            </span>
+          </div>
+          <div :if={!@operation && @confirm_restore == backup.id} class="pb-2 pt-1">
+            <p class="max-w-[70ch]">
+              <%= if @installed do %>
+                {@app.name} goes back to how it was then. What changed since is replaced, but is backed up first.
+              <% else %>
+                {@app.name} is installed again, as it was then.
+              <% end %>
+            </p>
+            <div class="mt-3 flex flex-wrap gap-2">
+              <.button
+                type="button"
+                phx-click="restore"
+                phx-value-id={@app.id}
+                phx-value-backup={backup.id}
+              >
+                Restore this backup
+              </.button>
+              <.button type="button" variant="secondary" phx-click="cancel-restore">Cancel</.button>
+            </div>
+          </div>
+        </li>
+      </ul>
+    </section>
+
     <p :if={@app.description} class="max-w-[70ch] text-base">{@app.description}</p>
     <p class="text-soft">
       Version {(@installed || @app).version}
@@ -565,9 +689,20 @@ defmodule HostWeb.StoreLive.Index do
     """
   end
 
+  defp backup_size(backup) do
+    case Backup.size(backup) do
+      size when size < 1_000_000 -> "less than 1 MB"
+      size -> format_bytes(size)
+    end
+  end
+
   defp progress_text(%{step: :preparing}), do: "Preparing…"
   defp progress_text(%{step: :downloading, percent: percent}), do: "Downloading… #{percent}%"
   defp progress_text(%{step: :starting}), do: "Starting…"
   defp progress_text(%{step: :restarting}), do: "Restarting…"
+  defp progress_text(%{step: :stopping}), do: "Stopping…"
+  defp progress_text(%{step: :saving, bytes: bytes}), do: "Backing up… #{format_bytes(bytes)}"
+  defp progress_text(%{step: :checking}), do: "Checking the backup…"
+  defp progress_text(%{step: :restoring, percent: percent}), do: "Restoring… #{percent}%"
   defp progress_text(%{step: :removing}), do: "Uninstalling…"
 end

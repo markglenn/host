@@ -21,7 +21,8 @@ config :host, Host.Apps,
   linuxserver_url: nil,
   linuxserver_cache: Path.expand("../test/support/linuxserver.json", __DIR__),
   catalog_dir: Path.expand("../test/support/catalog", __DIR__),
-  data_dir: Path.expand("../tmp/test_apps#{System.get_env("MIX_TEST_PARTITION")}", __DIR__)
+  data_dir: Path.expand("../tmp/test_apps#{System.get_env("MIX_TEST_PARTITION")}", __DIR__),
+  backups_dir: Path.expand("../tmp/test_backups#{System.get_env("MIX_TEST_PARTITION")}", __DIR__)
 
 # We don't run a server during test. If one is required,
 # you can enable the server option below.

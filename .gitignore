@@ -42,6 +42,9 @@ npm-debug.log
 # Apps installed from the store in development
 /apps_dev/
 
+# Their backups
+/data/backups/
+
 /tasks.txt
 
 /example

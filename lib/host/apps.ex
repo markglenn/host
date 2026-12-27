@@ -13,12 +13,14 @@ defmodule Host.Apps do
   require Logger
 
   alias Host.Apps.App
+  alias Host.Apps.Backup
   alias Host.Apps.Compose
   alias Host.Apps.LinuxServer
   alias Host.Apps.Mounts
   alias Host.Apps.Operation
   alias Host.Containers
   alias Host.Containers.Container
+  alias Host.Docker.Client
   alias Host.Folders
   alias Host.Machine
   alias Host.Settings
@@ -246,6 +248,335 @@ defmodule Host.Apps do
     ["up", if(stopped?(id), do: "--no-start", else: "--detach"), "--remove-orphans"]
   end
 
+  @doc """
+  The backups of an app, with the newest first. They are kept when it is uninstalled.
+  """
+  @spec list_backups(App.id()) :: [Backup.t()]
+  defdelegate list_backups(id), to: Backup, as: :list
+
+  @doc """
+  Backs up an installed app in the background: its data, settings and version.
+
+  The app is stopped in the meantime, as a copy of files that are being changed
+  may be useless. Connected folders aren't part of the backup.
+  """
+  @spec backup(App.id()) :: :ok | {:error, :busy | :not_found}
+  def backup(id) do
+    if app = find(list_installed(), id) do
+      progress = %{action: :backup, step: :stopping, percent: nil}
+
+      Operation.start(id, progress, fn report ->
+        with {:ok, _backup} <- make_backup(app, :manual, true, &report.(Map.merge(progress, &1))),
+             do: :ok
+      end)
+    else
+      {:error, :not_found}
+    end
+  end
+
+  @doc """
+  Goes back to a backup in the background, also when the app was uninstalled.
+
+  The current state is backed up first. The app keeps its address, port and
+  connected folders, as those are about this machine.
+  """
+  @spec restore(App.id(), Backup.id()) :: :ok | {:error, :busy | :not_found}
+  def restore(id, backup_id) do
+    if backup = Backup.get(id, backup_id) do
+      progress = %{action: :restore, step: :checking, percent: nil}
+
+      Operation.start(id, progress, fn report ->
+        run_restore(backup, &report.(Map.merge(progress, &1)))
+      end)
+    else
+      {:error, :not_found}
+    end
+  end
+
+  @doc """
+  Deletes a backup, unless something is being done with the app.
+  """
+  @spec delete_backup(App.id(), Backup.id()) :: :ok | {:error, :busy | :not_found}
+  def delete_backup(id, backup_id) do
+    cond do
+      is_map_key(list_operations(), id) -> {:error, :busy}
+      backup = Backup.get(id, backup_id) -> Backup.delete(backup)
+      true -> {:error, :not_found}
+    end
+  end
+
+  @doc """
+  Continues what was interrupted when Host was stopped, as it leaves apps stopped
+  or without their data.
+  """
+  @spec resume_interrupted() :: :ok
+  def resume_interrupted do
+    Enum.each(Backup.list_interrupted(), fn
+      {id, {:backup, running?}} ->
+        Logger.warning("Host was stopped while it made a backup of #{id}")
+        progress = %{action: :backup, step: :starting, percent: nil}
+
+        Operation.start(id, progress, fn _report ->
+          with :ok <- if(running?, do: compose(id, read_variables(id), ["start"]), else: :ok),
+               do: Backup.discard(id)
+        end)
+
+      {id, {:restore, restoring}} ->
+        Logger.warning("Host was stopped while it restored a backup of #{id}")
+        progress = %{action: :restore, step: :restoring, percent: 0}
+
+        Operation.start(id, progress, fn report ->
+          backup = Backup.get(id, restoring["backup"])
+          safety = Backup.get(id, restoring["safety"])
+          report = &report.(Map.merge(progress, &1))
+
+          # Without Docker, this is tried again the next time
+          with {:ok, _running?} <- running?(id) do
+            if backup do
+              replace(backup, safety, restoring["running"], report)
+            else
+              Backup.delete_restoring(id)
+              {:error, "The backup is gone"}
+            end
+          end
+        end)
+    end)
+  end
+
+  defp make_backup(app, kind, restart?, report) do
+    id = app.id
+
+    with {:ok, running?} <- running?(id) do
+      variables = read_variables(id)
+      backup = Backup.start(app, kind, running?)
+
+      saved =
+        rescue_errors(fn ->
+          report.(%{step: :stopping})
+
+          with :ok <- if(running?, do: stop(id, variables), else: :ok),
+               save_report = &report.(%{step: :saving, bytes: &1}),
+               {:ok, backup} <- Backup.save(backup, app_dir(id), project(id), save_report),
+               # Such as with the button on another page
+               {:ok, false} <- running?(id) do
+            {:ok, backup}
+          else
+            {:ok, true} -> {:error, "#{app.name} was started while its backup was made"}
+            {:error, message} -> {:error, message}
+          end
+        end)
+
+      started =
+        if running? and (restart? or match?({:error, _}, saved)) do
+          report.(%{step: :starting})
+          compose(id, variables, ["start"])
+        else
+          :ok
+        end
+
+      case {saved, started} do
+        {{:ok, backup}, :ok} ->
+          {:ok, Backup.finish(backup)}
+
+        {{:ok, backup}, {:error, message}} ->
+          Backup.finish(backup)
+          {:error, "The backup was made, but #{app.name} didn't start again: #{message}"}
+
+        {{:error, message}, :ok} ->
+          Backup.discard(id)
+          {:error, message}
+
+        {{:error, message}, {:error, other}} ->
+          Backup.discard(id)
+          {:error, "#{message}. #{app.name} also didn't start again: #{other}"}
+      end
+    end
+  end
+
+  # A database gets some time to write everything
+  defp stop(id, variables), do: compose(id, variables, ["stop", "--timeout", "60"])
+
+  # Everything that can go wrong early is done before the app is touched
+  defp run_restore(%{app_id: id} = backup, report) do
+    report.(%{step: :checking})
+    installed = find(list_installed(), id)
+
+    with :ok <- Backup.verify(backup),
+         {:ok, running?} <- running?(id),
+         :ok <- validate_no_leftovers(id, installed),
+         report.(%{step: :downloading, percent: 0}),
+         :ok <- pull_backup(backup, &report.(%{step: :downloading, percent: &1})),
+         {:ok, safety} <- make_safety_backup(installed, report) do
+      Backup.put_restoring(id, %{
+        backup: backup.id,
+        safety: safety && safety.id,
+        running: running?
+      })
+
+      replace(backup, safety, running?, report)
+    end
+  end
+
+  # There is no backup to be made of this data, as the version it is from isn't
+  # known anymore. Installing the app again uses it.
+  defp validate_no_leftovers(id, nil) do
+    case Client.list_volumes(project(id)) do
+      {:ok, []} ->
+        :ok
+
+      {:ok, _volumes} ->
+        {:error,
+         "The data from before it was uninstalled is still there. Install the app first, so that data can be backed up before it is replaced"}
+
+      {:error, message} ->
+        {:error, message}
+    end
+  end
+
+  defp validate_no_leftovers(_id, _installed), do: :ok
+
+  # The image can be gone from the internet, but still be here
+  defp pull_backup(backup, report) do
+    path = Backup.files_path(backup)
+    pull(path, project(backup.app_id), read_env(path), ["pull", "--policy", "missing"], report)
+  end
+
+  defp make_safety_backup(nil, _report), do: {:ok, nil}
+  defp make_safety_backup(app, report), do: make_backup(app, :restore, false, report)
+
+  # From here on the app has no data until this is done, or undone
+  defp replace(%{app_id: id} = backup, safety, running?, report) do
+    result = rescue_errors(fn -> load_backup(backup, restored_files(backup), true, report) end)
+
+    result =
+      case {result, safety} do
+        {:ok, _safety} ->
+          # Only the last one is kept, as they would fill up the disk
+          for old <- Backup.list(id),
+              old.kind == :restore and old.id != (safety && safety.id) and old.id != backup.id,
+              do: Backup.delete(old)
+
+          :ok
+
+        {{:error, message}, nil} ->
+          compose(id, read_variables(id), ["down", "--volumes", "--remove-orphans"])
+          File.rm_rf!(app_dir(id))
+          {:error, message}
+
+        {{:error, message}, safety} ->
+          undo = fn ->
+            load_backup(safety, read_files(Backup.files_path(safety)), running?, report)
+          end
+
+          case rescue_errors(undo) do
+            :ok ->
+              Backup.delete(safety)
+              {:error, "#{message}. Everything was put back as it was"}
+
+            {:error, other} ->
+              {:error,
+               "#{message}. Going back also failed: #{other}. The backup from before restoring still has your data"}
+          end
+      end
+
+    Backup.delete_restoring(id)
+    result
+  end
+
+  defp load_backup(%{app_id: id} = backup, files, start?, report) do
+    path = app_dir(id)
+    report.(%{step: :restoring, percent: 0})
+
+    with :ok <- remove_containers(id),
+         :ok <- Backup.load(backup, project(id), &report.(%{step: :restoring, percent: &1})) do
+      File.mkdir_p!(path)
+      write_private!(Path.join(path, ".env"), files.env)
+      File.write!(compose_path(id), files.compose)
+      File.write!(Path.join(path, App.manifest()), files.manifest)
+
+      report.(%{step: :starting, percent: nil})
+      up = if start?, do: "--detach", else: "--no-start"
+      compose(id, read_variables(id), ["up", up, "--remove-orphans"])
+    end
+  end
+
+  defp remove_containers(id) do
+    if File.exists?(compose_path(id)),
+      do: compose(id, read_variables(id), ["down", "--remove-orphans"]),
+      else: :ok
+  end
+
+  defp read_files(path) do
+    %{
+      env: File.read!(Path.join(path, ".env")),
+      compose: File.read!(Path.join(path, "docker-compose.yml")),
+      manifest: File.read!(Path.join(path, App.manifest()))
+    }
+  end
+
+  # The passwords have to be those of the data. The rest is about this machine,
+  # which may have changed since the backup.
+  defp restored_files(%{app_id: id} = backup) do
+    path = Backup.files_path(backup)
+    files = read_files(path)
+    variables = read_env(path)
+
+    kept =
+      case Map.take(read_variables(id), ["APP_BIND", "APP_PORT"]) do
+        kept when map_size(kept) == 2 ->
+          kept
+
+        _ ->
+          {port, ""} = Integer.parse(variables["APP_PORT"])
+          %{"APP_BIND" => access(), "APP_PORT" => to_string(free_port(port))}
+      end
+
+    {:ok, app} = App.read(path)
+
+    compose =
+      if app.folders == [],
+        do: files.compose,
+        else: Mounts.connect(files.compose, app.folders, restored_folders(id, files.compose))
+
+    %{files | env: encode_variables(Map.merge(variables, kept)), compose: compose}
+  end
+
+  defp restored_folders(id, compose) do
+    case File.read(compose_path(id)) do
+      {:ok, current} ->
+        Mounts.connected(current)
+
+      # The app wouldn't start with a folder that is gone
+      {:error, _reason} ->
+        for {target, path} <- Mounts.connected(compose),
+            {:ok, real} <- [Folders.validate(path)],
+            into: %{},
+            do: {target, real}
+    end
+  end
+
+  defp running?(id) do
+    case Containers.fetch_containers() do
+      {:ok, containers} ->
+        {:ok,
+         Enum.any?(
+           containers,
+           &(&1.compose_project == project(id) and Container.state(&1) != :stopped)
+         )}
+
+      {:error, reason} ->
+        {:error, Client.error_message(reason)}
+    end
+  end
+
+  defp rescue_errors(fun) do
+    fun.()
+  rescue
+    error ->
+      Logger.error(Exception.format(:error, error, __STACKTRACE__))
+      {:error, Exception.message(error)}
+  end
+
   defp run_connect(app, mounts) do
     previous = File.read!(compose_path(app.id))
     variables = read_variables(app.id)
@@ -372,12 +703,15 @@ defmodule Host.Apps do
 
   # The layers are all known early on, but their sizes only once they start
   # downloading. So every layer counts the same.
-  defp pull(id, variables, report) do
+  defp pull(id, variables, report),
+    do: pull(app_dir(id), project(id), variables, ["pull"], report)
+
+  defp pull(path, project, variables, args, report) do
     layers = :ets.new(:layers, [:private])
     highest = :counters.new(1, [])
 
     try do
-      compose(id, variables, ["pull"], fn
+      Compose.run(path, project, variables, args, fn
         %{"parent_id" => parent, "id" => layer} = event ->
           percent = if event["status"] == "Done", do: 100, else: event["percent"] || 0
           :ets.insert(layers, {{parent, layer}, percent})
@@ -399,8 +733,8 @@ defmodule Host.Apps do
     end
   end
 
-  defp compose(id, variables, args, fun \\ fn _event -> :ok end),
-    do: Compose.run(app_dir(id), project(id), variables, args, fun)
+  defp compose(id, variables, args),
+    do: Compose.run(app_dir(id), project(id), variables, args)
 
   # The secrets are derived, so they still fit data that was kept earlier
   defp variables(app) do
@@ -441,8 +775,10 @@ defmodule Host.Apps do
   defp encode_variables(variables),
     do: Enum.map(variables, fn {name, value} -> [name, "=", value, "\n"] end)
 
-  defp read_variables(id) do
-    case File.read(Path.join(app_dir(id), ".env")) do
+  defp read_variables(id), do: read_env(app_dir(id))
+
+  defp read_env(path) do
+    case File.read(Path.join(path, ".env")) do
       {:ok, text} ->
         for line <- String.split(text, "\n", trim: true),
             [name, value] <- [String.split(line, "=", parts: 2)],

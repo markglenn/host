@@ -22,6 +22,7 @@ defmodule Host.Application do
       {DynamicSupervisor, name: Host.Apps.Supervisor},
       {Task.Supervisor, name: Host.Apps.TaskSupervisor},
       Host.Apps.LinuxServer,
+      {Task, &Host.Apps.resume_interrupted/0},
       {Task.Supervisor, name: Host.Widgets.TaskSupervisor},
       Host.Widgets.Poller,
       {Host.Docker.EventWatcher, "/var/run/docker.sock"},
