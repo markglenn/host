@@ -52,6 +52,12 @@ defmodule Host.AppsTest do
   end
 
   test "only deletes the data when asked to", %{data_dir: data_dir} do
+    # Compose leaves a volume that the app doesn't use anymore
+    Host.FakeDocker.start(fn
+      "GET", "/volumes" <> _ -> {200, %{Volumes: [%{Name: "host-working_unused"}]}}
+      "DELETE", "/volumes/host-working_unused" -> {204, ""}
+    end)
+
     install("working")
     [app] = Apps.list_installed()
     login = Apps.login(app)
@@ -60,6 +66,8 @@ defmodule Host.AppsTest do
     assert_receive {:app_finished, "working", :uninstall, :ok}, 5_000
     assert Apps.list_installed() == []
     refute commands(data_dir, "working") =~ "--volumes"
+    assert commands(data_dir, "working") =~ "image rm working\n"
+    refute_received {:docker, "DELETE", _}
 
     # The data that was kept needs the same password
     install("working")
@@ -69,6 +77,20 @@ defmodule Host.AppsTest do
     assert :ok = Apps.uninstall("working", delete_data: true)
     assert_receive {:app_finished, "working", :uninstall, :ok}, 5_000
     assert commands(data_dir, "working") =~ "--volumes"
+    assert_received {:docker, "DELETE", "/volumes/host-working_unused"}
+  end
+
+  test "keeps an image that wasn't downloaded for the app", %{data_dir: data_dir} do
+    install("working")
+
+    File.write!(Path.join(data_dir, "working/docker-compose.yml"), """
+    services: {a: {image: mine, pull_policy: never}, b: {image: theirs}}
+    """)
+
+    assert :ok = Apps.uninstall("working")
+    assert_receive {:app_finished, "working", :uninstall, :ok}, 5_000
+    assert commands(data_dir, "working") =~ "image rm theirs\n"
+    refute commands(data_dir, "working") =~ "image rm mine"
   end
 
   test "picks another port when it is in use", %{data_dir: data_dir} do

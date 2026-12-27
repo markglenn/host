@@ -1196,7 +1196,8 @@ defmodule Host.Apps do
     app = find(list_installed(), id)
 
     with :ok <- compose(id, read_variables(id), args),
-         :ok <- if(delete_data? and app.source == :compose, do: delete_volumes(id), else: :ok) do
+         :ok <- if(delete_data?, do: delete_volumes(id), else: :ok) do
+      remove_images(id)
       if delete_data?, do: File.rm(kept_path(id)), else: write_kept!(app)
 
       if delete_data?,
@@ -1228,7 +1229,26 @@ defmodule Host.Apps do
   @spec kept_values?(App.id()) :: boolean()
   def kept_values?(id), do: File.exists?(kept_path(id))
 
-  # Those that were in the Compose file before it was changed
+  # Docker keeps those that another container uses. One that wasn't downloaded for
+  # the app, as its `pull_policy` says, may not be there to download again.
+  defp remove_images(id) do
+    case YamlElixir.read_from_file(compose_path(id)) do
+      {:ok, %{"services" => %{} = services}} ->
+        images =
+          for {_name, %{"image" => image} = service} <- services,
+              service["pull_policy"] in [nil, "always"],
+              uniq: true,
+              do: image
+
+        Enum.each(images, &Compose.remove_image(app_dir(id), &1))
+
+      _ ->
+        :ok
+    end
+  end
+
+  # Compose leaves those that the app doesn't use now, such as the one for a
+  # folder that was connected later, or that was in the file before it was changed
   defp delete_volumes(id) do
     with {:ok, volumes} <- Client.list_volumes(project(id)) do
       Enum.reduce_while(volumes, :ok, fn volume, :ok ->
