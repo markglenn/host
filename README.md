@@ -89,7 +89,18 @@ The tests check that the text of every theme is readable. In pages, use the colo
 
 ## Widgets
 
-The parts of the home screen are widgets, which can be moved, removed and added with its Edit button. Each is a module in `lib/host_web/widgets`. A new one also goes in the list of `HostWeb.Widget`, and in the default layout of `Host.Home`.
+The parts of the home screen are widgets, which can be moved, removed and added with its Edit button. Those that are part of Host are modules in `lib/host_web/widgets`. A new one also goes in the list of `HostWeb.Widget`, and in the default layout of `Host.Home`.
+
+The others show data from an app or a service, and are added with "New widget". Each folder in `priv/widgets` is one: a `widget.yml` without any code. To make one, copy a folder, and change its name and the `id`. It has:
+
+  * `size`: `small` or `wide`
+  * `settings`: what to ask for. The `type` is `text`, `number`, `url`, `secret` or `choice`, which also has `options`
+  * `fetch`: the `url` that answers with JSON, optionally with `headers` or `basic_auth`, and how often to ask with `every`, such as `5m`. Settings are used as `{id}`
+  * `show`: the only `type` is `number` for now. The `value` is where it is in the answer, such as `current.temperature`, with an optional `label` and `detail`. Instead of only a path, a value can have `path`, `format` (`bytes`), `decimals`, `before`, `after`, and `names` for texts in place of values
+
+The `url` starts with a server, or with a setting of type `url`. Host only contacts that server, shows it before the widget is added, and doesn't follow redirects. The settings are kept in the database, with the passwords as they are, so keep that file private.
+
+The weather comes from [Open-Meteo](https://open-meteo.com), which is free for non-commercial use.
 
 ## App store
 

@@ -9,7 +9,10 @@ defmodule HostWeb.HomeLive do
   alias Host.Clock
   alias Host.Home
   alias Host.Metrics
+  alias Host.Widgets
+  alias Host.Widgets.Poller
   alias HostWeb.ContainerLive.Actions
+  alias HostWeb.HomeLive.WidgetForm
   alias HostWeb.Widget
 
   @refresh_after :timer.seconds(3)
@@ -25,10 +28,14 @@ defmodule HostWeb.HomeLive do
       Process.send_after(self(), :refresh, 500)
     end
 
+    custom = if connected?(socket), do: Poller.watch(), else: Poller.views()
+
     {:ok,
      socket
      |> assign(
        active_tab: :home,
+       custom: custom,
+       form: nil,
        home: Home.layout(),
        editing: false,
        moved: nil,
@@ -62,7 +69,9 @@ defmodule HostWeb.HomeLive do
     do: {:noreply, assign(socket, editing: true, notice_id: nil, moved: nil)}
 
   def handle_event("done", _params, socket),
-    do: {:noreply, socket |> assign(:editing, false) |> Actions.load()}
+    do:
+      {:noreply,
+       socket |> assign(editing: false, form: nil, custom: Poller.views()) |> Actions.load()}
 
   def handle_event("reset", _params, socket),
     do: {:noreply, assign(socket, :home, Home.reset())}
@@ -79,6 +88,17 @@ defmodule HostWeb.HomeLive do
     {:noreply, change(socket, id, &Home.move(&1, area, index), "moved")}
   end
 
+  def handle_event("new-widget", _params, socket),
+    do: {:noreply, assign(socket, :form, %{instance: nil})}
+
+  def handle_event("configure", %{"id" => id}, socket) do
+    instance = Widgets.get(id)
+    {:noreply, assign(socket, :form, instance && %{instance: instance})}
+  end
+
+  def handle_event("close-widget-form", _params, socket),
+    do: {:noreply, assign(socket, :form, nil)}
+
   # The button that was used moves along, and would otherwise lose the focus
   def handle_event("shift", %{"id" => id, "direction" => direction}, socket)
       when direction in ["up", "down", "across"] do
@@ -91,7 +111,7 @@ defmodule HostWeb.HomeLive do
   end
 
   defp change(socket, id, fun, what),
-    do: assign(socket, home: fun.(id), moved: "#{Widget.name(id)} #{what}")
+    do: assign(socket, home: fun.(id), moved: "#{Widget.name(id, socket.assigns.custom)} #{what}")
 
   # A widget that is being dragged would jump back when the page is updated
   @impl true
@@ -103,6 +123,23 @@ defmodule HostWeb.HomeLive do
   def handle_info(message, %{assigns: %{editing: true}} = socket)
       when message == :containers_refresh or elem(message, 0) == :container_status_update,
       do: {:noreply, socket}
+
+  def handle_info({:widgets_changed, _custom}, %{assigns: %{editing: true}} = socket),
+    do: {:noreply, socket}
+
+  def handle_info({:widgets_changed, custom}, socket),
+    do: {:noreply, assign(socket, :custom, custom)}
+
+  def handle_info({:widget_saved, id}, socket) do
+    new? = socket.assigns.form && socket.assigns.form.instance == nil
+    socket = assign(socket, form: nil, custom: Poller.views())
+    {:noreply, if(new?, do: change(socket, id, &Home.add/1, "added"), else: socket)}
+  end
+
+  def handle_info({:widget_deleted, id}, socket) do
+    socket = change(socket, id, &Home.remove/1, "deleted")
+    {:noreply, assign(socket, form: nil, custom: Poller.views())}
+  end
 
   def handle_info({:home_changed, layout}, socket),
     do: {:noreply, assign(socket, :home, layout)}
@@ -150,7 +187,7 @@ defmodule HostWeb.HomeLive do
 
     ~H"""
     <main id="home" class="flex w-full max-w-[1180px] flex-1 flex-col gap-6 pt-6 text-base">
-      <.toolbar :if={@editing} unused={Home.unused(@home)} />
+      <.toolbar :if={@editing} unused={Home.unused(@home)} custom={@custom} />
       <p role="status" class="sr-only">{@editing && @moved}</p>
       <p :if={@home.main == [] and @home.side == [] and not @editing} class="glass px-6 py-5">
         There are no widgets here.
@@ -172,6 +209,8 @@ defmodule HostWeb.HomeLive do
             :for={id <- @home[area]}
             :if={@editing or Widget.available?(id, assigns)}
             id={id}
+            name={Widget.name(id, @custom)}
+            size={Widget.size(id, @custom)}
             editing={@editing}
           >
             <.widget
@@ -184,9 +223,12 @@ defmodule HostWeb.HomeLive do
               metrics={@metrics}
               cpu_history={@cpu_history}
               memory_history={@memory_history}
+              custom={@custom}
             />
             <p :if={not Widget.available?(id, assigns)} class="glass px-6 py-5">
-              {Widget.name(id)} can't be measured here
+              {Widget.name(id, @custom)} {if Widget.custom?(id),
+                do: "is gone",
+                else: "can't be measured here"}
             </p>
           </.item>
         </.area>
@@ -206,10 +248,12 @@ defmodule HostWeb.HomeLive do
     >
       <.notice :if={@notice} container={@notice} host={@host} />
     </div>
+    <.live_component :if={@form} module={WidgetForm} id="widget-form" instance={@form.instance} />
     """
   end
 
   attr :unused, :list, required: true
+  attr :custom, :map, required: true
 
   defp toolbar(assigns) do
     ~H"""
@@ -218,16 +262,19 @@ defmodule HostWeb.HomeLive do
       class="glass sticky top-4 z-20 flex flex-wrap items-center gap-x-6 gap-y-3 px-5 py-3"
     >
       <p class="min-w-0 flex-[1_1_220px] text-sm">Drag the widgets, or use their buttons.</p>
-      <div :if={@unused != []} class="flex flex-wrap items-center gap-2">
+      <div class="flex flex-wrap items-center gap-2">
         <.button
           :for={id <- @unused}
           type="button"
           variant="secondary"
           phx-click="add"
           phx-value-id={id}
-          aria-label={"Add #{Widget.name(id)}"}
+          aria-label={"Add #{Widget.name(id, @custom)}"}
         >
-          <.icon name="hero-plus-mini" /> {Widget.name(id)}
+          <.icon name="hero-plus-mini" /> {Widget.name(id, @custom)}
+        </.button>
+        <.button type="button" variant="secondary" phx-click="new-widget">
+          <.icon name="hero-plus-mini" /> New widget
         </.button>
       </div>
       <div class="flex gap-2">
@@ -263,6 +310,8 @@ defmodule HostWeb.HomeLive do
   end
 
   attr :id, :string, required: true
+  attr :name, :string, required: true
+  attr :size, :atom, required: true
   attr :editing, :boolean, required: true
   slot :inner_block, required: true
 
@@ -273,7 +322,7 @@ defmodule HostWeb.HomeLive do
       data-widget={@id}
       class={[
         "relative min-w-0",
-        Widget.size(@id) == :wide && "col-span-2",
+        @size == :wide && "col-span-2",
         @editing && "cursor-grab select-none"
       ]}
     >
@@ -283,23 +332,41 @@ defmodule HostWeb.HomeLive do
       <div
         :if={@editing}
         role="group"
-        aria-label={Widget.name(@id)}
+        aria-label={@name}
         class="absolute inset-0 flex items-center justify-center rounded-[calc(26px*var(--corner))] ring-1 ring-ink/40"
       >
-        <span class="toast flex p-0.5">
-          <.item_button id={@id} direction="up" icon="hero-arrow-up-mini" label="up" />
-          <.item_button id={@id} direction="down" icon="hero-arrow-down-mini" label="down" />
+        <span class="toast flex max-w-full p-0.5">
+          <.item_button id={@id} name={@name} direction="up" icon="hero-arrow-up-mini" label="up" />
           <.item_button
             id={@id}
+            name={@name}
+            direction="down"
+            icon="hero-arrow-down-mini"
+            label="down"
+          />
+          <.item_button
+            id={@id}
+            name={@name}
             direction="across"
             icon="hero-arrows-right-left-mini"
             label="to the other side"
           />
           <button
+            :if={Widget.custom?(@id)}
+            type="button"
+            phx-click="configure"
+            phx-value-id={@id}
+            aria-label={"Change #{@name}"}
+            title="Change"
+            class={item_button_class()}
+          >
+            <.icon name="hero-cog-6-tooth-mini" />
+          </button>
+          <button
             type="button"
             phx-click="remove"
             phx-value-id={@id}
-            aria-label={"Remove #{Widget.name(@id)}"}
+            aria-label={"Remove #{@name}"}
             title="Remove"
             class={item_button_class()}
           >
@@ -312,6 +379,7 @@ defmodule HostWeb.HomeLive do
   end
 
   attr :id, :string, required: true
+  attr :name, :string, required: true
   attr :direction, :string, required: true
   attr :icon, :string, required: true
   attr :label, :string, required: true
@@ -324,7 +392,7 @@ defmodule HostWeb.HomeLive do
       phx-value-id={@id}
       phx-value-direction={@direction}
       data-direction={@direction}
-      aria-label={"Move #{Widget.name(@id)} #{@label}"}
+      aria-label={"Move #{@name} #{@label}"}
       title={"Move #{@label}"}
       class={item_button_class()}
     >
@@ -334,7 +402,7 @@ defmodule HostWeb.HomeLive do
   end
 
   defp item_button_class,
-    do: "flex h-9 w-9 items-center justify-center rounded-full hover:bg-dialog/10"
+    do: "flex h-9 w-9 min-w-0 items-center justify-center rounded-full hover:bg-dialog/10"
 
   attr :container, Container, required: true
   attr :host, :string, required: true

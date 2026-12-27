@@ -16,11 +16,14 @@ defmodule Host.Settings do
     with %__MODULE__{value: value} <- Repo.get(__MODULE__, key), do: value
   end
 
-  @spec put(String.t(), String.t()) :: :ok
-  def put(key, value) do
-    Repo.insert!(%__MODULE__{key: key, value: value},
-      on_conflict: {:replace, [:value]},
-      conflict_target: :key
+  @doc """
+  Saves a setting. With `log: false` the value stays out of the log.
+  """
+  @spec put(String.t(), String.t(), keyword()) :: :ok
+  def put(key, value, opts \\ []) do
+    Repo.insert!(
+      %__MODULE__{key: key, value: value},
+      [on_conflict: {:replace, [:value]}, conflict_target: :key] ++ Keyword.take(opts, [:log])
     )
 
     :ok

@@ -1,0 +1,26 @@
+id: adguard-home
+name: AdGuard Home
+description: How many requests AdGuard Home has blocked.
+size: small
+
+settings:
+  - id: url
+    label: Address
+    type: url
+    help: Such as http://192.168.1.10:3000
+  - id: user
+    label: User name
+  - id: password
+    label: Password
+    type: secret
+
+fetch:
+  url: "{url}/control/stats"
+  basic_auth: ["{user}", "{password}"]
+  every: 1m
+
+show:
+  type: number
+  value: num_blocked_filtering
+  label: blocked
+  detail: { path: num_dns_queries, after: " requests" }

@@ -1,0 +1,57 @@
+id: weather
+name: Weather
+description: The weather right now, from Open-Meteo. No account is needed.
+size: small
+
+settings:
+  - id: latitude
+    label: Latitude
+    type: number
+    help: Such as 52.52. Most maps show both when you right-click a place.
+  - id: longitude
+    label: Longitude
+    type: number
+    help: Such as 13.41
+  - id: unit
+    label: Temperature in
+    type: choice
+    options: [celsius, fahrenheit]
+
+fetch:
+  url: "https://api.open-meteo.com/v1/forecast?latitude={latitude}&longitude={longitude}&temperature_unit={unit}&current=temperature_2m,weather_code"
+  every: 15m
+
+show:
+  type: number
+  value: { path: current.temperature_2m, decimals: 0, after: "°" }
+  detail:
+    path: current.weather_code
+    names:
+      0: Clear
+      1: Mostly clear
+      2: Partly cloudy
+      3: Cloudy
+      45: Fog
+      48: Freezing fog
+      51: Light drizzle
+      53: Drizzle
+      55: Heavy drizzle
+      56: Freezing drizzle
+      57: Freezing drizzle
+      61: Light rain
+      63: Rain
+      65: Heavy rain
+      66: Freezing rain
+      67: Freezing rain
+      71: Light snow
+      73: Snow
+      75: Heavy snow
+      77: Snow grains
+      80: Light showers
+      81: Showers
+      82: Heavy showers
+      85: Snow showers
+      86: Heavy snow showers
+      95: Thunderstorm
+      96: Thunderstorm and hail
+      99: Thunderstorm and hail

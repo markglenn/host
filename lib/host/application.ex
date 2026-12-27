@@ -22,6 +22,8 @@ defmodule Host.Application do
       {DynamicSupervisor, name: Host.Apps.Supervisor},
       {Task.Supervisor, name: Host.Apps.TaskSupervisor},
       Host.Apps.LinuxServer,
+      {Task.Supervisor, name: Host.Widgets.TaskSupervisor},
+      Host.Widgets.Poller,
       {Host.Docker.EventWatcher, "/var/run/docker.sock"},
       # Start to serve requests, typically the last entry
       HostWeb.Endpoint

@@ -1,0 +1,269 @@
+defmodule Host.Widgets.Definition do
+  @moduledoc """
+  A kind of widget, as described by its `widget.yml`: the settings it needs,
+  where it gets its data, and how that is shown.
+
+  It has no code and no HTML, so one made by someone else can only do what is
+  checked here. The address it contacts is either fixed, or a setting that the
+  user fills in. Other settings can't change it.
+  """
+
+  @enforce_keys [:id, :name, :description, :size, :settings, :url, :every, :show]
+  defstruct @enforce_keys ++ [headers: [], basic_auth: nil]
+
+  @type setting :: %{
+          id: String.t(),
+          label: String.t(),
+          type: :text | :number | :url | :secret | :choice,
+          help: String.t() | nil,
+          options: [String.t()]
+        }
+
+  @typedoc "Where a value is in the response, and how to write it"
+  @type value :: %{
+          path: [String.t()],
+          format: :plain | :bytes,
+          decimals: 0..6 | nil,
+          before: String.t(),
+          after: String.t(),
+          names: %{String.t() => String.t()}
+        }
+
+  @type t :: %__MODULE__{
+          id: String.t(),
+          name: String.t(),
+          description: String.t(),
+          size: :small | :wide,
+          settings: [setting()],
+          url: String.t(),
+          headers: [{String.t(), String.t()}],
+          basic_auth: {String.t(), String.t()} | nil,
+          every: pos_integer(),
+          show: %{type: :number, value: value(), label: String.t() | nil, detail: value() | nil}
+        }
+
+  @types %{
+    "text" => :text,
+    "number" => :number,
+    "url" => :url,
+    "secret" => :secret,
+    "choice" => :choice
+  }
+  @formats %{"plain" => :plain, "bytes" => :bytes}
+  @units %{"s" => 1, "m" => 60, "h" => 3600}
+  @placeholder ~r/\{([^{}]*)\}/
+
+  @doc """
+  Reads the definition in a folder.
+  """
+  @spec read(Path.t()) :: {:ok, t()} | {:error, String.t()}
+  def read(path) do
+    with {:ok, manifest} <- YamlElixir.read_from_file(Path.join(path, "widget.yml")),
+         {:ok, definition} <- parse(manifest) do
+      if definition.id == Path.basename(path),
+        do: {:ok, definition},
+        else: {:error, "id must match the folder"}
+    else
+      {:error, message} when is_binary(message) -> {:error, message}
+      {:error, error} -> {:error, Exception.message(error)}
+    end
+  end
+
+  @spec parse(any()) :: {:ok, t()} | {:error, String.t()}
+  def parse(manifest) do
+    {:ok, parse!(manifest)}
+  catch
+    {:invalid, message} -> {:error, message}
+  end
+
+  defp parse!(manifest) do
+    known!(manifest, ~w(id name description size settings fetch show), "the widget")
+    fetch = manifest["fetch"]
+    known!(fetch, ~w(url headers basic_auth every), "fetch")
+    settings = settings!(manifest["settings"] || [])
+
+    %__MODULE__{
+      id: id!(manifest["id"], "id"),
+      name: text!(manifest["name"], "name"),
+      description: text!(manifest["description"], "description"),
+      size: one_of!(manifest["size"], %{"small" => :small, "wide" => :wide}, "size"),
+      settings: settings,
+      url: url!(fetch["url"], settings),
+      headers: headers!(fetch["headers"] || %{}, settings),
+      basic_auth: basic_auth!(fetch["basic_auth"], settings),
+      every: every!(fetch["every"] || "1m"),
+      show: show!(manifest["show"])
+    }
+  end
+
+  defp settings!(settings) when is_list(settings) do
+    settings = Enum.map(settings, &setting!/1)
+    ids = Enum.map(settings, & &1.id)
+    if ids != Enum.uniq(ids), do: invalid("settings must have different ids")
+    settings
+  end
+
+  defp settings!(_settings), do: invalid("settings must be a list")
+
+  defp setting!(setting) do
+    known!(setting, ~w(id label type help options), "a setting")
+    id = id!(setting["id"], "the id of a setting")
+    type = one_of!(setting["type"] || "text", @types, "the type of #{id}")
+    options = setting["options"] || []
+
+    if type == :choice and
+         not (is_list(options) and options != [] and Enum.all?(options, &is_binary/1)),
+       do: invalid("#{id} must have a list of options")
+
+    %{
+      id: id,
+      label: text!(setting["label"], "the label of #{id}"),
+      type: type,
+      help: optional_text!(setting["help"], "the help of #{id}"),
+      options: options
+    }
+  end
+
+  # The part that says which server is contacted can't have other placeholders
+  defp url!(url, settings) do
+    url = text!(url, "the url")
+    used!(url, settings, "the url")
+    urls = for %{type: :url, id: id} <- settings, do: "{#{id}}"
+
+    rest =
+      case Regex.run(~r/\A(\{[^{}]*\}|https?:\/\/[A-Za-z0-9.:\-]+)(?=[\/?]|\z)/, url) do
+        ["{" <> _ = placeholder, _] ->
+          if placeholder not in urls, do: invalid_url()
+          binary_part(url, byte_size(placeholder), byte_size(url) - byte_size(placeholder))
+
+        [origin, _] ->
+          if match?({:ok, %URI{host: host}} when host not in [nil, ""], URI.new(origin)),
+            do: binary_part(url, byte_size(origin), byte_size(url) - byte_size(origin)),
+            else: invalid_url()
+
+        nil ->
+          invalid_url()
+      end
+
+    if Enum.any?(urls, &String.contains?(rest, &1)), do: invalid_url()
+    if rest =~ ~r/[\s#[:cntrl:]]/, do: invalid("the url can't have spaces or #")
+    url
+  end
+
+  defp invalid_url,
+    do: invalid("the url must start with http(s):// and a server, or with a setting of type url")
+
+  defp headers!(headers, settings) when is_map(headers) do
+    for {name, value} <- headers do
+      if not (is_binary(name) and name =~ ~r/\A[A-Za-z0-9-]+\z/) or
+           String.downcase(name) in ~w(host content-length transfer-encoding connection),
+         do: invalid("a header can't be named #{inspect(name)}")
+
+      value = text!(value, "the header #{name}")
+      if value =~ ~r/[[:cntrl:]]/, do: invalid("the header #{name} must be a single line")
+      used!(value, settings, "the header #{name}")
+      {String.downcase(name), value}
+    end
+  end
+
+  defp headers!(_headers, _settings), do: invalid("headers must be a map")
+
+  defp basic_auth!(nil, _settings), do: nil
+
+  defp basic_auth!([user, password], settings) when is_binary(user) and is_binary(password) do
+    used!(user <> password, settings, "basic_auth")
+    {user, password}
+  end
+
+  defp basic_auth!(_other, _settings), do: invalid("basic_auth must be a user and a password")
+
+  defp used!(text, settings, what) do
+    ids = Enum.map(settings, & &1.id)
+
+    for [_, id] <- Regex.scan(@placeholder, text), id not in ids do
+      invalid("#{what} uses {#{id}}, which isn't a setting")
+    end
+  end
+
+  defp every!(every) do
+    with true <- is_binary(every),
+         [_, number, unit] <- Regex.run(~r/\A(\d{1,5})([smh])\z/, every),
+         seconds when seconds in 10..86_400 <- String.to_integer(number) * @units[unit] do
+      seconds
+    else
+      _ -> invalid("every must be between 10s and 24h, such as 5m")
+    end
+  end
+
+  defp show!(show) do
+    known!(show, ~w(type value label detail), "show")
+
+    %{
+      type: one_of!(show["type"], %{"number" => :number}, "the type of show"),
+      value: value!(show["value"], "value"),
+      label: optional_text!(show["label"], "the label"),
+      detail: show["detail"] && value!(show["detail"], "detail")
+    }
+  end
+
+  defp value!(path, what) when is_binary(path), do: value!(%{"path" => path}, what)
+
+  defp value!(value, what) do
+    known!(value, ~w(path format decimals before after names), what)
+    decimals = value["decimals"]
+    names = value["names"] || %{}
+
+    if decimals != nil and decimals not in 0..6,
+      do: invalid("the decimals of #{what} must be 0 to 6")
+
+    if not (is_map(names) and Enum.all?(names, fn {_, name} -> is_binary(name) end)),
+      do: invalid("the names of #{what} must be a map with texts")
+
+    %{
+      path: value["path"] |> text!("the path of #{what}") |> String.split("."),
+      format: one_of!(value["format"] || "plain", @formats, "the format of #{what}"),
+      decimals: decimals,
+      before: optional_text!(value["before"], "before") || "",
+      after: optional_text!(value["after"], "after") || "",
+      names: Map.new(names, fn {key, name} -> {to_string(key), name} end)
+    }
+  end
+
+  # A mistake in a name would otherwise go unnoticed
+  defp known!(map, keys, what) when is_map(map) do
+    case Map.keys(map) -- keys do
+      [] -> :ok
+      [key | _] -> invalid("#{what} can't have #{inspect(key)}")
+    end
+  end
+
+  defp known!(_other, keys, what), do: invalid("#{what} must have #{Enum.join(keys, ", ")}")
+
+  defp id!(id, what) do
+    if is_binary(id) and id =~ ~r/\A[a-z0-9][a-z0-9-]*\z/,
+      do: id,
+      else: invalid("#{what} must be lowercase letters, digits and dashes")
+  end
+
+  defp text!(text, _what) when is_binary(text) and text != "", do: text
+  defp text!(_text, what), do: invalid("#{what} must be a text")
+
+  defp optional_text!(nil, _what), do: nil
+  defp optional_text!(text, what), do: text!(text, what)
+
+  defp one_of!(value, options, _what) when is_map_key(options, value), do: options[value]
+
+  defp one_of!(_value, options, what),
+    do: invalid("#{what} must be #{options |> Map.keys() |> Enum.join(" or ")}")
+
+  @spec invalid(String.t()) :: no_return()
+  defp invalid(message), do: throw({:invalid, message})
+
+  @doc """
+  Puts the settings in a text that was checked by `parse/1`.
+  """
+  @spec fill(String.t(), %{String.t() => String.t()}, (String.t(), String.t() -> String.t())) ::
+          String.t()
+  def fill(text, settings, encode \\ fn _id, value -> value end),
+    do: Regex.replace(@placeholder, text, fn _, id -> encode.(id, settings[id] || "") end)
+end

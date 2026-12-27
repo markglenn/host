@@ -86,4 +86,106 @@ defmodule HostWeb.HomeLiveTest do
       assert render(view) == before
     end
   end
+
+  describe "widgets with data from elsewhere" do
+    @stats %{"num_blocked_filtering" => 12_345, "num_dns_queries" => 99_000}
+
+    defp open_form(view, name) do
+      view |> element("button", "Edit") |> render_click()
+      view |> element("button", "New widget") |> render_click()
+      view |> element("#widget-form button", name) |> render_click()
+    end
+
+    defp submit(view), do: view |> element("#widget-form-form") |> render_submit()
+
+    test "can be added, changed and deleted", %{conn: conn} do
+      url = Host.FakeService.start(fn _ -> {200, @stats} end)
+      {:ok, other, _html} = live(conn, ~p"/")
+      {:ok, view, _html} = live(conn, ~p"/")
+
+      open_form(view, "AdGuard Home")
+      form = %{title: "Ads", settings: %{url: url, user: "me"}, secret: %{password: "hunter2"}}
+      html = view |> form("#widget-form-form", form) |> render_change()
+      assert html =~ "Host will contact"
+      assert has_element?(view, "#widget-form .font-mono", url)
+
+      submit(view)
+      assert render_async(view) =~ "It works"
+      assert has_element?(view, "#widget-form section", "12,345")
+      submit(view)
+      refute has_element?(view, "#widget-form")
+      assert has_element?(view, "[role=status]", "Ads added")
+      assert "w-" <> _ = id = view |> widgets("side") |> List.last()
+
+      for page <- [view, other] do
+        assert has_element?(page, "#widget-#{id} h2", "Ads")
+        assert has_element?(page, "#widget-#{id}", "12,345")
+        assert has_element?(page, "#widget-#{id}", "blocked · 99,000 requests")
+      end
+
+      # The password stays on the server
+      html = view |> element(~s([aria-label="Change Ads"])) |> render_click()
+      refute html =~ "hunter2"
+      view |> form("#widget-form-form", title: "Adverts") |> render_change()
+      submit(view)
+      render_async(view)
+      submit(view)
+      assert has_element?(view, "#widget-#{id} h2", "Adverts")
+      assert Host.Widgets.get(id).settings["password"] == "hunter2"
+
+      # Off the home screen it can be added again, without filling it in
+      view |> element(~s([aria-label="Remove Adverts"])) |> render_click()
+      refute has_element?(other, "#widget-#{id}")
+      view |> element(~s([aria-label="Add Adverts"])) |> render_click()
+      assert has_element?(other, "#widget-#{id}")
+
+      view |> element(~s([aria-label="Change Adverts"])) |> render_click()
+      view |> element("#widget-form button", "Delete") |> render_click()
+      assert Host.Widgets.list() == []
+      refute has_element?(view, "#widget-#{id}")
+      refute has_element?(other, "#widget-#{id}")
+      refute has_element?(view, ~s([aria-label="Add Adverts"]))
+    end
+
+    test "can be added while the service doesn't work", %{conn: conn} do
+      url = Host.FakeService.start(fn _ -> {401, ""} end)
+      {:ok, view, _html} = live(conn, ~p"/")
+      open_form(view, "AdGuard Home")
+
+      submit(view)
+      assert has_element?(view, "#widget-form [role=alert]", "Fill in Address")
+
+      form = %{settings: %{url: url, user: "me"}, secret: %{password: "wrong"}}
+      view |> form("#widget-form-form", form) |> render_change()
+      submit(view)
+      assert render_async(view) =~ "accept the login"
+      assert has_element?(view, "#widget-form button", "Add anyway")
+
+      # Something else has to be checked again
+      view |> form("#widget-form-form", secret: %{password: "other"}) |> render_change()
+      assert has_element?(view, "#widget-form button", "Check")
+      submit(view)
+      render_async(view)
+      submit(view)
+      assert has_element?(view, "[data-widget^=w-]", "accept the login")
+    end
+  end
+
+  test "writes numbers" do
+    format = fn raw, opts ->
+      %{raw: raw, format: :plain, decimals: nil, before: "", after: ""}
+      |> Map.merge(Map.new(opts))
+      |> HostWeb.Widgets.Custom.format()
+    end
+
+    assert format.(1_234_567, []) == "1,234,567"
+    assert format.(-123, []) == "-123"
+    assert format.(-1234.56, []) == "-1,234.6"
+    assert format.(-0.04, decimals: 2) == "-0.04"
+    assert format.(7.8, decimals: 0, after: "°") == "8°"
+    assert format.(5, decimals: 1) == "5.0"
+    assert format.(1_500_000_000, format: :bytes) == "1.5 GB"
+    assert format.("<b>", before: "a ") == "a <b>"
+    assert format.(true, []) == "Yes"
+  end
 end

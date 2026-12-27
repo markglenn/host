@@ -61,6 +61,9 @@ config :logger, :console,
 # Use Jason for JSON parsing in Phoenix
 config :phoenix, :json_library, Jason
 
+# These stay out of the logs, also when they are part of a longer name
+config :phoenix, :filter_parameters, ["password", "secret", "token"]
+
 config :tesla, :adapter, {Tesla.Adapter.Finch, name: Host.Finch}
 
 # The app store. Every environment sets the folder that apps are installed in.

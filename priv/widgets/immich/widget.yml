@@ -1,0 +1,26 @@
+id: immich
+name: Immich
+description: How many photos Immich has, and the space they take.
+size: small
+
+settings:
+  - id: url
+    label: Address
+    type: url
+    help: Such as http://192.168.1.10:2283
+  - id: key
+    label: API key
+    type: secret
+    help: Of an administrator, with the permission server.statistics
+
+fetch:
+  url: "{url}/api/server/statistics"
+  headers:
+    x-api-key: "{key}"
+  every: 5m
+
+show:
+  type: number
+  value: photos
+  label: photos
+  detail: { path: usage, format: bytes }

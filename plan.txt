@@ -16,9 +16,12 @@ THEMES AND WIDGETS
    - Change the order of apps, and hide them
 
 3. Installable widgets
-   - Described in YAML: fetch an address, and show a number, list or graph
-   - Ask before a widget may reach an address
-   - Offer the widget of an app when it is installed, such as Pi-hole
+   - Described in YAML: fetch an address, and show a number (done)
+   - Weather, AdGuard Home and Immich (done)
+   - Show the address before a widget may reach it (done)
+   - Lists, graphs and progress bars
+   - Scripts in Lua, for services that need a login first, such as Pi-hole
+   - Offer the widget of an app when it is installed
    - No code from others in the page, as it would control the server
 
 4. Install from a link
@@ -77,6 +80,58 @@ LATER
 
 12. Upkeep
    - Move to Phoenix 1.8, Gettext 1.0 and the latest LiveDashboard
+
+
+SOMEDAY
+
+Ideas in no particular order. The ones with a * would help the most.
+
+Home screen
+   - Folders of apps, and several pages
+   - More widgets: weather, calendar, notes, what is playing on Jellyfin
+   - Links to things that aren't containers, such as a router or NAS
+   * Search with Ctrl+K, to open apps, change settings and run actions
+   - A display mode for a tablet on the wall
+   - Your own wallpapers, a theme editor, and themes that follow the time of day
+
+Apps
+   * Undo an update that went wrong, with the backup from before it (see 5)
+   - Back up on a schedule, and to another machine or cloud storage (see 5)
+   - Update apps automatically, chosen per app
+   - Show the release notes before an update
+   * Install from any Compose file, and adopt containers that already run
+   - App stores of others, added by link
+   - Clone an app, to try something risky
+   - Limit the memory and CPU of an app
+   - Let apps sleep, and wake them when they are opened
+
+Monitoring
+   - Predict when the disk is full (see 7)
+   - Disk health, temperatures and the state of a UPS
+   - Search the logs of all apps
+   - A timeline of what changed, and when
+
+Network
+   * Addresses such as kavita.home.lan, with automatic HTTPS
+   - Access from outside, through Tailscale or WireGuard
+   - An overview of which app uses which port
+
+Files and storage
+   - A simple file browser, with uploads (large, and good ones exist)
+   - Show what takes up space, and clean up unused images and volumes
+
+People and security
+   - Passkeys and two-factor login (see 8)
+   - One login for all apps (large, and good ones exist)
+   - Warn about known security holes in the images of apps
+
+Further out
+   - Several servers on one dashboard (large, and good ones exist)
+   - An app for phones that can be installed, with notifications
+   - A public API, a command-line tool, and Home Assistant
+   - Translations
+   - Move everything to a new server in one go
+   - An assistant that reads the logs, and explains why an app broke
 
 
 NOT PLANNED

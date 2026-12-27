@@ -3,7 +3,7 @@ defmodule HostWeb.Widget do
   A part of the home screen that can be moved and removed, see `Host.Home`.
 
   Every widget gets the same assigns from `HostWeb.HomeLive`, which also handles
-  its events.
+  its events. Those that aren't a module are in `custom`, see `Host.Widgets`.
   """
   use Phoenix.Component
 
@@ -39,9 +39,29 @@ defmodule HostWeb.Widget do
     end
   end
 
-  def name(id), do: module(id).name()
-  def size(id), do: module(id).size()
-  def available?(id, assigns), do: module(id).available?(assigns)
+  def custom?(id), do: not is_map_key(@modules, id)
+
+  # A widget may have been deleted on another page just now
+  def name(id, custom) do
+    case @modules do
+      %{^id => module} -> module.name()
+      _ -> if view = custom[id], do: view.title, else: "This widget"
+    end
+  end
+
+  def size(id, custom) do
+    case @modules do
+      %{^id => module} -> module.size()
+      _ -> if view = custom[id], do: view.size, else: :wide
+    end
+  end
+
+  def available?(id, assigns) do
+    case @modules do
+      %{^id => module} -> module.available?(assigns)
+      _ -> is_map_key(assigns.custom, id)
+    end
+  end
 
   attr :id, :string, required: true
   attr :clock, :string, required: true
@@ -51,8 +71,12 @@ defmodule HostWeb.Widget do
   attr :metrics, :map, required: true
   attr :cpu_history, :list, required: true
   attr :memory_history, :list, required: true
+  attr :custom, :map, required: true
 
-  def widget(assigns), do: module(assigns.id).render(assigns)
-
-  defp module(id), do: Map.fetch!(@modules, id)
+  def widget(%{id: id} = assigns) do
+    case @modules do
+      %{^id => module} -> module.render(assigns)
+      _ -> assigns.custom[id] |> Map.put(:__changed__, nil) |> Widgets.Custom.card()
+    end
+  end
 end
