@@ -36,6 +36,9 @@ if config_env() == :prod do
     data_dir: System.get_env("APPS_PATH") || Path.join(Path.dirname(database_path), "apps"),
     bind: System.get_env("APPS_BIND") || "127.0.0.1"
 
+  # Set in the image
+  config :host, Host.Machine, container: System.get_env("HOST_CONTAINER") == "true"
+
   if roots = System.get_env("FOLDER_ROOTS") do
     config :host, Host.Folders, roots: String.split(roots, ":", trim: true)
   end

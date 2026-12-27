@@ -8,6 +8,7 @@ defmodule HostWeb.ContainerLive.Actions do
   alias Host.Containers
   alias Host.Containers.Container
   alias Host.Docker.Workers
+  alias Host.Machine
   alias Phoenix.PubSub
 
   @workers %{
@@ -22,7 +23,10 @@ defmodule HostWeb.ContainerLive.Actions do
   Runs `start`, `stop` or `restart` in the background.
   """
   def run(action, id) when is_map_key(@workers, action) do
-    {:ok, _} = Supervisor.start_link([{@workers[action], id}], strategy: :one_for_one)
+    # There would be nothing left to start it again with
+    if action != "stop" or not Machine.own_container?(id),
+      do: {:ok, _} = Supervisor.start_link([{@workers[action], id}], strategy: :one_for_one)
+
     :ok
   end
 

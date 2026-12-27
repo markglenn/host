@@ -5,7 +5,13 @@ defmodule Host.Folders do
   Only folders within certain places can be used. An app could otherwise get
   hold of the system, or of the keys and settings in hidden folders. Symbolic
   links are followed first, so they can't lead out of these places.
+
+  All paths are those of the machine, also when Host runs in a container.
   """
+
+  alias Host.Machine
+
+  @places ["/mnt", "/media", "/run/media", "/srv"]
 
   @max_links 40
 
@@ -21,12 +27,43 @@ defmodule Host.Folders do
   """
   @spec roots() :: [Path.t()]
   def roots do
-    roots =
-      Application.get_env(:host, __MODULE__, [])[:roots] ||
-        Enum.reject([System.user_home(), "/mnt", "/media", "/run/media", "/srv"], &is_nil/1)
+    roots = Application.get_env(:host, __MODULE__, [])[:roots] || default_roots()
 
-    for root <- roots, {:ok, real} <- [resolve(root)], File.dir?(real), uniq: true, do: real
+    for root <- roots, {:ok, real} <- [resolve(root)], dir?(real), uniq: true, do: real
   end
+
+  defp default_roots, do: homes() ++ @places ++ shared()
+
+  # The container of Host has no home folder, so those of all users can be used
+  defp homes do
+    with true <- Machine.container?(),
+         {:ok, local} <- Machine.local("/home"),
+         {:ok, names} <- File.ls(local) do
+      for name <- Enum.sort(names),
+          String.valid?(name) and not String.starts_with?(name, "."),
+          do: "/home/#{name}"
+    else
+      false -> List.wrap(System.user_home())
+      _ -> []
+    end
+  end
+
+  # Folders that were given to the container of Host one by one, instead of with
+  # everything else on the machine
+  defp shared do
+    with true <- Machine.container?(),
+         {:ok, shared} <- Machine.shared(),
+         false <- "/" in shared do
+      Enum.reject(shared, &has_data_dir?/1)
+    else
+      _ -> []
+    end
+  end
+
+  defp usable?(real), do: (real not in roots() or whole?(real)) and not has_data_dir?(real)
+
+  # Someone chose to share these, so an app can have all of it
+  defp whole?(root), do: root in shared() and root not in (@places ++ homes())
 
   @doc """
   Lists the folders in a folder, or the places to start from for `nil`.
@@ -34,7 +71,9 @@ defmodule Host.Folders do
   @spec list(Path.t() | nil) :: {:ok, listing()} | {:error, String.t()}
   def list(nil) do
     folders = for root <- roots(), do: %{name: root, path: root}
-    {:ok, %{path: nil, parent: nil, usable: false, folders: folders}}
+
+    with :ok <- check_access(folders),
+         do: {:ok, %{path: nil, parent: nil, usable: false, folders: folders}}
   end
 
   def list(path) do
@@ -43,14 +82,26 @@ defmodule Host.Folders do
       folders =
         for name <- Enum.sort_by(names, &String.downcase/1),
             path = Path.join(real, name),
-            File.dir?(path) and match?({:ok, _}, find(path)),
+            match?({:ok, _}, find(path)),
             do: %{name: name, path: path}
 
       root? = real in roots()
       parent = if root?, do: nil, else: Path.dirname(real)
-      {:ok, %{path: real, parent: parent, usable: not root?, folders: folders}}
+      {:ok, %{path: real, parent: parent, usable: usable?(real), folders: folders}}
     end
   end
+
+  defp check_access([]) do
+    if Machine.container?() do
+      with {:ok, _shared} <- Machine.shared(),
+           do:
+             {:error, "Host has no folders of this machine. Add them to its container's volumes"}
+    else
+      :ok
+    end
+  end
+
+  defp check_access(_folders), do: :ok
 
   @doc """
   Checks that a folder may be given to an app, and returns its real path.
@@ -58,9 +109,9 @@ defmodule Host.Folders do
   @spec validate(Path.t()) :: {:ok, Path.t()} | {:error, String.t()}
   def validate(path) do
     with {:ok, real} <- find(path) do
-      if real in roots(),
-        do: {:error, "Pick a folder inside #{real}, not all of it"},
-        else: {:ok, real}
+      if usable?(real),
+        do: {:ok, real},
+        else: {:error, "Pick a folder inside #{real}, not all of it"}
     end
   end
 
@@ -74,11 +125,13 @@ defmodule Host.Folders do
     with {:ok, real} <- find(parent),
          :ok <- validate_name(name),
          path = Path.join(real, name),
-         :ok <- File.mkdir(path) do
+         {:ok, local} <- Machine.local(path),
+         :ok <- File.mkdir(local) do
       {:ok, path}
     else
       {:error, reason} when is_atom(reason) -> {:error, "#{name}: #{:file.format_error(reason)}"}
       {:error, message} -> {:error, message}
+      :error -> {:error, "Host has no access to #{parent}"}
     end
   end
 
@@ -89,7 +142,9 @@ defmodule Host.Folders do
   end
 
   defp ls(path) do
-    case File.ls(path) do
+    {:ok, local} = Machine.local(path)
+
+    case File.ls(local) do
       # Other names can't be shown, or be written in a Compose file
       {:ok, names} -> {:ok, Enum.filter(names, &String.valid?/1)}
       {:error, reason} -> {:error, "Can't open #{path}: #{:file.format_error(reason)}"}
@@ -100,7 +155,7 @@ defmodule Host.Folders do
   defp find(path) do
     with true <- is_binary(path) and String.valid?(path) and not String.contains?(path, "\0"),
          {:ok, real} <- resolve(path),
-         true <- File.dir?(real) do
+         true <- dir?(real) do
       if allowed?(real), do: {:ok, real}, else: {:error, "Apps can't use #{path}"}
     else
       _ -> {:error, "There is no such folder"}
@@ -110,7 +165,7 @@ defmodule Host.Folders do
   defp allowed?(real) do
     in_root? =
       Enum.any?(roots(), fn root ->
-        case relative(real, root) do
+        case Machine.relative(real, root) do
           nil -> false
           parts -> not Enum.any?(parts, &String.starts_with?(&1, "."))
         end
@@ -121,17 +176,31 @@ defmodule Host.Folders do
 
   # Has the passwords of the installed apps
   defp in_data_dir?(real) do
-    case resolve(Application.fetch_env!(:host, Host.Apps)[:data_dir]) do
-      {:ok, data_dir} -> relative(real, data_dir) != nil
-      {:error, _reason} -> false
+    case data_dir() do
+      {:ok, data_dir} -> Machine.relative(real, data_dir) != nil
+      _ -> false
     end
   end
 
-  # The parts of the path below the parent, or `nil` when it isn't in there
-  defp relative(path, parent) do
-    parent = Path.split(parent)
-    {start, rest} = path |> Path.split() |> Enum.split(length(parent))
-    if start == parent, do: rest
+  defp has_data_dir?(path) do
+    case data_dir() do
+      {:ok, data_dir} -> Machine.relative(data_dir, path) != nil
+      _ -> false
+    end
+  end
+
+  defp data_dir do
+    with {:ok, path} <- Machine.real(Application.fetch_env!(:host, Host.Apps)[:data_dir]),
+         # It doesn't exist until the first app is installed
+         {:error, _reason} <- resolve(path),
+         do: {:ok, path}
+  end
+
+  defp dir?(path) do
+    case Machine.local(path) do
+      {:ok, local} -> File.dir?(local)
+      :error -> false
+    end
   end
 
   defp resolve(path) do
@@ -149,11 +218,25 @@ defmodule Host.Folders do
   defp resolve([part | rest], real, links) do
     path = Path.join(real, part)
 
-    case File.read_link(path) do
+    case read_link(path) do
       {:ok, "/" <> _ = target} -> resolve(tl(Path.split(target)) ++ rest, "/", links - 1)
       {:ok, target} -> resolve(Path.split(target) ++ rest, real, links - 1)
       {:error, :einval} -> resolve(rest, path, links)
       {:error, reason} -> {:error, reason}
+    end
+  end
+
+  defp read_link(path) do
+    with :error <- Machine.local(path) do
+      # Host can't see the folders above one that was shared, but they do exist
+      with {:ok, shared} <- Machine.shared(),
+           true <- Enum.any?(shared, &Machine.relative(&1, path)) do
+        {:error, :einval}
+      else
+        _ -> {:error, :enoent}
+      end
+    else
+      {:ok, local} -> File.read_link(local)
     end
   end
 end

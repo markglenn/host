@@ -16,11 +16,31 @@ Open a terminal in a container:
 
 ![A shell in a container](docs/screenshots/terminal.webp)
 
-## Install on a server
+## Install with Docker
 
-There is no release yet, so for now you need to [build one yourself](#development) and give its file to `install.sh`. Once there is, this is how to install it.
+There is no release yet, so for now this builds Host from a copy of this repository:
 
-This needs Linux with systemd, and [Docker](https://docs.docker.com/engine/install) with its Compose plugin. Run it with `sudo` as the user that Host should run as, as apps get access to folders of that user:
+```sh
+git clone https://github.com/markglenn/host
+cd host
+sudo docker compose up --detach --build
+```
+
+[`compose.yaml`](compose.yaml) has the settings. Host is then at [`localhost:5000`](http://localhost:5000).
+
+**Host has no login yet.** Anyone who can open it controls the server, so it can only be opened from the server itself. To use it from another machine, make a tunnel with `ssh -L 5000:localhost:5000 your-server`. On a network that you trust, you can change `BIND` and `PHX_HOST` instead.
+
+Host uses the Docker of the server, so your apps run next to it, and keep running without it. The Docker socket gives it full control of the server. It also gets all folders, to let you pick those that an app can use. To give it less, replace `/:/host` in `compose.yaml` by the folders that you want to share, at any path:
+
+```yaml
+- /mnt/tank/media:/media
+```
+
+`/:/host:rslave` also shows disks that are connected later. If Docker says that `/` is not a shared mount, leave out `:rslave`, and restart Host after connecting a disk.
+
+## Install without a container
+
+This needs Linux with systemd, and [Docker](https://docs.docker.com/engine/install) with its Compose plugin. Once there is a release, this installs it. Until then, [build one yourself](#development) and give its file to `install.sh`. Run it with `sudo` as the user that Host should run as, as apps get access to folders of that user:
 
 ```sh
 curl -fsSLO https://raw.githubusercontent.com/markglenn/host/main/install.sh
@@ -29,7 +49,7 @@ sudo sh install.sh
 
 Host is then at [`localhost:5000`](http://localhost:5000), and starts with the machine. Run the script again to update it. When the new version doesn't start, the previous one is put back.
 
-**Host has no login yet.** Anyone who can open it controls the machine, so it can only be opened from the machine itself. To use it from another one, make a tunnel with `ssh -L 5000:localhost:5000 your-server`. On a network that you trust, you can instead change these settings in `/etc/host/host.env`, and run `sudo systemctl restart host`:
+Here too, Host can only be opened from the machine itself. To change that, edit these settings in `/etc/host/host.env`, and run `sudo systemctl restart host`:
 
   * `BIND`: the address to listen on, `0.0.0.0` for all
   * `PHX_HOST`: the names and addresses that you open Host with in the browser, separated by commas
@@ -62,7 +82,7 @@ The apps in the store are the folders in `priv/catalog`. Each has an `app.yml` t
 
 The store also has the images of [LinuxServer.io](https://www.linuxserver.io) that need no more than a `/config` folder and folders that you pick. The list comes from their API and is refreshed daily. `priv/linuxserver.yml` has what their data lacks, such as the variables for a password. An app in `priv/catalog` replaces theirs with the same id.
 
-Folders can be picked inside the home folder of the user that runs Host, `/mnt`, `/media`, `/run/media` and `/srv`. In production, `FOLDER_ROOTS` replaces these places, separated by colons. Hidden folders can't be picked. Apps run as the same user as Host, so they can use the same files.
+Folders can be picked inside the home folder of the user that runs Host, `/mnt`, `/media`, `/run/media` and `/srv`. In a container, that is the home folder of every user, and the folders that were shared one by one. In production, `FOLDER_ROOTS` replaces these places, separated by colons. Hidden folders can't be picked. Apps run as the same user as Host, so they can use the same files.
 
 Installed apps are updated from the store, to the version in the catalog. An update can't be undone once the app has started, as it may have changed its data. So don't raise the major version of a database in `priv/catalog`: most can't read the data of an older one. Set `major_steps: true` for an app that can't skip a major version, and `changes_url` to link to its release notes.
 

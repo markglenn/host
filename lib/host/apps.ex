@@ -20,6 +20,7 @@ defmodule Host.Apps do
   alias Host.Containers
   alias Host.Containers.Container
   alias Host.Folders
+  alias Host.Machine
   alias Phoenix.PubSub
 
   @topic "apps"
@@ -364,11 +365,12 @@ defmodule Host.Apps do
   end
 
   defp timezone do
-    with {:ok, path} <- File.read_link("/etc/localtime"),
+    with {:ok, localtime} <- Machine.local("/etc/localtime"),
+         {:ok, path} <- File.read_link(localtime),
          [_, zone] <- Regex.run(~r{zoneinfo/([\w+/-]+)\z}, path) do
       zone
     else
-      _ -> "Etc/UTC"
+      _ -> System.get_env("TZ") || "Etc/UTC"
     end
   end
 

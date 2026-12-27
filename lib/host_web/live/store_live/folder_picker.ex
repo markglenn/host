@@ -15,7 +15,10 @@ defmodule HostWeb.StoreLive.FolderPicker do
 
     # Starts at the folder that is connected now, unless that is gone
     with {:error, _} <- open(socket, assigns.path),
-         do: {:ok, socket |> open(nil) |> elem(1)}
+         {:error, message} <- open(socket, nil) do
+      listing = %{path: nil, parent: nil, usable: false, folders: []}
+      {:ok, assign(socket, listing: listing, error: message)}
+    end
   end
 
   @impl true

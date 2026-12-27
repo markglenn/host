@@ -57,6 +57,10 @@ defmodule Host.FoldersTest do
     on_exit(fn -> Application.put_env(:host, Host.Apps, apps) end)
 
     assert {:error, _} = Folders.validate(Path.join(root, "Media/Movies"))
+
+    # Neither when it is somewhere inside
+    Application.put_env(:host, Host.Apps, Keyword.put(apps, :data_dir, root <> "/Media/Movies"))
+    assert {:error, _} = Folders.validate(Path.join(root, "Media"))
   end
 
   test "creates folders", %{root: root} do

@@ -80,7 +80,10 @@
                 class="min-w-[76px] text-sm"
                 phx-click={action}
                 phx-value-id={container.id}
-                disabled={Container.state(container) == :busy}
+                disabled={
+                  Container.state(container) == :busy or
+                    (action == "stop" and Machine.own_container?(container.id))
+                }
                 aria-label={"#{String.capitalize(action)} #{container.name}"}
               >
                 {String.capitalize(action)}

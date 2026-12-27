@@ -1,0 +1,31 @@
+services:
+  host:
+    image: ghcr.io/markglenn/host
+    build: .
+    container_name: host
+    restart: unless-stopped
+    # To find ports that are free on the server
+    network_mode: host
+    environment:
+      # The user that Host and your apps run as. These are the numbers from `id`
+      PUID: 1000
+      PGID: 1000
+
+      # Host has no login: anyone who can open it controls this server. Other
+      # machines can open it when BIND is 0.0.0.0, and PHX_HOST has the name or
+      # address of this server as you type it in the browser. Separate more than
+      # one with commas.
+      BIND: 127.0.0.1
+      PHX_HOST: localhost
+      PORT: 5000
+
+      # The same for the apps that you install
+      APPS_BIND: 127.0.0.1
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - /var/lib/host:/var/lib/host
+
+      # Lets you pick folders for apps in /home, /mnt, /media, /run/media and /srv.
+      # Instead of everything, you can share only some folders. They can have any
+      # path in the container, such as /mnt/tank/media:/media
+      - /:/host:rslave

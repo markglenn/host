@@ -5,6 +5,7 @@ defmodule HostWeb.ContainerLive.Index do
 
   alias Host.Containers
   alias Host.Containers.Container
+  alias Host.Machine
   alias HostWeb.ContainerLive.Actions
 
   @refresh_after :timer.seconds(4)

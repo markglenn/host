@@ -1,0 +1,12 @@
+*
+!assets
+assets/node_modules
+!config
+!docker
+!lib
+!mix.exs
+!mix.lock
+!priv
+priv/static/assets
+priv/static/cache_manifest.json
+**/*.db*

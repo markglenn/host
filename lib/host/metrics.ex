@@ -73,7 +73,14 @@ defmodule Host.Metrics do
   end
 
   defp storage do
-    case System.cmd("df", ["-Pk", "/"], stderr_to_stdout: true) do
+    root =
+      case Host.Machine.local("/") do
+        {:ok, local} -> local
+        # Has the size of the disk that Docker uses
+        :error -> "/"
+      end
+
+    case System.cmd("df", ["-Pk", root], stderr_to_stdout: true) do
       {output, 0} -> parse_storage(output)
       _ -> nil
     end
