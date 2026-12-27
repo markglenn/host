@@ -33,6 +33,7 @@ defmodule HostWeb.ContainerLive.Shell do
         data-topic={@uuid}
         data-type="shell"
         phx-hook="TerminalHook"
+        phx-update="ignore"
         class="flex w-full"
       >
       </div>

@@ -6,8 +6,20 @@ defmodule Host.Docker.Client do
   plug Tesla.Middleware.BaseUrl, "http://localhost"
   plug Tesla.Middleware.JSON
 
-  # Start the shell with the user's shell
-  @exec_command ["/bin/sh", "-c", "eval $(grep ^$(id -un): /etc/passwd | cut -d : -f 7-)"]
+  # Start the shell with the user's shell. The exit keeps this process around
+  # while the shell runs, as end_shell/2 finds it by its arguments.
+  @shell_script "eval $(grep ^$(id -un): /etc/passwd | cut -d : -f 7-); exit $?"
+
+  # Hang up like a terminal that is closed. The process above leads the session,
+  # so the kernel passes this on to what runs in the foreground. The name is only
+  # put together inside the script, to not find the script itself.
+  @hangup_script """
+  for dir in /proc/[0-9]*; do
+    if grep -q "host-shell-$1" "$dir/cmdline" 2>/dev/null; then
+      kill -HUP "${dir#/proc/}"
+    fi
+  done
+  """
 
   alias Host.Containers.Container
   alias Host.Docker.LogStream
@@ -15,7 +27,12 @@ defmodule Host.Docker.Client do
   # The terminal in the browser keeps 1000 lines of history
   @log_tail 1000
 
-  adapter(Host.Docker.FinchAdapter, name: Host.Finch, unix_socket: "/var/run/docker.sock")
+  adapter(fn env ->
+    Host.Docker.FinchAdapter.call(env, name: Host.Finch, unix_socket: __MODULE__.socket_path())
+  end)
+
+  @spec socket_path() :: String.t()
+  def socket_path, do: Application.get_env(:host, :docker_socket, "/var/run/docker.sock")
 
   @spec list_containers(keyword()) :: {:error, any()} | {:ok, list(map())}
   def list_containers(opts \\ []) do
@@ -122,20 +139,67 @@ defmodule Host.Docker.Client do
     {:ok, pid}
   end
 
-  @spec create_tty_instance(Container.id()) :: {:error, any()} | {:ok, Container.id()}
-  def create_tty_instance(container_id) do
-    case post("/containers/#{container_id}/exec", %{
-           AttachStdin: true,
-           AttachStdout: true,
-           AttachStderr: true,
-           Tty: true,
-           Cmd: @exec_command
-         }) do
-      {:ok, response} ->
-        {:ok, response.body["Id"]}
+  @doc """
+  Prepares a shell in a container, which runs once its exec is started.
 
-      {:error, reason} ->
-        {:error, reason}
+  The `shell_id` is what `end_shell/2` finds the shell by.
+  """
+  @spec create_shell(Container.id(), String.t(), {pos_integer(), pos_integer()} | nil) ::
+          {:ok, String.t()} | {:error, String.t()}
+  def create_shell(container_id, shell_id, size) do
+    params = %{
+      AttachStdin: true,
+      AttachStdout: true,
+      AttachStderr: true,
+      Tty: true,
+      Cmd: ["/bin/sh", "-c", @shell_script, "host-shell-#{shell_id}"]
+    }
+
+    params =
+      case size do
+        {cols, rows} -> Map.put(params, :ConsoleSize, [rows, cols])
+        nil -> params
+      end
+
+    create_exec(container_id, params)
+  end
+
+  @spec resize_shell(String.t(), {pos_integer(), pos_integer()}) :: :ok | {:error, String.t()}
+  def resize_shell(exec_id, {cols, rows}) do
+    "/exec/#{exec_id}/resize"
+    |> post(%{}, query: [w: cols, h: rows])
+    |> result()
+  end
+
+  @doc """
+  Ends a shell. Docker can't end an exec, so this is done from inside the container.
+  """
+  @spec end_shell(Container.id(), String.t()) :: :ok | {:error, String.t()}
+  def end_shell(container_id, shell_id) do
+    params = %{Cmd: ["/bin/sh", "-c", @hangup_script, "sh", shell_id]}
+
+    with {:ok, exec_id} <- create_exec(container_id, params) do
+      "/exec/#{exec_id}/start" |> post(%{Detach: true}) |> result()
     end
   end
+
+  @doc """
+  Describes an error for the user: the body of a response, or why there was none.
+  """
+  @spec error_message(any()) :: String.t()
+  def error_message(%{"message" => message}), do: message
+  def error_message(:unexpected_response), do: "Unexpected response from Docker"
+  def error_message(_reason), do: "Could not connect to Docker"
+
+  defp create_exec(container_id, params) do
+    case post("/containers/#{container_id}/exec", params) do
+      {:ok, %{status: 201, body: %{"Id" => exec_id}}} -> {:ok, exec_id}
+      response -> result(response)
+    end
+  end
+
+  defp result({:ok, %{status: status}}) when status in 200..299, do: :ok
+  defp result({:ok, %{body: %{"message" => _} = body}}), do: {:error, error_message(body)}
+  defp result({:ok, _response}), do: {:error, error_message(:unexpected_response)}
+  defp result({:error, reason}), do: {:error, error_message(reason)}
 end

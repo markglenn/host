@@ -1,36 +1,22 @@
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from "@xterm/addon-fit";
 import { Hook, makeHook } from '../../vendor/phoenix_typed_hook';
-import { Channel, Socket } from 'phoenix';
+import { Channel } from 'phoenix';
 
 class TerminalHook extends Hook {
   terminal?: Terminal;
   channel?: Channel;
   observer?: ResizeObserver;
+  ended = false;
 
   mounted() {
     // An embedded terminal is part of a page, instead of having its own window
     const embedded = 'embedded' in this.el.dataset;
     const readOnly = this.el.dataset.type === "logs";
 
-    // Connect to the terminal channel
-    this.channel = window.userSocket.channel(`terminal:${this.el.dataset.type}:${this.el.dataset.topic}`, {
-      container_id: this.el.dataset.containerId
-    });
-
-    this.channel.join()
-      .receive("ok", resp => {
-        console.log("Joined successfully", resp);
-
-        // This also runs after a reconnect, when the server sends the logs again
-        if (this.el.dataset.type === "logs") {
-          this.terminal?.reset();
-        }
-      })
-      .receive("error", resp => { console.log("Unable to join", resp) });
-
-    this.terminal = new Terminal({
-      convertEol: true,
+    const terminal = this.terminal = new Terminal({
+      // A shell has a TTY, which already does this when it should
+      convertEol: readOnly,
       disableStdin: readOnly,
       cursorInactiveStyle: readOnly ? 'none' : 'outline',
       allowTransparency: true,
@@ -42,33 +28,42 @@ class TerminalHook extends Hook {
 
     const fitAddon = new FitAddon();
 
-    this.terminal.loadAddon(fitAddon);
-    this.terminal.open(this.el);
+    terminal.loadAddon(fitAddon);
+    terminal.open(this.el);
 
+    // The shell starts with this size
     fitAddon.fit();
 
     // The size of a character is only measured when the font is set
     document.fonts.load('13px "IBM Plex Mono"').then(() => {
-      if (!this.terminal || !this.el.isConnected) return;
+      if (this.terminal !== terminal || !this.el.isConnected) return;
 
-      this.terminal.options.fontFamily = '"IBM Plex Mono", monospace';
+      terminal.options.fontFamily = '"IBM Plex Mono", monospace';
       fitAddon.fit();
     });
 
-    if (this.el.dataset.type === "shell") {
-      this.terminal.onData(data => this.channel?.push("write", { data }));
+    // Connect to the terminal channel
+    const channel = this.channel = window.userSocket.channel(`terminal:${this.el.dataset.type}:${this.el.dataset.topic}`, {
+      container_id: this.el.dataset.containerId,
+      cols: terminal.cols,
+      rows: terminal.rows
+    });
+
+    channel.on("read", (content: ArrayBuffer) => terminal.write(new Uint8Array(content)));
+
+    if (readOnly) {
+      // This also runs after a reconnect, when the server sends the logs again
+      channel.join().receive("ok", () => terminal.reset());
+    } else {
+      this.startShell(terminal, channel);
     }
 
-    this.channel.on("read", (content: ArrayBuffer) => this.terminal?.write(new Uint8Array(content)));
-    if (!embedded) {
-      this.channel.on("closed", () => window.close());
-      this.terminal.focus();
-    }
+    if (!embedded) terminal.focus();
 
     // On cmd + k clear the terminal
-    this.terminal.attachCustomKeyEventHandler(e => {
+    terminal.attachCustomKeyEventHandler(e => {
       if (e.key === 'k' && e.metaKey) {
-        this.terminal?.clear();
+        terminal.clear();
         return false;
       }
       return true;
@@ -78,7 +73,52 @@ class TerminalHook extends Hook {
     this.observer.observe(this.el);
   }
 
+  startShell(terminal: Terminal, channel: Channel) {
+    let used = false;
+
+    terminal.onData(data => {
+      if (!this.ended) {
+        used = true;
+        channel.push("write", { data });
+      } else if (data === "\r") {
+        window.location.reload();
+      }
+    });
+
+    terminal.onResize(({ cols, rows }) => {
+      if (!this.ended) channel.push("resize", { cols, rows });
+    });
+
+    channel.on("closed", () => {
+      this.endShell("The shell has ended.");
+
+      // A shell that ends by itself failed to start, so leave its output to read
+      if (used) window.close();
+    });
+
+    // The shell doesn't survive a lost connection
+    channel.onError(() => this.endShell("Disconnected."));
+
+    channel.join()
+      .receive("error", ({ reason }) => this.endShell(`Could not start a shell: ${reason}`))
+      .receive("timeout", () => this.endShell("Could not start a shell: no response."));
+  }
+
+  endShell(message: string) {
+    if (this.ended || !this.terminal) return;
+    this.ended = true;
+
+    // Otherwise the channel joins again, which starts another shell
+    this.channel?.leave();
+
+    // Go back from the screen of a full screen program, such as an editor
+    if (this.terminal.buffer.active.type === 'alternate') this.terminal.write("\x1b[?1049l");
+
+    this.terminal.write(`\x1b[0m\x1b[?25h\r\n\x1b[33m${message}\x1b[0m\r\nPress Enter to start a new shell.\r\n`);
+  }
+
   destroyed() {
+    this.ended = true;
     this.observer?.disconnect();
     this.channel?.leave();
     this.terminal?.dispose();

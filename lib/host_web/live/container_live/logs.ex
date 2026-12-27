@@ -33,6 +33,7 @@ defmodule HostWeb.ContainerLive.Logs do
         data-topic={@uuid}
         data-type="logs"
         phx-hook="TerminalHook"
+        phx-update="ignore"
         class="flex w-full"
       >
       </div>
