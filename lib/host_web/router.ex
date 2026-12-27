@@ -27,12 +27,6 @@ defmodule HostWeb.Router do
     live "/containers/:id", ContainerLive.Index, :show
     live "/containers/:id/shell", ContainerLive.Shell, :show
     live "/containers/:id/logs", ContainerLive.Logs, :show
-
-    live "/vms", VirtualMachineLive.Index, :index
-    live "/vms/new", VirtualMachineLive.Index, :new
-    live "/vms/:id/edit", VirtualMachineLive.Index, :edit
-    live "/vms/:id", VirtualMachineLive.Show, :show
-    live "/vms/:id/show/edit", VirtualMachineLive.Show, :edit
   end
 
   # Other scopes may use custom stacks.

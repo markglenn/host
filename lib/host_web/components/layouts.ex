@@ -39,11 +39,6 @@ defmodule HostWeb.Layouts do
         <circle cx="9.5" cy="9.5" r="1.8" fill="#16304a" />
         <circle cx="9.5" cy="22.5" r="1.8" fill="#16304a" />
       </.dock_link>
-      <.dock_link navigate={~p"/vms"} active={@active == :vms} label="VMs">
-        <rect x="4" y="5" width="24" height="17" rx="3" fill="currentColor" />
-        <rect x="7.5" y="8.5" width="17" height="10" rx="1.5" fill="#16304a" />
-        <rect x="10" y="24.5" width="12" height="3" rx="1.5" fill="currentColor" />
-      </.dock_link>
     </nav>
     """
   end
