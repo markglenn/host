@@ -1,108 +1,58 @@
 PLAN FOR HOST
 
-Features to add, in the order to build them.
+An app store that also looks after the containers that are already there, and
+makes it safe to change them. The focus is on installing, running and managing
+apps. Host isn't an operating system or a file server.
+
+The numbered features are in the order to build them.
 
 
-THEMES AND WIDGETS
+DONE
 
-1. Themes (done)
+Themes and widgets
    - Colors, corners and wallpaper come from a theme, without any CSS
-   - What Host looked like before is the first theme, Dusk
-   - Ember, Aurora and Daylight
-   - Picked in the settings, which also have folders, app access and the clock
-
-2. Arrange the home screen (done)
-   - Edit mode, to add, remove and move widgets in two areas
-   - Change the order of apps, and hide them
-
-3. Installable widgets
-   - Described in YAML: fetch an address, and show a number (done)
-   - Weather, AdGuard Home and Immich (done)
-   - Show the address before a widget may reach it (done)
-   - Lists, graphs and progress bars (done)
+   - Dusk, Ember, Aurora and Daylight, picked in the settings
+   - Edit mode for the home screen: add, remove and move widgets, change the
+     order of apps, and hide them
+   - Widgets described in YAML, with numbers, lists, graphs and progress bars.
+     Host shows the address before a widget may reach it
    - Scripts in Lua, for services that need a login first, with the "lua"
-     package. Luerl let a script crash all of Host (done)
-   - Pi-hole (done)
-   - Share an address and login between widgets of the same app
-   - Offer the widget of an app when it is installed
-   - No code from others in the page, as it would control the server
+     package. Luerl let a script crash all of Host
+   - Weather, AdGuard Home, Immich and Pi-hole
 
-4. Install from a link
-   - Themes and widgets that other people make
-   - A tab for them in the store
+Apps from a Compose file, which Host keeps like one of the store
+   - Install by pasting a file. Host shows the images, ports, folders and
+     variables first, and warns about control of the machine
+   - Pick other folders and ports than those in the file
+   - Edit the file, its variables, folders and ports, and go back to the old ones
+     when the app doesn't start
+   - Files that build their own image are refused, for now
 
-
-COMPOSE APPS
-
-What sets Host apart: it runs next to what someone already has. An app from a
-Compose file is kept by Host like one of the store. An adopted one stays where it
-is, and Host only remembers its folder.
-
-A. Data next to the Compose file, such as ./data (done)
-   - In backups, and never deleted without asking
-B. Install by pasting a Compose file (done)
-   - Show the images, ports, folders and variables to fill in first
-   - Warn about control of the machine, access to Docker and system folders
-   - Pick a name and an icon
-   - Ports follow the setting for app access
-   - Pick other folders than those in the file, or instead of a volume
-   - Refuse files that build their own image, for now
-C. Edit the file, its variables, folders and ports (done)
-   - Go back to the old ones when the app doesn't start
-   - Change the port of an app of the store
-D. Adopt running Compose projects (done, except for backups)
+Adopted Compose projects, which stay where they are
    - Docker knows where their files are, and nothing restarts
    - "Stop managing" changes nothing
-   - Read the file again every time, as others can change it
-   - When Host runs in a container, let Compose read the files where Host sees
-     them, and convert the folders to those of the machine
-   - Containers without Compose stay as they are now
-   - Still to do: backups of adopted apps. Restoring has to leave files that
-     others changed alone
-E. Install from a link to a Compose file
-F. Turn a container without Compose into a Compose app
-   - After the backups of adopted apps
-   - Write a Compose file from its settings, to check before anything changes
-   - Its ports and other settings can then be changed, as Docker can't do that
-     for a container that exists
-   - Warn about data that is in the container and not in a volume
-   - Keep the old container until the new one runs
+   - The file is read again every time, as others can change it
+   - When Host runs in a container, Compose reads the files where Host sees them,
+     and the folders are converted to those of the machine
 
-
-NEXT
-
-5. App backups
-   - Save an app's volumes and its folder (docker-compose.yml, .env, app.yml)
-   - Back up automatically before each update, and don't update if that fails.
-     Restore the backup when the new version doesn't start. Keep the last three
-     for each app (done)
-   - Let the user turn that off for an update
-   - "Back up now" and "Restore" buttons (done)
-   - Choose where backups are stored, and how many to keep
-   - Leave out connected folders, such as /mnt/music, and say so
-   - Stop the app while it is copied, so that its database is consistent
-
-6. Alerts
-   - Send a message when an app crashes or turns unhealthy
-   - Through ntfy, email or a webhook
-   - Send one when it works again, and don't repeat the same alert
-   - Keep a history of alerts
-
-7. Usage history
-   - Store CPU and memory use, for the machine and for each app
-   - Graphs over a day, a week and a month
-   - Delete old measurements, so the database stays small
+Backups
+   - "Back up now" and "Restore" buttons. The app is stopped while it is copied
+   - Data next to the Compose file, such as ./data, is included, and never
+     deleted without asking. Connected folders, such as /mnt/music, are left out
+   - Automatically before each update of an app of the store. Without a backup
+     there is no update, and it is restored when the new version doesn't start.
+     The last three are kept for each app
 
 
 BEFORE THE FIRST RELEASE (v0.1.0)
 
-8. Login
+1. Login
    - One admin account, with a password that is set on the first visit
    - Cover the pages, the LiveView connections and the terminal socket
    - Limit how often a password can be tried
    - Log out, and log out everywhere
 
-9. Release
+2. Release
    - Try the image on a NAS, such as Synology, Unraid or TrueNAS
    - Offer their usual folders by themselves, such as /volume1. For now they
      can be added in the settings
@@ -110,18 +60,69 @@ BEFORE THE FIRST RELEASE (v0.1.0)
    - Make the image on GitHub public, and tag v0.1.0
 
 
+NEXT
+
+3. The same safety for every app
+   - Back up an app of a Compose file before it is edited, and restore its data
+     when it doesn't start
+   - Backups of adopted apps, also before they are changed. Restoring has to
+     leave files that others changed alone
+   - Let the user turn off the backup for an update, such as when the disk is
+     too full for one
+   - Choose where backups are stored, and how many to keep
+   - Back up on a schedule, and to another disk or machine
+
+4. Update notices for every app
+   - Ask the registry whether there is a newer image, for apps of a Compose file
+     and adopted ones. The store already knows this for its own
+   - Compare what the tag is now with the image that is used, also for "latest"
+   - Only ask once in a while, as registries limit this
+   - Show the release notes before an update
+
+5. A stronger catalog
+   - Popular apps that need several containers, such as Immich, Paperless-ngx and
+     Nextcloud
+   - Offer the widget of an app when it is installed
+
+6. Install from a link
+   - A link to a Compose file, with the same checks as a pasted one
+   - App stores of others, added by link
+
+7. Alerts
+   - Send a message when an app crashes or turns unhealthy
+   - Through ntfy or a webhook first, and email later
+   - Send one when it works again, and don't repeat the same alert
+   - Keep a history of alerts
+
+
 LATER
 
-10. Terminal
+8. Addresses such as kavita.home.lan, with automatic HTTPS
+   - Open apps without a port number to remember
+
+9. Turn a container without Compose into a Compose app
+   - After the backups of adopted apps. Until then they stay as they are now
+   - Write a Compose file from its settings, to check before anything changes
+   - Its ports and other settings can then be changed, as Docker can't do that
+     for a container that exists
+   - Warn about data that is in the container and not in a volume
+   - Keep the old container until the new one runs
+
+10. Usage history
+   - Store CPU and memory use, for the machine and for each app
+   - Graphs over a day, a week and a month
+   - Delete old measurements, so the database stays small
+
+11. Terminal
    - Open a shell for users that have "nologin" as theirs, such as www-data
    - Keep a session when the connection drops, and return to it
 
-11. Several users
+12. Several users
    - Separate accounts, and which apps each of them can use
    - Only worth it together with permissions, as access to Host is access to
      the whole server
 
-12. Upkeep
+13. Upkeep
    - Move to Phoenix 1.8, Gettext 1.0 and the latest LiveDashboard
 
 
@@ -131,52 +132,53 @@ Ideas in no particular order. The ones with a * would help the most.
 
 Home screen
    - Folders of apps, and several pages
-   - More widgets: weather, calendar, notes, what is playing on Jellyfin
    - Links to things that aren't containers, such as a router or NAS
+   - Share an address and login between widgets of the same app
    * Search with Ctrl+K, to open apps, change settings and run actions
    - A display mode for a tablet on the wall
-   - Your own wallpapers, a theme editor, and themes that follow the time of day
 
 Apps
-   * Undo an update that went wrong, with the backup from before it (see 5)
-   - Back up on a schedule, and to another machine or cloud storage (see 5)
    - Update apps automatically, chosen per app
-   - Show the release notes before an update
-   - App stores of others, added by link
    - Clone an app, to try something risky
    - Limit the memory and CPU of an app
    - Let apps sleep, and wake them when they are opened
+   - Clean up unused images and volumes, and show what takes up space
+   - An overview of which app uses which port
+   - Move everything to a new server in one go
 
 Monitoring
-   - Predict when the disk is full (see 7)
-   - Disk health, temperatures and the state of a UPS
+   - Predict when the disk is full (see 10)
    - Search the logs of all apps
    - A timeline of what changed, and when
 
-Network
-   * Addresses such as kavita.home.lan, with automatic HTTPS
+Access and security
    - Access from outside, through Tailscale or WireGuard
-   - An overview of which app uses which port
-
-Files and storage
-   - A simple file browser, with uploads (large, and good ones exist)
-   - Show what takes up space, and clean up unused images and volumes
-
-People and security
-   - Passkeys and two-factor login (see 8)
-   - One login for all apps (large, and good ones exist)
+   - Passkeys and two-factor login (see 1)
    - Warn about known security holes in the images of apps
 
 Further out
-   - Several servers on one dashboard (large, and good ones exist)
-   - An app for phones that can be installed, with notifications
    - A public API, a command-line tool, and Home Assistant
    - Translations
-   - Move everything to a new server in one go
-   - An assistant that reads the logs, and explains why an app broke
 
 
 NOT PLANNED
 
 - Virtual machines: removed, as containers cover what is needed
 - An app list in the database: the app folders are the source of truth
+- Code from others in the page: it would control the server
+
+Outside the focus, and other tools do these well:
+- A file browser
+- Disk health, temperatures and the state of a UPS
+- One login for all apps
+
+Large projects of their own:
+- Several servers on one dashboard
+- An app for phones
+- An assistant that reads the logs, and explains why an app broke
+
+There is enough of these for now:
+- More widgets, apart from those that belong to an app in the store
+- More themes, a theme editor, your own wallpapers, and themes that follow the
+  time of day
+- Installing themes and widgets of others from a link
