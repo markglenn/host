@@ -651,7 +651,7 @@ defmodule HostWeb.StoreLive.Index do
       <div class="min-w-0 flex-[1_1_300px]">
         <h2 class="font-semibold">Version {new.version} is available</h2>
         <p :if={status == :available} class="mt-1 max-w-[70ch] text-soft">
-          Your settings, folders and data are kept. You can only go back to version {@installed.version} with a backup, so make one first.
+          Your settings, folders and data are kept. {@app.name} stops while Host makes a backup first, and goes back to version {@installed.version} if the new one doesn't start.
         </p>
         <p :if={status == :blocked} class="mt-1 max-w-[70ch] text-soft">
           You have version {@installed.version}. {@app.name} can't skip a major version, so the
@@ -854,8 +854,7 @@ defmodule HostWeb.StoreLive.Index do
                 {Calendar.strftime(backup.made_at, "%Y-%m-%d %H:%M UTC")}
               </time>
               <p class="text-sm text-soft">
-                Version {backup.version}, {backup_size(backup)}{if backup.kind == :restore,
-                  do: ", made before restoring"}
+                Version {backup.version}, {backup_size(backup)}{backup_reason(backup.kind)}
               </p>
             </div>
             <span :if={!@operation && @confirm_restore != backup.id} class="flex gap-2">
@@ -928,6 +927,10 @@ defmodule HostWeb.StoreLive.Index do
     </p>
     """
   end
+
+  defp backup_reason(:restore), do: ", made before restoring"
+  defp backup_reason(:update), do: ", made before updating"
+  defp backup_reason(:manual), do: nil
 
   defp backup_size(backup) do
     case Backup.size(backup) do

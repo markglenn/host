@@ -505,6 +505,9 @@ defmodule Host.Apps do
 
   @doc """
   Updates an installed app to the version in the catalog, in the background.
+
+  The app is backed up first, and isn't updated when that fails. It goes back to
+  that backup when the new version doesn't start, or stops right away.
   """
   @spec update(App.id()) :: :ok | {:error, :busy | :not_found | String.t()}
   def update(id) do
@@ -1034,40 +1037,94 @@ defmodule Host.Apps do
     end
   end
 
-  # Until its containers are replaced, the app keeps running while the new
-  # version is downloaded
+  # The app keeps running while the new version is downloaded. That is done from
+  # another folder, so the app's own files are still those of the version it has
+  # when they are backed up.
   defp run_update(installed, app, progress, report) do
-    env_path = Path.join(app_dir(app.id), ".env")
-    previous = File.read!(compose_path(app.id))
-    previous_env = File.read!(env_path)
-
-    restore = fn ->
-      File.write!(compose_path(app.id), previous)
-      App.write_private!(env_path, previous_env)
-    end
-
     # The port and passwords stay, but newer versions can use more variables
     variables = Map.merge(variables(app), read_variables(app.id))
-    App.write_private!(env_path, encode_variables(variables))
-    write_compose!(app, connected_folders(installed))
+    start? = not Project.stopped?(project(app.id))
+    backup_report = &report.(progress |> Map.put(:percent, nil) |> Map.merge(&1))
 
-    with :ok <- pull(app.id, variables, &report.(%{progress | percent: &1})) do
+    with :ok <- pull_update(app, variables, &report.(%{progress | percent: &1})),
+         {:ok, backup} <- make_backup(installed, :update, false, backup_report) do
+      previous = read_files(app_dir(app.id))
+
+      # If Host is stopped from here on, it goes back to the backup
+      if start?,
+        do: Backup.put_restoring(app.id, %{backup: backup.id, safety: nil, running: true})
+
       report.(%{progress | step: :restarting, percent: nil})
-      up = up(app.id)
 
-      with {:error, message} <- compose(app.id, variables, up) do
-        restore.()
-        compose(app.id, read_variables(app.id), up)
-        {:error, message}
-      else
-        :ok ->
-          App.write_manifest!(app, app_dir(app.id))
-          remove_replaced_image(app, previous)
-      end
-    else
-      {:error, message} ->
-        restore.()
-        {:error, message}
+      result =
+        rescue_errors(fn ->
+          mounts = connected_folders(installed)
+          App.write_private!(Path.join(app_dir(app.id), ".env"), encode_variables(variables))
+          write_compose!(app, mounts)
+          up = if start?, do: "--detach", else: "--no-start"
+
+          with :ok <- compose(app.id, variables, ["up", up, "--remove-orphans"]),
+               :ok <- if(start?, do: check_started(app, variables), else: :ok),
+               do: App.write_manifest!(app, app_dir(app.id))
+        end)
+
+      result =
+        case result do
+          :ok ->
+            Backup.prune_updates(app.id)
+            remove_replaced_image(app, previous.compose)
+
+          {:error, message} ->
+            undo_update(backup, previous, start?, message, backup_report)
+        end
+
+      Backup.delete_restoring(app.id)
+      result
+    end
+  end
+
+  defp pull_update(app, variables, report) do
+    # The dot keeps it from being seen as an app
+    path = Path.join(config(:data_dir), ".new-" <> app.id)
+    File.rm_rf!(path)
+    File.mkdir_p!(path)
+
+    try do
+      App.write_private!(Path.join(path, ".env"), encode_variables(variables))
+      App.write_compose!(app, path)
+      pull(path, project(app.id), variables, ["pull"], report)
+    after
+      File.rm_rf!(path)
+    end
+  end
+
+  # The new version may have changed the data, which the old one can't always read
+  defp undo_update(backup, previous, start?, message, report) do
+    id = backup.app_id
+
+    undone =
+      rescue_errors(fn ->
+        if start? do
+          with :ok <- Backup.verify(backup), do: load_backup(backup, previous, true, report)
+        else
+          # It never ran, so only its containers can be different
+          write_files!(app_dir(id), previous)
+          compose(id, read_variables(id), ["up", "--no-start", "--remove-orphans"])
+        end
+      end)
+
+    case undone do
+      :ok ->
+        Backup.delete(backup)
+        {:error, "#{message}\n\nHost went back to how the app was before"}
+
+      {:error, other} ->
+        # Keeps the app in the list, where the backup can be restored
+        File.mkdir_p!(app_dir(id))
+        write_files!(app_dir(id), previous)
+
+        {:error,
+         "#{message}\n\nGoing back also failed: #{other}. The backup from before the update still has your data"}
     end
   end
 
@@ -1089,7 +1146,7 @@ defmodule Host.Apps do
             report.(%{progress | step: :restarting, percent: nil})
 
             with :ok <- compose(app.id, app.variables, up),
-                 :ok <- if(start?, do: check_started(app), else: :ok),
+                 :ok <- if(start?, do: check_started(app, app.variables), else: :ok),
                  do: App.write_manifest!(app, path)
 
           # The app wasn't touched yet
@@ -1118,9 +1175,9 @@ defmodule Host.Apps do
     end
   end
 
-  defp check_started(app) do
+  defp check_started(app, variables) do
     command = Compose.command(app_dir(app.id), project(app.id))
-    Project.check_started(project(app.id), &Compose.last_logs(command, app.variables, &1))
+    Project.check_started(project(app.id), &Compose.last_logs(command, variables, &1))
   end
 
   # Every update would otherwise take up more space. The images of other sources

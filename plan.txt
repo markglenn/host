@@ -75,7 +75,8 @@ NEXT
    - Save an app's volumes and its folder (docker-compose.yml, .env, app.yml)
    - Back up automatically before each update, and don't update if that fails.
      Restore the backup when the new version doesn't start. Keep the last three
-     for each app, and let the user turn it off for an update.
+     for each app (done)
+   - Let the user turn that off for an update
    - "Back up now" and "Restore" buttons (done)
    - Choose where backups are stored, and how many to keep
    - Leave out connected folders, such as /mnt/music, and say so

@@ -31,12 +31,15 @@ defmodule Host.Apps.Backup do
 
   @type id :: String.t()
 
+  @typedoc "Made by the user, or before restoring or updating"
+  @type kind :: :manual | :restore | :update
+
   @type t :: %__MODULE__{
           id: id(),
           app_id: App.id(),
           version: String.t(),
           made_at: DateTime.t(),
-          kind: :manual | :restore,
+          kind: kind(),
           volumes: [map()],
           folder: map() | nil,
           path: Path.t()
@@ -49,6 +52,9 @@ defmodule Host.Apps.Backup do
   # A volume or folder is mounted here in the helper
   @parent "/host-backup"
   @mount "/host-backup/data"
+
+  # The number of backups from before an update to keep for each app
+  @keep_updates 3
 
   @chunk 262_144
   @report_every 25_000_000
@@ -106,12 +112,24 @@ defmodule Host.Apps.Backup do
   end
 
   @doc """
+  Deletes the older backups that were made before an update.
+  """
+  @spec prune_updates(App.id()) :: :ok
+  def prune_updates(app_id) do
+    app_id
+    |> list()
+    |> Enum.filter(&(&1.kind == :update))
+    |> Enum.drop(@keep_updates)
+    |> Enum.each(&delete/1)
+  end
+
+  @doc """
   Starts a backup, which only counts after `finish/1`.
 
   `running?` is whether the app has to be started again afterwards, for when Host
   is stopped before that.
   """
-  @spec start(App.t(), :manual | :restore, boolean()) :: t()
+  @spec start(App.t(), kind(), boolean()) :: t()
   def start(app, kind, running?) do
     discard(app.id)
     made_at = unused_time(app.id, DateTime.truncate(DateTime.utc_now(), :second))
@@ -302,7 +320,7 @@ defmodule Host.Apps.Backup do
          app_id: app_id,
          version: version,
          made_at: made_at,
-         kind: if(manifest["kind"] == "restore", do: :restore, else: :manual),
+         kind: kind(manifest["kind"]),
          volumes: volumes,
          folder: manifest["folder"],
          path: path
@@ -313,6 +331,10 @@ defmodule Host.Apps.Backup do
         :error
     end
   end
+
+  defp kind("restore"), do: :restore
+  defp kind("update"), do: :update
+  defp kind(_kind), do: :manual
 
   # Any image will do, but this one is there already or needed anyway
   defp image(backup) do

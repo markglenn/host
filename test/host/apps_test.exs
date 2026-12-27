@@ -153,6 +153,20 @@ defmodule Host.AppsTest do
   end
 
   describe "updates" do
+    setup do
+      # Updating makes a backup, of an app without volumes or containers
+      backups_dir = Application.fetch_env!(:host, Apps)[:backups_dir]
+      File.rm_rf!(backups_dir)
+      on_exit(fn -> File.rm_rf!(backups_dir) end)
+
+      Host.FakeDocker.start(fn
+        "GET", "/volumes" <> _ -> {200, %{Volumes: []}}
+        "GET", "/containers/json" <> _ -> {200, []}
+      end)
+
+      :ok
+    end
+
     # Makes it look like an older version was installed
     defp install_older(id, data_dir, version \\ "0.9") do
       install(id)
@@ -203,6 +217,8 @@ defmodule Host.AppsTest do
       assert File.read!(Path.join(path, "docker-compose.yml")) =~ "sonarr:#{version}"
 
       log = commands(data_dir, "sonarr")
+      assert commands(data_dir, ".new-sonarr") =~ ~r/ pull\n\z/
+      refute File.exists?(Path.join(data_dir, ".new-sonarr"))
       assert log =~ "image rm lscr.io/linuxserver/sonarr:0.9\n"
       refute log =~ "down"
     end
@@ -218,7 +234,8 @@ defmodule Host.AppsTest do
       assert Enum.map(files, &File.read!/1) == before
 
       # It wasn't restarted
-      assert commands(data_dir, "sonarr") |> String.replace_prefix(log, "") =~ ~r/\A.* pull\n\z/
+      assert commands(data_dir, "sonarr") == log
+      assert Apps.list_backups("sonarr") == []
       assert %{"sonarr" => {:available, _}} = Apps.list_updates()
     end
 
@@ -233,7 +250,8 @@ defmodule Host.AppsTest do
       older = Host.Apps.Mounts.connect(File.read!(compose), ["/tv"], mounts)
       File.write!(compose, older)
 
-      assert {:error, "invalid mount config"} = update("sonarr")
+      # The old version has it too, so going back fails as well
+      assert {:error, "invalid mount config" <> _} = update("sonarr")
       assert File.read!(compose) == older
       assert [%App{version: "0.9"}] = Apps.list_installed()
       refute commands(data_dir, "sonarr") =~ "image rm"

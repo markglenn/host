@@ -91,6 +91,16 @@ defmodule HostWeb.StoreLiveTest do
   test "updates apps", %{conn: conn} do
     data_dir = Application.fetch_env!(:host, Apps)[:data_dir]
 
+    # Updating makes a backup, of an app without volumes or containers
+    backups_dir = Application.fetch_env!(:host, Apps)[:backups_dir]
+    File.rm_rf!(backups_dir)
+    on_exit(fn -> File.rm_rf!(backups_dir) end)
+
+    Host.FakeDocker.start(fn
+      "GET", "/volumes" <> _ -> {200, %{Volumes: []}}
+      "GET", "/containers/json" <> _ -> {200, []}
+    end)
+
     for id <- ["working", "sonarr"] do
       :ok = Apps.install(id)
       assert_receive {:app_finished, ^id, :install, :ok}, 5_000

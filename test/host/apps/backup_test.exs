@@ -28,7 +28,10 @@ defmodule Host.Apps.BackupTest do
     # What the pretend Docker has. The tests change it to let something fail.
     docker =
       start_supervised!(
-        {Agent, fn -> %{state: "running", volumes: [@volume], archive: @archive, upload: 200} end}
+        {Agent,
+         fn ->
+           %{state: "running", volumes: [@volume], archive: @archive, upload: 200, status: ""}
+         end}
       )
 
     FakeDocker.start(&respond(docker, &1, &2))
@@ -83,14 +86,22 @@ defmodule Host.Apps.BackupTest do
 
     stopped? = last =~ ~r/ (stop|down)\b/
 
+    state =
+      if state[:crash] && !stopped? && not (File.read!(state.crash) =~ "# old"),
+        do: %{state | state: "restarting", status: "Restarting (1) 1 second ago"},
+        else: state
+
     %{
       Id: "1",
       Names: ["/host-working-server-1"],
       Image: "working",
       State: if(stopped?, do: "exited", else: state.state),
-      Status: "",
+      Status: state.status,
       Ports: [],
-      Labels: %{"com.docker.compose.project" => "host-working"}
+      Labels: %{
+        "com.docker.compose.project" => "host-working",
+        "com.docker.compose.service" => "server"
+      }
     }
   end
 
@@ -274,6 +285,113 @@ defmodule Host.Apps.BackupTest do
     assert {:error, :not_found} = Apps.delete_backup("working", "../working")
     assert :ok = Apps.delete_backup("working", backup.id)
     assert Apps.list_backups("working") == []
+  end
+
+  describe "updating" do
+    setup %{app: app} do
+      manifest = app <> "/app.yml"
+      File.write!(manifest, manifest |> File.read!() |> String.replace("1.0", "0.9"))
+      # Something that only the old version has
+      File.write!(app <> "/docker-compose.yml", "\n# old\n", [:append])
+      clear_commands(app)
+      uploads()
+      :ok
+    end
+
+    defp update do
+      assert :ok = Apps.update("working")
+      assert_receive {:app_finished, "working", :update, result}, 5_000
+      result
+    end
+
+    defp version, do: hd(Apps.list_installed()).version
+
+    test "makes a backup of the old version first", %{app: app} do
+      assert :ok = update()
+      assert version() == "1.0"
+      assert [_, "stop --timeout 60", "up --detach --remove-orphans"] = commands(app)
+
+      assert [%{kind: :update, version: "0.9"} = backup] = Apps.list_backups("working")
+      assert File.read!(Backup.files_path(backup) <> "/docker-compose.yml") =~ "# old"
+      refute File.read!(app <> "/docker-compose.yml") =~ "# old"
+      assert Backup.list_interrupted() == []
+      assert uploads() == []
+    end
+
+    test "doesn't happen when the backup fails", %{app: app, docker: docker} do
+      put_docker(docker, %{archive: "incomplete"})
+      assert {:error, "Docker couldn't read all data" <> _} = update()
+      assert version() == "0.9"
+      assert File.read!(app <> "/docker-compose.yml") =~ "# old"
+      assert [_, "stop --timeout 60", "start"] = commands(app)
+      assert Apps.list_backups("working") == []
+    end
+
+    test "goes back, with the data, when the new version crashes", context do
+      %{app: app, docker: docker} = context
+      crash_after_update(docker, app)
+      assert {:error, message} = update()
+      assert message =~ "stopped right after it was started"
+      assert message =~ "went back"
+
+      assert version() == "0.9"
+      assert File.read!(app <> "/docker-compose.yml") =~ "# old"
+      assert uploads() == [@archive]
+      assert List.last(commands(app)) == "up --detach --remove-orphans"
+      assert Apps.list_backups("working") == []
+      assert Backup.list_interrupted() == []
+    end
+
+    test "keeps the backup when going back fails", %{app: app, docker: docker} do
+      crash_after_update(docker, app)
+      put_docker(docker, %{upload: 500})
+      assert {:error, message} = update()
+      assert message =~ "Going back also failed: no space left"
+      assert version() == "0.9"
+      assert [%{kind: :update} = backup] = Apps.list_backups("working")
+
+      # It can be restored from the app's page
+      put_docker(docker, %{crash: nil})
+      assert :ok = restore(backup)
+      assert version() == "0.9"
+    end
+
+    test "leaves a stopped app stopped", %{app: app, docker: docker} do
+      put_docker(docker, %{state: "exited"})
+      assert :ok = update()
+      assert version() == "1.0"
+      assert [_, "up --no-start --remove-orphans"] = commands(app)
+      assert [%{kind: :update}] = Apps.list_backups("working")
+    end
+
+    test "goes back after Host was stopped halfway", %{app: app} do
+      assert :ok = update()
+      [backup] = Apps.list_backups("working")
+      Backup.put_restoring("working", %{backup: backup.id, safety: nil, running: true})
+      Apps.resume_interrupted()
+      assert_receive {:app_finished, "working", :restore, :ok}, 5_000
+      assert version() == "0.9"
+      assert File.read!(app <> "/docker-compose.yml") =~ "# old"
+      assert uploads() == [@archive]
+    end
+
+    test "keeps the last three backups, and all of the user", %{app: app} do
+      assert :ok = backup()
+      [manual] = Apps.list_backups("working")
+
+      for _ <- 1..4 do
+        manifest = app <> "/app.yml"
+        File.write!(manifest, manifest |> File.read!() |> String.replace("1.0", "0.9"))
+        assert :ok = update()
+      end
+
+      assert [%{kind: :update}, %{kind: :update}, %{kind: :update}, ^manual] =
+               Apps.list_backups("working")
+    end
+
+    # Only the new version does, which doesn't have the comment
+    defp crash_after_update(docker, app),
+      do: put_docker(docker, %{crash: app <> "/docker-compose.yml"})
   end
 
   describe "data in the app's own folder" do
