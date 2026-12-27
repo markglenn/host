@@ -32,6 +32,31 @@ THEMES AND WIDGETS
    - A tab for them in the store
 
 
+COMPOSE APPS
+
+What sets Host apart: it runs next to what someone already has. An app from a
+Compose file is kept by Host like one of the store. An adopted one stays where it
+is, and Host only remembers its folder.
+
+A. Data next to the Compose file, such as ./data (done)
+   - In backups, and never deleted without asking
+B. Install by pasting a Compose file
+   - Show the images, ports, folders and variables to fill in first
+   - Warn about control of the machine, access to Docker and system folders
+   - Pick a name and an icon
+   - Refuse files that build their own image, for now
+C. Edit the file and its variables
+   - Go back to the old ones when the app doesn't start
+D. Adopt running Compose projects
+   - Docker knows where their files are, and nothing restarts
+   - "Stop managing" changes nothing
+   - Read the file again every time, as others can change it
+   - When Host runs in a container, let Compose read the files where Host sees
+     them, and convert the folders to those of the machine
+   - Containers without Compose stay as they are now
+E. Install from a link to a Compose file
+
+
 NEXT
 
 5. App backups
@@ -104,7 +129,6 @@ Apps
    - Back up on a schedule, and to another machine or cloud storage (see 5)
    - Update apps automatically, chosen per app
    - Show the release notes before an update
-   * Install from any Compose file, and adopt containers that already run
    - App stores of others, added by link
    - Clone an app, to try something risky
    - Limit the memory and CPU of an app

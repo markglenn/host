@@ -6,8 +6,8 @@ defmodule Host.Apps do
   its variables in `.env`. The manifest is copied once the app has started, so a
   folder with a manifest is an installed app. There is no other record of it.
 
-  Apps keep their data in Docker volumes. Those outlive the app's folder, and
-  can be kept when uninstalling.
+  Apps keep their data in Docker volumes, or next to these files in their folder.
+  It can be kept when uninstalling. The folder is then left without a manifest.
   """
 
   require Logger
@@ -15,6 +15,7 @@ defmodule Host.Apps do
   alias Host.Apps.App
   alias Host.Apps.Backup
   alias Host.Apps.Compose
+  alias Host.Apps.Folder
   alias Host.Apps.LinuxServer
   alias Host.Apps.Mounts
   alias Host.Apps.Operation
@@ -420,16 +421,13 @@ defmodule Host.Apps do
   # There is no backup to be made of this data, as the version it is from isn't
   # known anymore. Installing the app again uses it.
   defp validate_no_leftovers(id, nil) do
-    case Client.list_volumes(project(id)) do
-      {:ok, []} ->
+    with {:ok, volumes} <- Client.list_volumes(project(id)) do
+      if volumes == [] and not Folder.data?(app_dir(id)) do
         :ok
-
-      {:ok, _volumes} ->
+      else
         {:error,
          "The data from before it was uninstalled is still there. Install the app first, so that data can be backed up before it is replaced"}
-
-      {:error, message} ->
-        {:error, message}
+      end
     end
   end
 
@@ -460,7 +458,7 @@ defmodule Host.Apps do
 
         {{:error, message}, nil} ->
           compose(id, read_variables(id), ["down", "--volumes", "--remove-orphans"])
-          File.rm_rf!(app_dir(id))
+          Folder.delete(app_dir(id))
           {:error, message}
 
         {{:error, message}, safety} ->
@@ -488,7 +486,9 @@ defmodule Host.Apps do
     report.(%{step: :restoring, percent: 0})
 
     with :ok <- remove_containers(id),
-         :ok <- Backup.load(backup, project(id), &report.(%{step: :restoring, percent: &1})) do
+         {:ok, replaced} <- Folder.set_aside(path),
+         restoring = &report.(%{step: :restoring, percent: &1}),
+         :ok <- Backup.load(backup, path, project(id), restoring) do
       File.mkdir_p!(path)
       write_private!(Path.join(path, ".env"), files.env)
       File.write!(compose_path(id), files.compose)
@@ -496,7 +496,12 @@ defmodule Host.Apps do
 
       report.(%{step: :starting, percent: nil})
       up = if start?, do: "--detach", else: "--no-start"
-      compose(id, read_variables(id), ["up", up, "--remove-orphans"])
+
+      with :ok <- compose(id, read_variables(id), ["up", up, "--remove-orphans"]) do
+        # The app works, so this isn't worth going back for
+        with {:error, message} <- Folder.delete(replaced), do: Logger.warning(message)
+        :ok
+      end
     end
   end
 
@@ -594,8 +599,9 @@ defmodule Host.Apps do
   defp run_install(app, mounts, progress, report) do
     path = app_dir(app.id)
 
-    # What is left of an install that was interrupted
-    File.rm_rf!(path)
+    # What is left of an install that was interrupted. The app's data can be from
+    # an earlier install, just like its volumes.
+    Folder.delete_files(path)
     File.mkdir_p!(path)
 
     # Apps can be installed at the same time, and must not pick the same port
@@ -617,9 +623,8 @@ defmodule Host.Apps do
       App.write_manifest!(app, path)
     else
       {:error, message} ->
-        # Volumes are left alone, they can be from an earlier install
         compose(app.id, variables, ["down", "--remove-orphans"])
-        File.rm_rf!(path)
+        Folder.delete_files(path)
         {:error, message}
     end
   end
@@ -696,8 +701,9 @@ defmodule Host.Apps do
     args = ["down", "--remove-orphans"] ++ if(delete_data?, do: ["--volumes"], else: [])
 
     with :ok <- compose(id, read_variables(id), args) do
-      File.rm_rf!(app_dir(id))
-      :ok
+      if delete_data?,
+        do: Folder.delete(app_dir(id)),
+        else: Folder.delete_files(app_dir(id))
     end
   end
 

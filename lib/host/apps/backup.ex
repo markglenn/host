@@ -1,6 +1,6 @@
 defmodule Host.Apps.Backup do
   @moduledoc """
-  A copy of an app's volumes, and of the files it was installed with.
+  A copy of an app's volumes, and of the folder it was installed in.
 
   Each is a folder, in the folder of its app:
 
@@ -8,8 +8,9 @@ defmodule Host.Apps.Backup do
         backup.json                    what is in it
         gitea/                         the files the app was installed with
         volumes/host-gitea_data.tar.gz
+        folder.tar.gz                  what the app keeps in its own folder, if it does
 
-  Host may not have access to the files in a volume, so Docker reads and writes
+  Host may not have access to the files of an app, so Docker reads and writes
   them. It can only do so in a container. A helper is created for that from the
   app's own image, as that is always there. It is never started.
 
@@ -20,11 +21,13 @@ defmodule Host.Apps.Backup do
   require Logger
 
   alias Host.Apps.App
+  alias Host.Apps.Folder
   alias Host.Docker.Client
+  alias Host.Machine
   alias Host.Metrics
 
   @enforce_keys [:id, :app_id, :version, :made_at, :kind, :volumes, :path]
-  defstruct @enforce_keys
+  defstruct @enforce_keys ++ [:folder]
 
   @type id :: String.t()
 
@@ -35,14 +38,15 @@ defmodule Host.Apps.Backup do
           made_at: DateTime.t(),
           kind: :manual | :restore,
           volumes: [map()],
+          folder: map() | nil,
           path: Path.t()
         }
 
   @manifest "backup.json"
-  @files ["docker-compose.yml", ".env", App.manifest()]
+  @files Folder.files()
   @restoring "restoring.json"
 
-  # A volume is mounted here in the helper
+  # A volume or folder is mounted here in the helper
   @parent "/host-backup"
   @mount "/host-backup/data"
 
@@ -73,7 +77,10 @@ defmodule Host.Apps.Backup do
   The space that a backup takes up, in bytes.
   """
   @spec size(t()) :: non_neg_integer()
-  def size(backup), do: backup.volumes |> Enum.map(& &1["size"]) |> Enum.sum()
+  def size(backup) do
+    files = backup.volumes ++ List.wrap(backup.folder)
+    files |> Enum.map(& &1["size"]) |> Enum.sum()
+  end
 
   @doc """
   The folder with the files that the app was installed with.
@@ -148,8 +155,12 @@ defmodule Host.Apps.Backup do
         end
       end)
       |> case do
-        {:ok, saved, _read} -> {:ok, %{backup | volumes: Enum.reverse(saved)}}
-        {:error, message} -> {:error, message}
+        {:ok, saved, read} ->
+          with {:ok, folder} <- save_folder(backup, image, app_dir, &report.(read + &1)),
+               do: {:ok, %{backup | volumes: Enum.reverse(saved), folder: folder}}
+
+        {:error, message} ->
+          {:error, message}
       end
     end
   end
@@ -163,7 +174,8 @@ defmodule Host.Apps.Backup do
       version: backup.version,
       made_at: backup.made_at,
       kind: backup.kind,
-      volumes: backup.volumes
+      volumes: backup.volumes,
+      folder: backup.folder
     }
 
     File.write!(Path.join(backup.path, @manifest), Jason.encode!(manifest, pretty: true))
@@ -189,18 +201,24 @@ defmodule Host.Apps.Backup do
   def verify(backup) do
     files? = Enum.all?(@files, &File.regular?(Path.join(files_path(backup), &1)))
 
-    if files? and Enum.all?(backup.volumes, &(checksum(volume_path(backup, &1)) == &1["sha256"])),
+    volumes? =
+      Enum.all?(backup.volumes, &(checksum(volume_path(backup, &1)) == &1["sha256"]))
+
+    folder? = backup.folder == nil or checksum(folder_path(backup)) == backup.folder["sha256"]
+
+    if files? and volumes? and folder?,
       do: :ok,
       else: {:error, "This backup is damaged, so it can't be restored"}
   end
 
   @doc """
-  Replaces the volumes of a Compose project by those of a backup.
+  Replaces the volumes of a Compose project by those of a backup, and puts the
+  app's data in its folder. The files of Host aren't restored.
 
-  Nothing may use the volumes. Calls `report` with the percentage that is done.
+  Nothing may use the volumes, and the folder must be new. Calls `report` with the percentage that is done.
   """
-  @spec load(t(), String.t(), (0..100 -> any())) :: :ok | {:error, String.t()}
-  def load(backup, project, report) do
+  @spec load(t(), Path.t(), String.t(), (0..100 -> any())) :: :ok | {:error, String.t()}
+  def load(backup, app_dir, project, report) do
     total = max(size(backup), 1)
 
     with {:ok, image} <- image(backup),
@@ -214,8 +232,11 @@ defmodule Host.Apps.Backup do
         end
       end)
       |> case do
-        {:ok, _done} -> :ok
-        {:error, message} -> {:error, message}
+        {:ok, done} ->
+          load_folder(backup, image, app_dir, &report.(div(100 * (done + &1), total)))
+
+        {:error, message} ->
+          {:error, message}
       end
     end
   end
@@ -266,6 +287,7 @@ defmodule Host.Apps.Backup do
          made_at: made_at,
          kind: if(manifest["kind"] == "restore", do: :restore, else: :manual),
          volumes: volumes,
+         folder: manifest["folder"],
          path: path
        }}
     else
@@ -295,11 +317,29 @@ defmodule Host.Apps.Backup do
       "labels" => volume["Labels"]
     }
 
-    path = volume_path(backup, saved)
+    mount = volume_mount(volume["Name"])
+
+    with {:ok, file, read} <-
+           save_archive(backup, image, mount, volume_path(backup, saved), report),
+         do: {:ok, Map.merge(saved, file), read}
+  end
+
+  # An app only has data there when its Compose file says so
+  defp save_folder(backup, image, app_dir, report) do
+    if Folder.data?(app_dir) do
+      with {:ok, mount} <- folder_mount(app_dir),
+           {:ok, file, _read} <- save_archive(backup, image, mount, folder_path(backup), report),
+           do: {:ok, file}
+    else
+      {:ok, nil}
+    end
+  end
+
+  defp save_archive(backup, image, mount, path, report) do
     File.touch!(path)
     File.chmod!(path, 0o600)
 
-    with_helper(backup.app_id, image, volume["Name"], true, fn helper ->
+    with_helper(backup.app_id, image, Map.put(mount, :ReadOnly, true), fn helper ->
       file = File.open!(path, [:write, :raw, :binary])
       zlib = :zlib.open()
 
@@ -324,7 +364,7 @@ defmodule Host.Apps.Backup do
              %{error: nil} = state <- write(state, :zlib.deflate(zlib, "", :finish)),
              :ok <- :file.sync(file) do
           hash = state.hash |> :crypto.hash_final() |> Base.encode16(case: :lower)
-          {:ok, Map.merge(saved, %{"size" => state.size, "sha256" => hash}), state.read}
+          {:ok, %{"size" => state.size, "sha256" => hash}, state.read}
         else
           {:ok, %{error: message}} -> {:error, message}
           %{error: message} -> {:error, message}
@@ -404,22 +444,51 @@ defmodule Host.Apps.Backup do
     }
 
     with :ok <- Client.create_volume(params) do
-      with_helper(backup.app_id, image, volume["name"], false, fn helper ->
-        body =
-          backup
-          |> volume_path(volume)
-          |> File.stream!(@chunk)
-          |> Stream.transform(0, fn data, done ->
-            report.(done)
-            {[data], done + byte_size(data)}
-          end)
-
-        Client.write_archive(helper, @parent, body)
-      end)
+      load_archive(
+        backup,
+        image,
+        volume_mount(volume["name"]),
+        volume_path(backup, volume),
+        report
+      )
     end
   end
 
-  defp with_helper(app_id, image, volume, read_only?, fun) do
+  defp load_folder(%{folder: nil}, _image, _app_dir, _report), do: :ok
+
+  defp load_folder(backup, image, app_dir, report) do
+    File.mkdir_p!(app_dir)
+
+    with {:ok, mount} <- folder_mount(app_dir),
+         do: load_archive(backup, image, mount, folder_path(backup), report)
+  end
+
+  defp load_archive(backup, image, mount, path, report) do
+    with_helper(backup.app_id, image, mount, fn helper ->
+      body =
+        path
+        |> File.stream!(@chunk)
+        |> Stream.transform(0, fn data, done ->
+          report.(done)
+          {[data], done + byte_size(data)}
+        end)
+
+      Client.write_archive(helper, @parent, body)
+    end)
+  end
+
+  # Docker would add the files that the image has there without the option
+  defp volume_mount(name),
+    do: %{Type: "volume", Source: name, Target: @mount, VolumeOptions: %{NoCopy: true}}
+
+  defp folder_mount(app_dir) do
+    case Machine.real(app_dir) do
+      {:ok, path} -> {:ok, %{Type: "bind", Source: path, Target: @mount}}
+      :error -> {:error, "Host doesn't know where #{app_dir} is on this machine"}
+    end
+  end
+
+  defp with_helper(app_id, image, mount, fun) do
     name = "host-backup-#{app_id}"
 
     params = %{
@@ -427,19 +496,7 @@ defmodule Host.Apps.Backup do
       # Never runs, but Docker wants one for images that have none
       Cmd: ["true"],
       Labels: %{"host.helper" => "true", "host.name" => "Backup of #{app_id}"},
-      HostConfig: %{
-        NetworkMode: "none",
-        Mounts: [
-          %{
-            Type: "volume",
-            Source: volume,
-            Target: @mount,
-            ReadOnly: read_only?,
-            # Docker would add the files that the image has there
-            VolumeOptions: %{NoCopy: true}
-          }
-        ]
-      }
+      HostConfig: %{NetworkMode: "none", Mounts: [mount]}
     }
 
     # One can be left from when Host was stopped
@@ -475,6 +532,8 @@ defmodule Host.Apps.Backup do
   # Docker only allows names without slashes, but this file could be changed
   defp volume_path(backup, %{"name" => name}),
     do: Path.join([backup.path, "volumes", Path.basename(name) <> ".tar.gz"])
+
+  defp folder_path(backup), do: Path.join(backup.path, "folder.tar.gz")
 
   defp make_private_dir!(path) do
     File.mkdir_p!(path)

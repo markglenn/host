@@ -11,6 +11,10 @@ if [ -e ../unavailable ] && echo "$*" | grep -q " pull$"; then
 fi
 
 case "$*" in
+  "run "*" -delete")
+    # As the root user of Docker, for a folder that Host can't delete
+    chmod -R u+rwx . && find . -mindepth 1 -delete
+    ;;
   *"--project-name host-broken"*" pull")
     echo '{"id":"Image broken","status":"Error","text":"Error"}'
     echo "pull access denied"

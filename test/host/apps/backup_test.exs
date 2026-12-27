@@ -275,4 +275,68 @@ defmodule Host.Apps.BackupTest do
     assert :ok = Apps.delete_backup("working", backup.id)
     assert Apps.list_backups("working") == []
   end
+
+  describe "data in the app's own folder" do
+    setup %{app: app} do
+      File.mkdir_p!(app <> "/data")
+      File.write!(app <> "/data/notes.db", "notes")
+      :ok
+    end
+
+    test "is backed up and restored", %{app: app} do
+      assert :ok = backup()
+      [%{folder: %{"size" => size}} = backup] = Apps.list_backups("working")
+      assert size > 0
+      assert File.read!(backup.path <> "/folder.tar.gz") |> :zlib.gunzip() == @archive
+      assert Backup.size(backup) == size + hd(backup.volumes)["size"]
+
+      # The pretend Docker doesn't extract it, but what was there is gone
+      File.write!(app <> "/data/newer.db", "newer")
+      uploads()
+      assert :ok = restore(backup)
+      assert uploads() == [@archive, @archive]
+      assert Enum.sort(File.ls!(app)) == [".env", "app.yml", "docker-compose.yml"]
+      assert [_, _] = Apps.list_backups("working")
+      refute File.exists?(Path.join(Path.dirname(app), ".old-working"))
+
+      # Damage to it is noticed as well
+      File.write!(backup.path <> "/folder.tar.gz", "x", [:append])
+      assert {:error, "This backup is damaged" <> _} = restore(backup)
+    end
+
+    test "is only deleted when asked to", %{app: app} do
+      :ok = Apps.uninstall("working")
+      assert_receive {:app_finished, "working", :uninstall, :ok}, 5_000
+      assert File.ls!(app) == ["data"]
+      assert Apps.list_installed() == []
+
+      # It is used again, like a volume
+      :ok = Apps.install("working")
+      assert_receive {:app_finished, "working", :install, :ok}, 5_000
+      assert File.read!(app <> "/data/notes.db") == "notes"
+
+      :ok = Apps.uninstall("working", delete_data: true)
+      assert_receive {:app_finished, "working", :uninstall, :ok}, 5_000
+      refute File.exists?(app)
+    end
+
+    test "isn't replaced after uninstalling", %{app: app, docker: docker} do
+      assert :ok = backup()
+      [backup] = Apps.list_backups("working")
+      :ok = Apps.uninstall("working")
+      assert_receive {:app_finished, "working", :uninstall, :ok}, 5_000
+
+      put_docker(docker, %{volumes: []})
+      assert {:error, "The data from before it was uninstalled" <> _} = restore(backup)
+      assert File.read!(app <> "/data/notes.db") == "notes"
+    end
+
+    test "can be deleted when it belongs to another user", %{app: app} do
+      File.chmod!(app <> "/data", 0o000)
+      :ok = Apps.uninstall("working", delete_data: true)
+      assert_receive {:app_finished, "working", :uninstall, :ok}, 5_000
+      refute File.exists?(app)
+      assert List.last(commands(app)) =~ "find /folder -xdev"
+    end
+  end
 end

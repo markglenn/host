@@ -144,7 +144,7 @@ Installed apps are in `apps_dev` in development. In production they are in `apps
 
 ### Backups
 
-An app's page in the store can back it up, and go back to a backup. A backup has the app's volumes, its settings and its version. It doesn't have the folders that you connected. The app is stopped while its volumes are copied, as a copy of a database that is in use may not work.
+An app's page in the store can back it up, and go back to a backup. A backup has the app's volumes, what it keeps in its own folder, its settings and its version. It doesn't have the folders that you connected. The app is stopped while its volumes are copied, as a copy of a database that is in use may not work.
 
 Restoring first makes a backup of how the app is now, and goes back to that when something fails. Only the last of those is kept. Backups stay when an app is uninstalled, and restoring one installs it again.
 
