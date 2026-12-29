@@ -67,6 +67,88 @@ defmodule HostWeb.ContainerLiveTest do
     end
   end
 
+  describe "Compose projects" do
+    setup do
+      dir = Application.fetch_env!(:host, Host.Apps)[:data_dir]
+      File.rm_rf!(dir)
+      on_exit(fn -> File.rm_rf!(dir) end)
+
+      container = fn id, name, project, service, more ->
+        labels = %{
+          "com.docker.compose.project" => project,
+          "com.docker.compose.service" => service
+        }
+
+        %{"Id" => id, "Names" => ["/" <> name], "Labels" => labels}
+        |> Map.merge(more)
+        |> listed_container()
+      end
+
+      failed = %{"State" => "exited", "Status" => "Exited (1) 2 hours ago", "Ports" => []}
+
+      containers = [
+        container.("web", "shop-web-1", "shop", "web", %{}),
+        container.("db", "a-database", "shop", "db", failed),
+        container.("blog", "blog-app-1", "blog", "app", %{}),
+        listed_container(%{"Id" => "alone", "Names" => ["/alone"], "Labels" => %{}})
+      ]
+
+      FakeDocker.start(fn
+        "GET", "/containers/json" <> _ -> {200, containers}
+        _, _ -> {404, %{"message" => "Not found"}}
+      end)
+
+      %{dir: dir}
+    end
+
+    defp row_ids(view) do
+      ~r/<tr[^>]* id="([^"]+)"/
+      |> Regex.scan(view |> element("#containers") |> render(), capture: :all_but_first)
+      |> List.flatten()
+    end
+
+    test "are grouped when they have more than one container", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/manage")
+
+      assert row_ids(view) ==
+               ~w(container-alone container-blog project-shop container-db container-web)
+
+      assert has_element?(view, "#project-shop", "1 of 2 running")
+      assert has_element?(view, "#project-shop", "1 needs attention")
+      assert view |> element("#container-db th") |> render() =~ ~r/>\s*db\s*</
+      assert has_element?(view, "#container-blog", "blog-app-1")
+      # The first row is the one that is selected
+      assert has_element?(view, "h2", "alone")
+    end
+
+    test "can be collapsed", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/manage")
+
+      view |> element("#project-shop button") |> render_click()
+      assert has_element?(view, ~s(#project-shop [aria-expanded="false"]), "1 needs attention")
+      assert row_ids(view) == ~w(container-alone container-blog project-shop)
+
+      view |> element("#project-shop button") |> render_click()
+      assert has_element?(view, "#container-web")
+    end
+
+    test "stay together when they are filtered", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/manage")
+
+      view |> element("button", "Not running") |> render_click()
+      assert row_ids(view) == ~w(project-shop container-db)
+      assert has_element?(view, "#project-shop", "1 of 2 running")
+    end
+
+    test "have the name of the app that Host manages", %{conn: conn, dir: dir} do
+      adopted = %{project: "shop", dir: "/srv", files: ["/srv/compose.yml"], env_files: []}
+      put_app(dir, "my-shop", %{name: "My Shop", source: "adopted", adopted: adopted})
+
+      {:ok, view, _html} = live(conn, ~p"/manage")
+      assert has_element?(view, "#project-shop button", "My Shop")
+    end
+  end
+
   describe "Configure" do
     setup do
       dir = Application.fetch_env!(:host, Host.Apps)[:data_dir]

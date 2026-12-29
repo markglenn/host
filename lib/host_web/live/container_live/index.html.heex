@@ -45,61 +45,92 @@
           <tr :if={filter(@containers, @filter) == []}>
             <td colspan="6" class="px-5 py-10 text-center text-soft">No apps to show</td>
           </tr>
-          <tr
-            :for={container <- filter(@containers, @filter)}
-            id={"container-#{container.id}"}
-            class={[
-              "relative",
-              if(@selected.id == container.id, do: "bg-ink/[.12]", else: "hover:bg-ink/[.06]")
-            ]}
-          >
-            <%!-- The link covers the whole row, except for the button --%>
-            <th scope="row" class="py-2 pl-5 pr-3 font-normal">
-              <.link
-                patch={~p"/manage/#{container.id}"}
-                aria-current={@selected.id == container.id && "true"}
-                class="flex min-h-[56px] w-full flex-col justify-center after:absolute after:inset-0 after:content-['']"
+          <%= for group <- @groups, shown = filter(group.containers, @filter), shown != [] do %>
+            <tr :if={group.project} id={"project-#{group.project}"} class="bg-ink/[.04]">
+              <th scope="colgroup" colspan="6" class="p-0 font-normal">
+                <button
+                  type="button"
+                  phx-click="toggle-project"
+                  phx-value-project={group.project}
+                  aria-expanded={to_string(group.project not in @collapsed)}
+                  class="flex min-h-[52px] w-full flex-wrap items-center gap-x-3 px-5 py-2 text-left hover:bg-ink/[.06] focus-visible:-outline-offset-2"
+                >
+                  <.icon
+                    name={
+                      if group.project in @collapsed,
+                        do: "hero-chevron-right-mini",
+                        else: "hero-chevron-down-mini"
+                    }
+                    class="flex-none text-soft"
+                  />
+                  <span class="text-base font-semibold [overflow-wrap:anywhere]">{group.name}</span>
+                  <span class="text-sm text-soft">{running_text(group)}</span>
+                  <span :if={problems(group) > 0} class="text-sm text-warn">
+                    {problems_text(problems(group))}
+                  </span>
+                </button>
+              </th>
+            </tr>
+            <tr
+              :for={container <- shown}
+              :if={group.project not in @collapsed}
+              id={"container-#{container.id}"}
+              class={[
+                "relative",
+                if(@selected.id == container.id, do: "bg-ink/[.12]", else: "hover:bg-ink/[.06]")
+              ]}
+            >
+              <%!-- The link covers the whole row, except for the button --%>
+              <th
+                scope="row"
+                class={["py-2 pr-3 font-normal", if(group.project, do: "pl-12", else: "pl-5")]}
               >
-                <span class="text-base font-semibold [overflow-wrap:anywhere]">
-                  {container.name}
-                </span>
-                <span class="font-mono text-[12.5px] text-soft [overflow-wrap:anywhere]">
-                  {container.image}
-                </span>
-              </.link>
-            </th>
-            <td class="p-2"><.container_status container={container} /></td>
-            <td class="p-2 font-mono text-sm">{port_text(container)}</td>
-            <td class="p-2 text-right tabular-nums">
-              {format_percent(
-                (running?(container) && @stats[container.id] && @stats[container.id].cpu_percent) ||
-                  nil
-              )}
-            </td>
-            <td class="whitespace-nowrap p-2 text-right tabular-nums">
-              {format_bytes(
-                (running?(container) && @stats[container.id] && @stats[container.id].memory) ||
-                  nil
-              )}
-            </td>
-            <td class="py-2 pl-2 pr-5 text-right">
-              <% action = if Container.state(container) == :stopped, do: "start", else: "stop" %>
-              <.button
-                type="button"
-                variant="secondary"
-                class="relative z-10 min-w-[76px] text-sm"
-                phx-click={action}
-                phx-value-id={container.id}
-                disabled={
-                  Container.state(container) == :busy or
-                    (action == "stop" and Machine.own_container?(container.id))
-                }
-                aria-label={"#{String.capitalize(action)} #{container.name}"}
-              >
-                {String.capitalize(action)}
-              </.button>
-            </td>
-          </tr>
+                <.link
+                  patch={~p"/manage/#{container.id}"}
+                  aria-current={@selected.id == container.id && "true"}
+                  class="flex min-h-[56px] w-full flex-col justify-center after:absolute after:inset-0 after:content-['']"
+                >
+                  <span class="text-base font-semibold [overflow-wrap:anywhere]">
+                    {row_name(group, container)}
+                  </span>
+                  <span class="font-mono text-[12.5px] text-soft [overflow-wrap:anywhere]">
+                    {container.image}
+                  </span>
+                </.link>
+              </th>
+              <td class="p-2"><.container_status container={container} /></td>
+              <td class="p-2 font-mono text-sm">{port_text(container)}</td>
+              <td class="p-2 text-right tabular-nums">
+                {format_percent(
+                  (running?(container) && @stats[container.id] && @stats[container.id].cpu_percent) ||
+                    nil
+                )}
+              </td>
+              <td class="whitespace-nowrap p-2 text-right tabular-nums">
+                {format_bytes(
+                  (running?(container) && @stats[container.id] && @stats[container.id].memory) ||
+                    nil
+                )}
+              </td>
+              <td class="py-2 pl-2 pr-5 text-right">
+                <% action = if Container.state(container) == :stopped, do: "start", else: "stop" %>
+                <.button
+                  type="button"
+                  variant="secondary"
+                  class="relative z-10 min-w-[76px] text-sm"
+                  phx-click={action}
+                  phx-value-id={container.id}
+                  disabled={
+                    Container.state(container) == :busy or
+                      (action == "stop" and Machine.own_container?(container.id))
+                  }
+                  aria-label={"#{String.capitalize(action)} #{container.name}"}
+                >
+                  {String.capitalize(action)}
+                </.button>
+              </td>
+            </tr>
+          <% end %>
         </tbody>
       </table>
     </section>

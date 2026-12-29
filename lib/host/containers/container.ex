@@ -195,6 +195,22 @@ defmodule Host.Containers.Container do
     end
   end
 
+  @doc """
+  The name among the other containers of its Compose project.
+  """
+  @spec service_name(t()) :: String.t()
+  def service_name(%__MODULE__{raw: raw} = container) do
+    labels = labels(raw)
+    # Those of `docker compose run` have the service of another container
+    own_name? = labels["host.name"] != nil or labels["com.docker.compose.oneoff"] == "True"
+
+    case compose_service(container) do
+      {_project, service, "1"} when not own_name? -> service
+      {_project, service, number} when not own_name? -> "#{service} #{number}"
+      _ -> container.name
+    end
+  end
+
   # Apps from the store have a label with a name that is nicer to read
   defp get_name(container, name),
     do: labels(container)["host.name"] || String.replace_leading(name, "/", "")

@@ -24,6 +24,7 @@ defmodule HostWeb.ContainerLive.Index do
        active_tab: :manage,
        page_title: "Manage",
        filter: "all",
+       collapsed: MapSet.new(),
        pane: "logs",
        stats: %{},
        selected_id: nil,
@@ -47,6 +48,17 @@ defmodule HostWeb.ContainerLive.Index do
   @impl true
   def handle_event("filter", %{"filter" => filter}, socket),
     do: {:noreply, assign(socket, :filter, filter)}
+
+  def handle_event("toggle-project", %{"project" => project}, socket) do
+    collapsed = socket.assigns.collapsed
+
+    collapsed =
+      if project in collapsed,
+        do: MapSet.delete(collapsed, project),
+        else: MapSet.put(collapsed, project)
+
+    {:noreply, assign(socket, :collapsed, collapsed)}
+  end
 
   def handle_event("pane", %{"pane" => pane}, socket),
     do: {:noreply, assign(socket, :pane, pane)}
@@ -108,7 +120,9 @@ defmodule HostWeb.ContainerLive.Index do
   # Without a container in the URL, or when it was removed, the first is shown
   defp select(socket) do
     %{containers: containers, selected_id: id, selected: previous} = socket.assigns
-    selected = Enum.find(containers, List.first(containers), &(&1.id == id))
+    groups = group(containers)
+    first = List.first(Enum.flat_map(groups, & &1.containers))
+    selected = Enum.find(containers, first, &(&1.id == id))
 
     # The logs end when the container stops, so read them again once it started
     new_logs? =
@@ -116,8 +130,34 @@ defmodule HostWeb.ContainerLive.Index do
         (is_nil(previous) or previous.id != selected.id or
            (selected.status == "running" and previous.status != "running"))
 
-    socket = assign(socket, selected: selected, configure: selected && configure(selected))
+    socket =
+      assign(socket,
+        groups: groups,
+        selected: selected,
+        configure: selected && configure(selected)
+      )
+
     if new_logs?, do: assign(socket, :log_topic, Ecto.UUID.generate()), else: socket
+  end
+
+  # The containers of a Compose project together, unless it only has one
+  defp group(containers) do
+    names = Map.new(Apps.list_installed() ++ Apps.list_adopted(), &{Apps.project(&1), &1.name})
+
+    containers
+    |> Enum.group_by(&(&1.compose_project || {:none, &1.id}))
+    |> Enum.map(fn
+      {_key, [container]} ->
+        %{project: nil, name: container.name, containers: [container]}
+
+      {project, containers} ->
+        %{
+          project: project,
+          name: names[project] || project,
+          containers: Enum.sort_by(containers, &String.downcase(Container.service_name(&1)))
+        }
+    end)
+    |> Enum.sort_by(&String.downcase(&1.name))
   end
 
   # Where the settings of a container can be changed, which depends on who has them.
@@ -161,6 +201,18 @@ defmodule HostWeb.ContainerLive.Index do
   defp filter(containers, "stopped"), do: Enum.reject(containers, &running?/1)
 
   defp running?(container), do: Container.state(container) == :running
+
+  defp row_name(%{project: nil}, container), do: container.name
+  defp row_name(_group, container), do: Container.service_name(container)
+
+  # Also counts those that the filter leaves out
+  defp running_text(%{containers: containers}),
+    do: "#{Enum.count(containers, &running?/1)} of #{length(containers)} running"
+
+  defp problems(%{containers: containers}), do: Enum.count(containers, &Container.problem/1)
+
+  defp problems_text(1), do: "1 needs attention"
+  defp problems_text(count), do: "#{count} need attention"
 
   defp port_text(container) do
     case Container.web_port(container) || Enum.find(container.ports, & &1.host_port) do
