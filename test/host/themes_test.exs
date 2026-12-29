@@ -20,13 +20,9 @@ defmodule Host.ThemesTest do
       Theme.read(path)
     end
 
-    assert {:error, "wallpaper must be a file" <> _} = read.("", "")
+    assert {:error, "wallpaper must be a file" <> _} =
+             read.("wallpaper: wallpaper.jpg", "wallpaper: other.jpg")
 
-    # The other pages then have the same wallpaper as the home screen
-    assert {:ok, %{wallpaper_blur: "wallpaper.jpg"}} =
-             read.("wallpaper_blur: wallpaper-blur.jpg\n", "")
-
-    File.write!(Path.join(path, "wallpaper-blur.jpg"), "")
     assert {:ok, %{id: "mine", mode: :dark, corners: 1} = theme} = read.("", "")
     assert theme.colors["backdrop"] == {10, 20, 32}
 

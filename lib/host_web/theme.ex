@@ -51,8 +51,7 @@ defmodule HostWeb.Theme do
       {"corner", theme.corners},
       # A dark terminal is hard to read when a light page shines through it
       {"terminal-alpha", if(theme.mode == :dark, do: "0.66", else: "1")},
-      {"wallpaper", image(theme, theme.wallpaper)},
-      {"wallpaper-blur", image(theme, theme.wallpaper_blur)}
+      {"wallpaper", image(theme, theme.wallpaper)}
     ]
 
     Enum.map_join(colors ++ others, " ", fn {name, value} -> "--#{name}: #{value};" end)

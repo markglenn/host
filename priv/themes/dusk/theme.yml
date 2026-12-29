@@ -4,7 +4,6 @@ tagline: Blue hills after sunset
 mode: dark
 corners: round
 wallpaper: wallpaper.jpg
-wallpaper_blur: wallpaper-blur.jpg
 colors:
   backdrop: "#0a1420"
   surface: "#0d1a2a"

@@ -4,7 +4,6 @@ tagline: A low sun over red dunes
 mode: dark
 corners: round
 wallpaper: wallpaper.jpg
-wallpaper_blur: wallpaper-blur.jpg
 colors:
   backdrop: "#160d0a"
   surface: "#241410"

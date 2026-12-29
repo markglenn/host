@@ -2,7 +2,7 @@ defmodule Host.Themes.Theme do
   @moduledoc """
   A theme, as described by its `theme.yml`.
 
-  A theme is a folder named after its id, with its wallpapers next to the
+  A theme is a folder named after its id, with its wallpaper next to the
   manifest. It only has values and no CSS, so that one made by someone else can't
   hide or change what is on a page.
   """
@@ -12,7 +12,7 @@ defmodule Host.Themes.Theme do
 
   @corners %{"round" => 1, "soft" => 0.5, "square" => 0}
 
-  @enforce_keys [:id, :name, :tagline, :mode, :corners, :wallpaper, :wallpaper_blur, :colors]
+  @enforce_keys [:id, :name, :tagline, :mode, :corners, :wallpaper, :colors]
   defstruct @enforce_keys
 
   @type id :: String.t()
@@ -25,7 +25,6 @@ defmodule Host.Themes.Theme do
           mode: :dark | :light,
           corners: number(),
           wallpaper: String.t(),
-          wallpaper_blur: String.t(),
           colors: %{String.t() => color()}
         }
 
@@ -48,7 +47,6 @@ defmodule Host.Themes.Theme do
          {:ok, mode} <- mode(manifest["mode"]),
          {:ok, corners} <- corners(manifest["corners"]),
          {:ok, wallpaper} <- image(manifest["wallpaper"], path),
-         {:ok, blur} <- image(manifest["wallpaper_blur"] || wallpaper, path),
          {:ok, colors} <- colors(manifest["colors"]) do
       {:ok,
        %__MODULE__{
@@ -58,7 +56,6 @@ defmodule Host.Themes.Theme do
          mode: mode,
          corners: corners,
          wallpaper: wallpaper,
-         wallpaper_blur: blur,
          colors: colors
        }}
     end

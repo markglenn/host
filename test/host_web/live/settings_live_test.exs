@@ -25,8 +25,8 @@ defmodule HostWeb.SettingsLiveTest do
   end
 
   test "serves the wallpapers", %{conn: conn} do
-    for theme <- Host.Themes.list(), name <- [theme.wallpaper, theme.wallpaper_blur] do
-      conn = get(conn, "/themes/#{theme.id}/#{name}")
+    for theme <- Host.Themes.list() do
+      conn = get(conn, "/themes/#{theme.id}/#{theme.wallpaper}")
       assert response(conn, 200)
       assert response_content_type(conn, :jpg)
     end

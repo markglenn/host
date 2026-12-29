@@ -87,11 +87,11 @@ Host has a SQLite database for your settings, such as the theme. Containers are 
 
 ## Themes
 
-Each folder in `priv/themes` is a theme: a `theme.yml` and its wallpapers. To make one, copy a folder, and change its name and the `id`. A theme can't have CSS, only these values:
+Each folder in `priv/themes` is a theme: a `theme.yml` and its wallpaper. To make one, copy a folder, and change its name and the `id`. A theme can't have CSS, only these values:
 
   * `mode`: `dark` or `light`, for scroll bars and other parts that the browser draws
   * `corners`: `round`, `soft` or `square`
-  * `wallpaper`, for the home screen, and `wallpaper_blur`, for the other pages. Both are a jpg, png or webp. Without the second one, the first is used everywhere
+  * `wallpaper`: a jpg, png or webp. It is blurred on every page but the home screen
   * `colors`: all of those in `priv/themes/dusk/theme.yml`, as `"#0a1420"`. The quotes are needed
 
 The tests check that the text of every theme is readable. In pages, use the colors of the theme, such as `text-ink` and `bg-surface`, and not fixed ones like `text-white`. They are in `assets/tailwind.config.js`.

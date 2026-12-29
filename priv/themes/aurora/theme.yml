@@ -4,7 +4,6 @@ tagline: Northern lights above a dark forest
 mode: dark
 corners: soft
 wallpaper: wallpaper.jpg
-wallpaper_blur: wallpaper-blur.jpg
 colors:
   backdrop: "#050d14"
   surface: "#0a1d22"

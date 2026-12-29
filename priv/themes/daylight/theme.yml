@@ -4,7 +4,6 @@ tagline: A light theme with misty mountains
 mode: light
 corners: round
 wallpaper: wallpaper.jpg
-wallpaper_blur: wallpaper-blur.jpg
 colors:
   backdrop: "#dfeaf1"
   surface: "#ffffff"

@@ -30,11 +30,24 @@
 
 @layer components {
   .wall {
-    background: rgb(var(--backdrop)) var(--wallpaper-blur) center / cover no-repeat fixed;
+    isolation: isolate;
   }
 
-  .wall-home {
-    background-image: var(--wallpaper);
+  /* The wallpaper, blurred on every page but the home screen. It is larger than the
+     window, as the edges of something blurred are see-through. */
+  .wall::before {
+    content: "";
+    position: fixed;
+    inset: -60px;
+    z-index: -1;
+    background: rgb(var(--backdrop)) var(--wallpaper) center / cover no-repeat;
+    filter: blur(26px);
+    pointer-events: none;
+  }
+
+  .wall-home::before {
+    inset: 0;
+    filter: none;
   }
 
   /* The large surface a page is placed on */
