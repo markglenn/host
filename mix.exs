@@ -20,9 +20,13 @@ defmodule Host.MixProject do
   def application do
     [
       mod: {Host.Application, []},
-      extra_applications: [:logger, :runtime_tools]
+      extra_applications: [:logger, :runtime_tools] ++ os_applications(:os.type())
     ]
   end
+
+  # Measures the CPU and memory where there is no /proc
+  defp os_applications({:unix, :darwin}), do: [:os_mon]
+  defp os_applications(_), do: []
 
   # Specifies which paths to compile per environment.
   defp elixirc_paths(:test), do: ["lib", "test/support"]

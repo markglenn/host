@@ -14,6 +14,9 @@ config :host, Host.Repo,
 # replace this with a fake one.
 config :host, :docker_socket, "/nonexistent/docker.sock"
 
+# Tests see the same CPU and memory on every machine
+config :host, :proc, Path.expand("../test/support/proc", __DIR__)
+
 # The app store runs a script in place of Docker
 config :host, Host.Apps,
   docker: Path.expand("../test/support/fake_compose.sh", __DIR__),

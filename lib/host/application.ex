@@ -30,6 +30,8 @@ defmodule Host.Application do
       HostWeb.Endpoint
     ]
 
+    children = if Host.Metrics.Mac.mac?(), do: [Host.Metrics.Mac | children], else: children
+
     # See https://hexdocs.pm/elixir/Supervisor.html
     # for other strategies and supported options
     opts = [strategy: :one_for_one, name: Host.Supervisor]

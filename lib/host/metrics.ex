@@ -2,20 +2,31 @@ defmodule Host.Metrics do
   @moduledoc """
   Reads CPU, memory and storage usage of the machine Host runs on.
 
-  CPU and memory come from `/proc`, so they are `nil` on systems without it.
+  CPU and memory come from `/proc`, or from `Host.Metrics.Mac` on macOS. They are
+  `nil` on other systems.
   """
 
-  @type cpu_times :: {busy :: non_neg_integer(), total :: non_neg_integer()}
+  alias Host.Metrics.Mac
+
+  @type cpu_times :: {busy :: number(), total :: number()}
   @type usage :: %{used: non_neg_integer(), total: pos_integer(), free: non_neg_integer()}
   @type t :: %{cpu_times: cpu_times() | nil, memory: usage() | nil, storage: usage() | nil}
 
   @spec sample() :: t()
   def sample do
-    %{
-      cpu_times: read("/proc/stat", &parse_cpu_times/1),
-      memory: read("/proc/meminfo", &parse_memory/1),
-      storage: storage()
-    }
+    proc = Application.get_env(:host, :proc)
+
+    if proc == nil and Mac.mac?() do
+      %{cpu_times: Mac.cpu_times(), memory: Mac.memory(), storage: storage()}
+    else
+      proc = proc || "/proc"
+
+      %{
+        cpu_times: read(Path.join(proc, "stat"), &parse_cpu_times/1),
+        memory: read(Path.join(proc, "meminfo"), &parse_memory/1),
+        storage: storage()
+      }
+    end
   end
 
   @doc """

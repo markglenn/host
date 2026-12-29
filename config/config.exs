@@ -77,6 +77,15 @@ config :host, Host.Apps,
   start_check: 5_000,
   linuxserver_url: "https://api.linuxserver.io/api/v1/images?include_config=true"
 
+# Only used on macOS, to measure the CPU and memory. It would also log warnings
+# about disks that are full, such as those of simulators, and about memory.
+if :os.type() == {:unix, :darwin} do
+  config :os_mon,
+    start_disksup: false,
+    system_memory_high_watermark: 1.0,
+    process_memory_high_watermark: 1.0
+end
+
 # Import environment specific config. This must remain at the bottom
 # of this file so it overrides the configuration defined above.
 import_config "#{config_env()}.exs"
