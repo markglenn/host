@@ -14,9 +14,10 @@ defmodule Host.Folders do
 
   @places ["/mnt", "/media", "/run/media", "/srv"]
 
-  # An app that can change these can take over the machine, or break it
+  # An app that can change these can take over the machine, or break it.
+  # Those in /private are what /etc, /tmp and /var link to on macOS.
   @system ~w(/bin /boot /dev /etc /lib /lib32 /lib64 /libx32 /proc /root /run /sbin /sys
-             /tmp /usr /var)
+             /tmp /usr /var /private/etc /private/tmp /private/var)
 
   @setting "folders"
 

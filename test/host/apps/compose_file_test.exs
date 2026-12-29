@@ -290,7 +290,8 @@ defmodule Host.Apps.ComposeFileTest do
   end
 
   test "uses other folders that were picked", %{dir: dir, volumes: volumes} do
-    root = Path.join(System.tmp_dir!(), "host-picked-#{System.unique_integer([:positive])}")
+    # Not in the system's temporary folder, as that is behind a link on macOS
+    root = Path.expand("tmp/test_picked-#{System.unique_integer([:positive])}")
     # A name that Compose would see as a variable
     disk = Path.join(root, "big $disk")
     File.mkdir_p!(disk)
