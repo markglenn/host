@@ -36,6 +36,9 @@ defmodule Host.Apps.ComposeFileTest do
     "volumes" => %{"data" => %{"name" => "host-my-shop_data"}}
   }
 
+  # An archive ends with two empty blocks
+  @archive String.duplicate("data", 128) <> <<0::size(1024)-unit(8)>>
+
   setup do
     config = Application.fetch_env!(:host, Apps)
     clean = fn -> Enum.each([:data_dir, :backups_dir], &File.rm_rf!(config[&1])) end
@@ -53,10 +56,22 @@ defmodule Host.Apps.ComposeFileTest do
 
     FakeDocker.start(fn
       "GET", "/containers/json" <> _ ->
-        {200, Agent.get(containers, & &1)}
+        {200, containers |> Agent.get(& &1) |> Enum.map(&stopped/1)}
 
       "GET", "/volumes" <> _ ->
         {200, %{Volumes: Agent.get(volumes, & &1)}}
+
+      "POST", "/volumes/create" ->
+        {201, %{}}
+
+      "POST", "/containers/create" <> _ ->
+        {201, %{Id: "helper"}}
+
+      "GET", "/containers/helper/archive" <> _ ->
+        {200, {:raw, @archive}}
+
+      "PUT", "/containers/helper/archive" <> _ ->
+        {200, ""}
 
       "DELETE", path ->
         send(test, {:deleted, path})
@@ -66,6 +81,23 @@ defmodule Host.Apps.ComposeFileTest do
     answer(@config, %{"PASS" => %{"DefaultValue" => "", "Required" => true}, "PATH" => %{}})
     %{dir: config[:data_dir], volumes: volumes, containers: containers}
   end
+
+  # The app is stopped with Compose, which only the log of the pretend one shows
+  defp stopped(%{Labels: %{"com.docker.compose.project" => "host-" <> id}} = container) do
+    case File.read(Path.join(dir(), id <> ".log")) do
+      {:ok, log} ->
+        last = Regex.scan(~r/ (up|start|stop|down)\b/, log) |> List.last()
+
+        if last in [[" stop", "stop"], [" down", "down"]],
+          do: %{container | State: "exited", Status: "Exited (0)"},
+          else: container
+
+      {:error, _reason} ->
+        container
+    end
+  end
+
+  defp stopped(container), do: container
 
   defp dir, do: Application.fetch_env!(:host, Apps)[:data_dir]
 
@@ -368,9 +400,9 @@ defmodule Host.Apps.ComposeFileTest do
     defp files(path),
       do: for(file <- File.ls!(path), into: %{}, do: {file, File.read!(Path.join(path, file))})
 
-    defp edit(id, changes) do
+    defp edit(id, changes, opts \\ []) do
       attrs = %{id: id, name: "Shop 2", logo: "", text: @text <> " ", variables: %{"PASS" => "y"}}
-      assert :ok = Apps.edit_compose(Map.merge(attrs, changes))
+      assert :ok = Apps.edit_compose(Map.merge(attrs, changes), opts)
       assert_receive {:app_finished, ^id, :edit, result}, 5_000
       result
     end
@@ -402,7 +434,44 @@ defmodule Host.Apps.ComposeFileTest do
       File.rm!(path <> ".log")
       assert {:error, "manifest unknown"} = edit(id, %{})
       assert files(path) == before
-      refute File.read!(path <> ".log") =~ " up "
+      refute File.exists?(path <> ".log")
+      assert Apps.list_backups(id) == []
+    end
+
+    test "backs up the data, and goes back to it", context do
+      %{id: id, path: path, containers: containers, volumes: volumes} = context
+      labels = %{"com.docker.compose.project" => "host-my-shop"}
+      volume = %{"Name" => "host-my-shop_data", "Driver" => "local", "Labels" => labels}
+      Agent.update(volumes, fn _ -> [volume] end)
+
+      running(containers, id, "running", "Up 1 second")
+      assert :ok = edit(id, %{})
+      assert [%{kind: :edit, volumes: [_]} = backup] = Apps.list_backups(id)
+      assert File.read!(path <> ".log") =~ ~r/ stop .* up --detach/s
+      refute_received {:docker_upload, _, _}
+
+      before = files(path)
+      running(containers, id, "restarting", "Restarting (1) 1 second ago")
+      assert {:error, message} = edit(id, %{name: "Shop 3"})
+      assert message =~ "went back to how the app was before"
+      refute message =~ "except"
+      assert files(path) == before
+      assert_received {:docker_upload, _, body}
+      assert :zlib.gunzip(body) == @archive
+
+      # The one that was used is gone, the other is of the edit that worked
+      assert Apps.list_backups(id) == [backup]
+      assert Apps.Backup.list_interrupted() == []
+    end
+
+    test "can skip the backup", %{id: id, path: path, containers: containers} do
+      before = files(path)
+      running(containers, id, "restarting", "Restarting (1) 1 second ago")
+      assert {:error, message} = edit(id, %{}, backup: false)
+      assert message =~ "except for its data"
+      assert files(path) == before
+      assert Apps.list_backups(id) == []
+      refute File.read!(path <> ".log") =~ " stop "
     end
 
     test "goes back when a container stops right away", %{

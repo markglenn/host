@@ -148,7 +148,7 @@ The store also has the images of [LinuxServer.io](https://www.linuxserver.io) th
 
 Folders can be picked inside the home folder of the user that runs Host, `/mnt`, `/media`, `/run/media` and `/srv`. In a container, that is the home folder of every user, and the folders that were shared one by one. More places can be added in the settings. In production, `FOLDER_ROOTS` replaces the ones that are always there, separated by colons. Hidden folders can't be picked. Apps run as the same user as Host, so they can use the same files.
 
-Installed apps are updated from the store, to the version in the catalog. Host makes a [backup](#backups) first, and doesn't update when that fails. It goes back to that backup when a container stops within a few seconds. After that you can restore it yourself. Still, don't raise the major version of a database in `priv/catalog`: most can't read the data of an older one. Set `major_steps: true` for an app that can't skip a major version, and `changes_url` to link to its release notes.
+Installed apps are updated from the store, to the version in the catalog. Host makes a [backup](#backups) first, and doesn't update when that fails. It goes back to that backup when a container stops within a few seconds. After that you can restore it yourself. "Skip the backup" updates without one. Still, don't raise the major version of a database in `priv/catalog`: most can't read the data of an older one. Set `major_steps: true` for an app that can't skip a major version, and `changes_url` to link to its release notes.
 
 Containers are named by their `host.name` label. Add `host.helper: "true"` to those that shouldn't be on the home screen, such as a database. Keep data in named volumes, so it can be kept when the app is uninstalled. Its images are removed then, unless another container uses them.
 
@@ -160,7 +160,7 @@ Installed apps are in `apps_dev` in development. In production they are in `apps
 
 Host runs a copy of the file with the variables filled in. You can pick another folder for the ones in the file, or for a Docker volume, and other ports. Ports without an address get the one from the "App access" setting. The original is kept as `compose.original.yml` in the app's folder.
 
-"Edit" on the app's page changes all of this later, and is how to update such an app. If a container stops within a few seconds, Host goes back to the old file and images. It doesn't undo changes to the app's data, so make a backup first.
+"Edit" on the app's page changes all of this later, and is how to update such an app. Host makes a [backup](#backups) first, and goes back to it, with the old file and images, if a container stops within a few seconds. You can turn the backup off, such as when the disk is too full for one. Host then can't undo changes to the app's data.
 
 ### Adopting apps
 
@@ -172,7 +172,7 @@ Updating or saving a file downloads the newest images and restarts what changed.
 
 An app's page in the store can back it up, and go back to a backup. A backup has the app's volumes, what it keeps in its own folder, its settings and its version. It doesn't have the folders that you connected. The app is stopped while its volumes are copied, as a copy of a database that is in use may not work.
 
-Restoring first makes a backup of how the app is now, and goes back to that when something fails. Only the last of those is kept. Updating an app of the store also makes a backup first, and the last three of those are kept. Backups stay when an app is uninstalled, and restoring one installs it again.
+Restoring first makes a backup of how the app is now, and goes back to that when something fails. Only the last of those is kept. Updating an app of the store, or editing one of a Compose file, also makes a backup first, and the last three of those are kept. A backup has the name of the images and not the images themselves, so with a tag such as `latest` it goes back to the old data, but not always to the old version. Backups stay when an app is uninstalled, and restoring one installs it again.
 
 Backups are in `backups` next to the database, or in `BACKUPS_PATH`, and in `data/backups` in development. Each is a folder that you can copy to another disk or machine, with the volumes as `.tar.gz` files. They also have the app's passwords, so keep them private. A backup on the same disk doesn't help when that disk breaks.
 

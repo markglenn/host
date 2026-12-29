@@ -342,6 +342,22 @@ defmodule Host.Apps.BackupTest do
       assert Backup.list_interrupted() == []
     end
 
+    test "can skip the backup", %{app: app, docker: docker} do
+      crash_after_update(docker, app)
+      assert :ok = Apps.update("working", backup: false)
+      assert_receive {:app_finished, "working", :update, {:error, message}}, 5_000
+      assert message =~ "except for its data"
+      assert version() == "0.9"
+      assert uploads() == []
+
+      put_docker(docker, %{crash: nil})
+      assert :ok = Apps.update("working", backup: false)
+      assert_receive {:app_finished, "working", :update, :ok}, 5_000
+      assert version() == "1.0"
+      assert Apps.list_backups("working") == []
+      refute "stop --timeout 60" in commands(app)
+    end
+
     test "keeps the backup when going back fails", %{app: app, docker: docker} do
       crash_after_update(docker, app)
       put_docker(docker, %{upload: 500})

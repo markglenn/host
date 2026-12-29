@@ -96,8 +96,10 @@ defmodule HostWeb.StoreLive.Index do
       else: {:noreply, socket}
   end
 
-  def handle_event("update", %{"id" => id}, socket),
-    do: {:noreply, socket |> clear_error(id) |> put_result(id, Apps.update(id))}
+  def handle_event("update", %{"id" => id} = params, socket) do
+    result = Apps.update(id, backup: params["backup"] != "false")
+    {:noreply, socket |> clear_error(id) |> put_result(id, result)}
+  end
 
   def handle_event("update-all", _params, socket) do
     {:noreply,
@@ -721,9 +723,19 @@ defmodule HostWeb.StoreLive.Index do
           What's new
         </a>
       </div>
-      <.button :if={status == :available} type="button" phx-click="update" phx-value-id={@app.id}>
-        Update
-      </.button>
+      <div :if={status == :available} class="flex flex-col items-center gap-1">
+        <.button type="button" phx-click="update" phx-value-id={@app.id}>Update</.button>
+        <button
+          type="button"
+          phx-click="update"
+          phx-value-id={@app.id}
+          phx-value-backup="false"
+          data-confirm={"Update without a backup? If the new version doesn't work, #{@app.name} may not be able to read its data anymore."}
+          class="min-h-[32px] text-sm text-soft underline underline-offset-4"
+        >
+          Skip the backup
+        </button>
+      </div>
     </section>
 
     <section
@@ -1158,6 +1170,7 @@ defmodule HostWeb.StoreLive.Index do
 
   defp backup_reason(:restore), do: ", made before restoring"
   defp backup_reason(:update), do: ", made before updating"
+  defp backup_reason(:edit), do: ", made before editing"
   defp backup_reason(:manual), do: nil
 
   defp backup_size(backup) do

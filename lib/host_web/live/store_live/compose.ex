@@ -29,6 +29,7 @@ defmodule HostWeb.StoreLive.Compose do
         folders: %{},
         ports: %{},
         picking: nil,
+        backup: true,
         review: nil,
         error: nil,
         installing: nil,
@@ -107,7 +108,11 @@ defmodule HostWeb.StoreLive.Compose do
 
     result =
       if attrs.id,
-        do: with(:ok <- Apps.edit_compose(attrs), do: {:ok, attrs.id}),
+        do:
+          with(
+            :ok <- Apps.edit_compose(attrs, backup: socket.assigns.backup),
+            do: {:ok, attrs.id}
+          ),
         else: Apps.install_compose(attrs)
 
     case result do
@@ -117,6 +122,9 @@ defmodule HostWeb.StoreLive.Compose do
   end
 
   def handle_event("install", _params, socket), do: {:noreply, socket}
+
+  def handle_event("set-backup", params, socket),
+    do: {:noreply, assign(socket, :backup, params["backup"] == "true")}
 
   def handle_event("pick-folder", %{"key" => key}, %{assigns: %{review: review}} = socket)
       when review != nil do
@@ -235,8 +243,8 @@ defmodule HostWeb.StoreLive.Compose do
       <div>
         <h1 class="text-[30px] font-semibold leading-tight tracking-[-0.01em]">{@page_title}</h1>
         <p :if={@app} class="mt-1 max-w-[70ch] text-soft">
-          Saving downloads the newest images and restarts {@app.name}. If it doesn't start, Host goes
-          back to how it was, but can't undo what a new version did to its data. Make a backup first if you change the version. Picking another folder doesn't move the data that is already there.
+          Saving downloads the newest images and restarts {@app.name}. Host makes a backup first, and
+          goes back to it if the app doesn't start. Picking another folder doesn't move the data that is already there.
         </p>
         <p :if={!@app} class="mt-1 max-w-[70ch] text-soft">
           Many projects have a Compose file in their instructions. Paste it here, and Host shows what
@@ -361,6 +369,25 @@ defmodule HostWeb.StoreLive.Compose do
           />
         </div>
       </div>
+
+      <form :if={@app && @review && !@installing} id="backup-form" phx-change="set-backup">
+        <label class="flex min-h-[44px] items-center gap-3 font-medium">
+          <input type="hidden" name="backup" value="false" />
+          <input
+            type="checkbox"
+            name="backup"
+            value="true"
+            checked={@backup}
+            class="h-5 w-5 rounded border-ink/30 bg-field text-accent"
+          /> Back up {@app.name} first
+        </label>
+        <p class="max-w-[70ch] text-sm text-soft">
+          {if @backup,
+            do: "It is stopped while its data is copied.",
+            else:
+              "If it doesn't start, Host goes back to the old file and images, but can't undo changes to its data."}
+        </p>
+      </form>
 
       <.button
         :if={@review && !@installing}

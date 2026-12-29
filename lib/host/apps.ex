@@ -291,15 +291,18 @@ defmodule Host.Apps do
   Changes an installed app of a Compose file in the background, which restarts it.
 
   This takes the same attributes as `check_compose/1`, with the `:id` of the app.
-  It goes back to how it was when the app doesn't start.
+  The app is backed up first, and goes back to that when it doesn't start. See
+  `update/2` for the option to do without.
   """
-  @spec edit_compose(map()) :: :ok | {:error, String.t()}
-  def edit_compose(%{id: id} = attrs) do
+  @spec edit_compose(map(), keyword()) :: :ok | {:error, String.t()}
+  def edit_compose(%{id: id} = attrs, opts \\ []) do
     progress = %{action: :edit, step: :downloading, percent: 0}
+    backup? = Keyword.get(opts, :backup, true)
 
     with {:ok, app, review, _variables} <- read_compose(attrs),
          :ok <- validate_ports(review),
-         :ok <- Operation.start(id, progress, &run_edit(app, progress, &1)) do
+         installed = find(list_installed(), id),
+         :ok <- Operation.start(id, progress, &run_edit(installed, app, backup?, progress, &1)) do
       :ok
     else
       {:error, message, _variables} -> {:error, message}
@@ -563,15 +566,17 @@ defmodule Host.Apps do
   Updates an installed app to the version in the catalog, in the background.
 
   The app is backed up first, and isn't updated when that fails. It goes back to
-  that backup when the new version doesn't start, or stops right away.
+  that backup when the new version doesn't start, or stops right away. With
+  `backup: false` it can only go back to the old version, and not to its data.
   """
-  @spec update(App.id()) :: :ok | {:error, :busy | :not_found | String.t()}
-  def update(id) do
+  @spec update(App.id(), keyword()) :: :ok | {:error, :busy | :not_found | String.t()}
+  def update(id, opts \\ []) do
     case list_updates()[id] do
       {:available, app} ->
         installed = find(list_installed(), id)
         progress = %{action: :update, step: :downloading, percent: 0}
-        Operation.start(id, progress, &run_update(installed, app, progress, &1))
+        backup? = Keyword.get(opts, :backup, true)
+        Operation.start(id, progress, &run_update(installed, app, backup?, progress, &1))
 
       {:blocked, app} ->
         {:error, "#{app.name} can't skip a major version"}
@@ -671,13 +676,7 @@ defmodule Host.Apps do
   end
 
   # An app that was stopped by the user shouldn't start by changing it
-  defp up(id) do
-    [
-      "up",
-      if(Project.stopped?(project(id)), do: "--no-start", else: "--detach"),
-      "--remove-orphans"
-    ]
-  end
+  defp up(id), do: up_args(not Project.stopped?(project(id)))
 
   @doc """
   The backups of an app, with the newest first. They are kept when it is uninstalled.
@@ -1099,33 +1098,59 @@ defmodule Host.Apps do
     end
   end
 
+  defp run_update(installed, app, backup?, progress, report) do
+    # The port and passwords stay, but newer versions can use more variables
+    variables = Map.merge(variables(app), read_variables(app.id))
+    previous = File.read!(compose_path(app.id))
+
+    change = %{
+      app: app,
+      variables: variables,
+      mounts: connected_folders(installed),
+      backup: if(backup?, do: :update)
+    }
+
+    with :ok <- run_change(installed, change, progress, report),
+         do: remove_replaced_image(app, previous)
+  end
+
+  defp run_edit(installed, app, backup?, progress, report) do
+    change = %{
+      app: app,
+      variables: app.variables,
+      mounts: %{},
+      backup: if(backup?, do: :edit)
+    }
+
+    run_change(installed, change, progress, report)
+  end
+
+  # Replaces an installed app by another version of it, or goes back.
+  #
   # The app keeps running while the new version is downloaded. That is done from
   # another folder, so the app's own files are still those of the version it has
   # when they are backed up.
-  defp run_update(installed, app, progress, report) do
-    # The port and passwords stay, but newer versions can use more variables
-    variables = Map.merge(variables(app), read_variables(app.id))
+  defp run_change(installed, %{app: app, variables: variables} = change, progress, report) do
+    images = Project.images(project(app.id))
     start? = not Project.stopped?(project(app.id))
     backup_report = &report.(progress |> Map.put(:percent, nil) |> Map.merge(&1))
 
-    with :ok <- pull_update(app, variables, &report.(%{progress | percent: &1})),
-         {:ok, backup} <- make_backup(installed, :update, false, backup_report) do
+    with :ok <- pull_new(app, variables, &report.(%{progress | percent: &1})),
+         {:ok, backup} <- make_change_backup(installed, change.backup, backup_report) do
       previous = read_files(app_dir(app.id))
 
       # If Host is stopped from here on, it goes back to the backup
-      if start?,
+      if start? and backup != nil,
         do: Backup.put_restoring(app.id, %{backup: backup.id, safety: nil, running: true})
 
       report.(%{progress | step: :restarting, percent: nil})
 
       result =
         rescue_errors(fn ->
-          mounts = connected_folders(installed)
           App.write_private!(Path.join(app_dir(app.id), ".env"), encode_variables(variables))
-          write_compose!(app, mounts, variables)
-          up = if start?, do: "--detach", else: "--no-start"
+          write_compose!(app, change.mounts, variables)
 
-          with :ok <- compose(app.id, variables, ["up", up, "--remove-orphans"]),
+          with :ok <- compose(app.id, variables, up_args(start?)),
                :ok <- if(start?, do: check_started(app, variables), else: :ok),
                do: App.write_manifest!(app, app_dir(app.id))
         end)
@@ -1133,19 +1158,30 @@ defmodule Host.Apps do
       result =
         case result do
           :ok ->
-            Backup.prune_updates(app.id)
-            remove_replaced_image(app, previous.compose)
+            Backup.prune_automatic(app.id)
 
           {:error, message} ->
-            undo_update(backup, previous, start?, message, backup_report)
+            Project.restore_images(images)
+            undo_change(app.id, backup, previous, start?, message, backup_report)
         end
 
       Backup.delete_restoring(app.id)
       result
+    else
+      # The app wasn't touched yet, but its images can have lost their name
+      {:error, message} ->
+        Project.restore_images(images)
+        {:error, message}
     end
   end
 
-  defp pull_update(app, variables, report) do
+  defp make_change_backup(_app, nil, _report), do: {:ok, nil}
+  defp make_change_backup(app, kind, report), do: make_backup(app, kind, false, report)
+
+  defp up_args(start?),
+    do: ["up", if(start?, do: "--detach", else: "--no-start"), "--remove-orphans"]
+
+  defp pull_new(app, variables, report) do
     # The dot keeps it from being seen as an app
     path = Path.join(config(:data_dir), ".new-" <> app.id)
     File.rm_rf!(path)
@@ -1161,79 +1197,35 @@ defmodule Host.Apps do
   end
 
   # The new version may have changed the data, which the old one can't always read
-  defp undo_update(backup, previous, start?, message, report) do
-    id = backup.app_id
-
+  defp undo_change(id, backup, previous, start?, message, report) do
     undone =
       rescue_errors(fn ->
-        if start? do
+        if start? and backup != nil do
           with :ok <- Backup.verify(backup), do: load_backup(backup, previous, true, report)
         else
-          # It never ran, so only its containers can be different
+          # It never ran, or there is no other data to go back to
           write_files!(app_dir(id), previous)
-          compose(id, read_variables(id), ["up", "--no-start", "--remove-orphans"])
+          compose(id, read_variables(id), up_args(start?))
         end
       end)
 
     case undone do
       :ok ->
-        Backup.delete(backup)
-        {:error, "#{message}\n\nHost went back to how the app was before"}
+        if backup, do: Backup.delete(backup)
+
+        data =
+          if start? and backup == nil,
+            do: ", except for its data, as there was no backup",
+            else: ""
+
+        {:error, "#{message}\n\nHost went back to how the app was before#{data}"}
 
       {:error, other} ->
         # Keeps the app in the list, where the backup can be restored
         File.mkdir_p!(app_dir(id))
         write_files!(app_dir(id), previous)
-
-        {:error,
-         "#{message}\n\nGoing back also failed: #{other}. The backup from before the update still has your data"}
-    end
-  end
-
-  # The app keeps running while the images are downloaded
-  defp run_edit(app, progress, report) do
-    path = app_dir(app.id)
-    previous = read_files(path)
-    images = Project.images(project(app.id))
-    start? = not Project.stopped?(project(app.id))
-    up = up(app.id)
-
-    result =
-      rescue_errors(fn ->
-        App.write_private!(Path.join(path, ".env"), encode_variables(app.variables))
-        write_compose!(app, %{}, app.variables)
-
-        case pull(app.id, app.variables, &report.(%{progress | percent: &1})) do
-          :ok ->
-            report.(%{progress | step: :restarting, percent: nil})
-
-            with :ok <- compose(app.id, app.variables, up),
-                 :ok <- if(start?, do: check_started(app, app.variables), else: :ok),
-                 do: App.write_manifest!(app, path)
-
-          # The app wasn't touched yet
-          {:error, message} ->
-            {:not_replaced, message}
-        end
-      end)
-
-    case result do
-      :ok ->
-        :ok
-
-      {:not_replaced, message} ->
-        Project.restore_images(images)
-        write_files!(path, previous)
-        {:error, message}
-
-      {:error, message} ->
-        Project.restore_images(images)
-        write_files!(path, previous)
-
-        case compose(app.id, read_variables(app.id), up) do
-          :ok -> {:error, "#{message}\n\nHost went back to how the app was before"}
-          {:error, other} -> {:error, "#{message}\n\nGoing back also failed: #{other}"}
-        end
+        kept = if backup, do: ". The backup from before this still has your data", else: ""
+        {:error, "#{message}\n\nGoing back also failed: #{other}#{kept}"}
     end
   end
 

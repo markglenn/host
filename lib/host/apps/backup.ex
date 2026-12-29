@@ -31,8 +31,8 @@ defmodule Host.Apps.Backup do
 
   @type id :: String.t()
 
-  @typedoc "Made by the user, or before restoring or updating"
-  @type kind :: :manual | :restore | :update
+  @typedoc "Made by the user, or before restoring, updating or editing"
+  @type kind :: :manual | :restore | :update | :edit
 
   @type t :: %__MODULE__{
           id: id(),
@@ -53,8 +53,8 @@ defmodule Host.Apps.Backup do
   @parent "/host-backup"
   @mount "/host-backup/data"
 
-  # The number of backups from before an update to keep for each app
-  @keep_updates 3
+  # The number of backups from before an update or edit to keep for each app
+  @keep_automatic 3
 
   @chunk 262_144
   @report_every 25_000_000
@@ -112,14 +112,14 @@ defmodule Host.Apps.Backup do
   end
 
   @doc """
-  Deletes the older backups that were made before an update.
+  Deletes the older backups that were made before an update or edit.
   """
-  @spec prune_updates(App.id()) :: :ok
-  def prune_updates(app_id) do
+  @spec prune_automatic(App.id()) :: :ok
+  def prune_automatic(app_id) do
     app_id
     |> list()
-    |> Enum.filter(&(&1.kind == :update))
-    |> Enum.drop(@keep_updates)
+    |> Enum.filter(&(&1.kind in [:update, :edit]))
+    |> Enum.drop(@keep_automatic)
     |> Enum.each(&delete/1)
   end
 
@@ -334,6 +334,7 @@ defmodule Host.Apps.Backup do
 
   defp kind("restore"), do: :restore
   defp kind("update"), do: :update
+  defp kind("edit"), do: :edit
   defp kind(_kind), do: :manual
 
   # Any image will do, but this one is there already or needed anyway

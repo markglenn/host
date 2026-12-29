@@ -187,7 +187,7 @@ defmodule HostWeb.StoreLiveTest do
 
     make_older.("working")
     {:ok, view, _html} = live(conn, ~p"/store/working")
-    view |> element("#update button", "Update") |> render_click()
+    view |> element("#update button:not([phx-value-backup])", "Update") |> render_click()
     assert_receive {:app_finished, "working", :update, :ok}, 5_000
     refute has_element?(view, "#update")
   end

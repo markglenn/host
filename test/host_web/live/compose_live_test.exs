@@ -9,7 +9,8 @@ defmodule HostWeb.ComposeLiveTest do
     dir = Application.fetch_env!(:host, Apps)[:data_dir]
     File.rm_rf!(dir)
     File.mkdir_p!(dir)
-    on_exit(fn -> File.rm_rf!(dir) end)
+    backups = Application.fetch_env!(:host, Apps)[:backups_dir]
+    on_exit(fn -> Enum.each([dir, backups], &File.rm_rf!/1) end)
 
     Host.FakeDocker.start(fn
       "GET", "/volumes" <> _ -> {200, %{Volumes: []}}
@@ -93,8 +94,14 @@ defmodule HostWeb.ComposeLiveTest do
     change.("41940")
     assert has_element?(view, "#ports-form", "instead of 41900")
 
+    assert has_element?(view, "#backup-form input[checked]")
+    view |> form("#backup-form") |> render_change(%{"backup" => "false"})
+    assert has_element?(view, "#backup-form", "can't undo changes to its data")
+    view |> form("#backup-form") |> render_change(%{"backup" => "true"})
+
     view |> element("button", "Save and restart") |> render_click()
     assert_receive {:app_finished, "shop", :edit, :ok}, 5_000
+    assert [%{kind: :edit}] = Apps.list_backups("shop")
     assert_redirect(view, ~p"/store/shop")
 
     assert File.read!(Path.join(dir, "shop/docker-compose.yml")) =~ "41940"
