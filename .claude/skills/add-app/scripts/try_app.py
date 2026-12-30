@@ -226,6 +226,10 @@ class Trial:
 
         if self.state.get("folders"):
             for folder in sorted((self.dir / "folders").iterdir()):
+                if not os.access(folder, os.R_OK | os.X_OK):
+                    owner = folder.stat()
+                    print(f"  {folder}: closed to others by {owner.st_uid}:{owner.st_gid}")
+                    continue
                 owners = {f"{f.stat().st_uid}:{f.stat().st_gid}" for f in folder.iterdir()}
                 print(f"  {folder}: files of {', '.join(sorted(owners)) or 'nobody, as it is empty'}")
 
