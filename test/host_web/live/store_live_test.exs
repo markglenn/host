@@ -51,6 +51,30 @@ defmodule HostWeb.StoreLiveTest do
     refute has_element?(view, "#app-firefox")
   end
 
+  test "looks for new apps when asked to", %{conn: conn} do
+    config = Application.fetch_env!(:host, Apps)
+    on_exit(fn -> Application.put_env(:host, Apps, config) end)
+    {:ok, view, _html} = live(conn, ~p"/store")
+    refute has_element?(view, "#app-new")
+
+    dir = Path.join(config[:data_dir], ".new-catalog")
+    File.mkdir_p!(dir)
+    File.cp_r!(Path.join(config[:catalog_dir], "working"), Path.join(dir, "new"))
+    manifest = Path.join(dir, "new/app.yml")
+    File.write!(manifest, String.replace(File.read!(manifest), "id: working", "id: new"))
+    Application.put_env(:host, Apps, Keyword.put(config, :catalog_dir, dir))
+
+    view |> element("#refresh button", "Check now") |> render_click()
+    assert render_async(view) =~ "were updated"
+    assert_receive :catalog_changed
+    assert has_element?(view, "#app-new")
+
+    # There is no address in the tests
+    Application.put_env(:host, Apps, Keyword.delete(config, :catalog_dir))
+    view |> element("#refresh button", "Check now") |> render_click()
+    assert render_async(view) =~ "be downloaded"
+  end
+
   test "shows where apps are from", %{conn: conn} do
     {:ok, view, html} = live(conn, ~p"/store")
     assert has_element?(view, "#app-working", "Host")

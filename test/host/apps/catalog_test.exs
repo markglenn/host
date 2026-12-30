@@ -89,6 +89,48 @@ defmodule Host.Apps.CatalogTest do
     assert ids(server) == ["one"]
   end
 
+  test "can be refreshed right away", %{tmp_dir: dir, answer: answer} = context do
+    server = start(context.url, dir)
+    wait_for(server, ["one"])
+    timer = :sys.get_state(server).timer
+    assert Catalog.refresh(server) == {:ok, :unchanged}
+
+    # Instead of the one that was planned, and not as well
+    refute Process.read_timer(timer)
+    assert Process.read_timer(:sys.get_state(server).timer) > :timer.hours(23)
+
+    files = Map.merge(%{"catalog.yml" => "format: 1"}, app("two"))
+    Agent.update(answer, fn _ -> {200, archive(files, dir), ~s("2")} end)
+
+    # Two at the same time share a download
+    :sys.suspend(server)
+    tasks = for _ <- 1..2, do: Task.async(fn -> Catalog.refresh(server) end)
+    Process.sleep(50)
+    flush()
+    :sys.resume(server)
+    assert Task.await_many(tasks) == [{:ok, :changed}, {:ok, :changed}]
+    assert ids(server) == ["two"]
+    assert_receive {:asked, _}
+    refute_receive {:asked, _}, 100
+
+    Agent.update(answer, fn _ -> {500, "", "3"} end)
+
+    assert capture_log(fn ->
+             assert Catalog.refresh(server) == {:error, {:unexpected_status, 500}}
+           end) =~ "500"
+
+    assert ids(server) == ["two"]
+    assert {:error, _} = Catalog.refresh(start(nil, dir))
+  end
+
+  defp flush do
+    receive do
+      {:asked, _} -> flush()
+    after
+      0 -> :ok
+    end
+  end
+
   test "isn't used after Host was updated", %{tmp_dir: dir, url: url} do
     server = start(url, dir, host: "0.1.0")
     wait_for(server, ["one"])

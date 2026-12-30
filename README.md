@@ -126,7 +126,7 @@ The weather comes from [Open-Meteo](https://open-meteo.com), which is free for n
 
 ## App store
 
-The apps in the store are in [a repository of their own](https://github.com/markglenn/host-catalog), which says how to add one. Host downloads it once a day when it has changed, so apps can be added and updated without a new version of Host. The last download is kept for when there is no connection. To work on an app, start Host with `CATALOG_PATH` set to your copy of that repository.
+The apps in the store are in [a repository of their own](https://github.com/markglenn/host-catalog), which says how to add one. Host downloads it once a day when it has changed, or when you choose *Check now* at the bottom of the store, so apps can be added and updated without a new version of Host. The last download is kept for when there is no connection. To work on an app, start Host with `CATALOG_PATH` set to your copy of that repository.
 
 With Claude Code, `/add-app paperless-ngx` makes the definition of an app, or updates it, in a copy of that repository in `../host-catalog`. It looks up the official Compose file, tries the app with Docker, and takes screenshots. Look at the result before you merge it.
 

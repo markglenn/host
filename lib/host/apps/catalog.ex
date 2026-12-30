@@ -51,6 +51,21 @@ defmodule Host.Apps.Catalog do
     end
   end
 
+  @doc """
+  Downloads the catalog now if it has changed, instead of once a day. Waits until
+  that is done.
+  """
+  @spec refresh(GenServer.server()) :: {:ok, :changed | :unchanged} | {:error, any()}
+  def refresh(server \\ __MODULE__) do
+    if is_binary(config()[:catalog_dir]) and server == __MODULE__ do
+      # It is read each time, but open pages don't know that
+      Apps.broadcast(:catalog_changed)
+      {:ok, :changed}
+    else
+      GenServer.call(server, :refresh, :infinity)
+    end
+  end
+
   @impl true
   def init(opts) do
     state = %{
@@ -60,12 +75,13 @@ defmodule Host.Apps.Catalog do
       etag: nil,
       folder: nil,
       apps: [],
-      task: nil
+      task: nil,
+      timer: nil,
+      waiting: []
     }
 
     state = load(state)
-    if state.url, do: Process.send_after(self(), :refresh, first_refresh(state))
-    {:ok, state}
+    {:ok, if(state.url, do: schedule(state, first_refresh(state)), else: state)}
   end
 
   defp load(state) do
@@ -89,12 +105,14 @@ defmodule Host.Apps.Catalog do
   @impl true
   def handle_call(:list, _from, state), do: {:reply, state.apps, state}
 
+  def handle_call(:refresh, _from, %{url: nil} = state),
+    do: {:reply, {:error, "there is no address to download it from"}, state}
+
+  def handle_call(:refresh, from, state),
+    do: {:noreply, start_refresh(%{state | waiting: [from | state.waiting]})}
+
   @impl true
-  # Not done in this process, as the store would have to wait for it
-  def handle_info(:refresh, state) do
-    task = Task.Supervisor.async_nolink(Apps.TaskSupervisor, fn -> refresh(state) end)
-    {:noreply, %{state | task: task}}
-  end
+  def handle_info(:refresh, state), do: {:noreply, start_refresh(state)}
 
   def handle_info({ref, result}, %{task: %{ref: ref}} = state) do
     Process.demonitor(ref, [:flush])
@@ -104,20 +122,36 @@ defmodule Host.Apps.Catalog do
   def handle_info({:DOWN, ref, :process, _pid, reason}, %{task: %{ref: ref}} = state),
     do: refreshed({:error, reason}, %{state | task: nil})
 
-  defp refreshed({:ok, changes}, state) do
-    Process.send_after(self(), :refresh, @refresh_after)
-    {:noreply, Map.merge(state, changes), {:continue, :broadcast}}
+  # Not done in this process, as the store would have to wait for it
+  defp start_refresh(%{task: nil} = state) do
+    task = Task.Supervisor.async_nolink(Apps.TaskSupervisor, fn -> download_new(state) end)
+    %{state | task: task}
   end
 
-  defp refreshed(:unchanged, state) do
-    Process.send_after(self(), :refresh, @refresh_after)
-    {:noreply, state}
+  defp start_refresh(state), do: state
+
+  # One that was asked for replaces the next one
+  defp schedule(state, time) do
+    if state.timer, do: Process.cancel_timer(state.timer)
+    %{state | timer: Process.send_after(self(), :refresh, time)}
   end
+
+  defp answer(state, result) do
+    Enum.each(state.waiting, &GenServer.reply(&1, result))
+    %{state | waiting: []}
+  end
+
+  defp refreshed({:ok, changes}, state) do
+    state = state |> Map.merge(changes) |> schedule(@refresh_after) |> answer({:ok, :changed})
+    {:noreply, state, {:continue, :broadcast}}
+  end
+
+  defp refreshed(:unchanged, state),
+    do: {:noreply, state |> schedule(@refresh_after) |> answer({:ok, :unchanged})}
 
   defp refreshed({:error, reason}, state) do
     Logger.warning("Failed to refresh the catalog, so the last one is used: #{inspect(reason)}")
-    Process.send_after(self(), :refresh, @retry_after)
-    {:noreply, state}
+    {:noreply, state |> schedule(@retry_after) |> answer({:error, reason})}
   end
 
   @impl true
@@ -126,7 +160,7 @@ defmodule Host.Apps.Catalog do
     {:noreply, state}
   end
 
-  defp refresh(state) do
+  defp download_new(state) do
     case download(state.url, state.etag) do
       {:ok, files, etag} ->
         save(state, files, etag)

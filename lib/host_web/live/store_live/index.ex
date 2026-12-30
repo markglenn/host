@@ -8,6 +8,7 @@ defmodule HostWeb.StoreLive.Index do
   alias Host.Apps.Adopted
   alias Host.Apps.App
   alias Host.Apps.Backup
+  alias Host.Apps.Catalog
   alias Host.Apps.Environment
   alias Host.Containers.Container
   alias HostWeb.ContainerLive.Actions
@@ -37,7 +38,8 @@ defmodule HostWeb.StoreLive.Index do
        picking: nil,
        search: "",
        category: "web",
-       source: "all"
+       source: "all",
+       refresh: nil
      )
      |> load_apps()
      |> Actions.load()}
@@ -63,6 +65,10 @@ defmodule HostWeb.StoreLive.Index do
   def handle_event("filter", %{"search" => search, "category" => category} = params, socket) do
     source = params["source"] || socket.assigns.source
     {:noreply, assign(socket, search: search, category: category, source: source)}
+  end
+
+  def handle_event("refresh-catalog", _params, socket) do
+    {:noreply, socket |> assign(:refresh, :busy) |> start_async(:refresh, &Catalog.refresh/0)}
   end
 
   def handle_event("install", %{"id" => id}, socket) do
@@ -178,6 +184,12 @@ defmodule HostWeb.StoreLive.Index do
 
   def handle_async(:changed, {:exit, _reason}, socket), do: {:noreply, socket}
 
+  def handle_async(:refresh, {:ok, {:ok, result}}, socket),
+    do: {:noreply, assign(socket, :refresh, result)}
+
+  # The log says why
+  def handle_async(:refresh, _failed, socket), do: {:noreply, assign(socket, :refresh, :failed)}
+
   @impl true
   def handle_info({:app_progress, id, progress}, socket),
     do: {:noreply, update(socket, :operations, &Map.put(&1, id, progress))}
@@ -256,6 +268,12 @@ defmodule HostWeb.StoreLive.Index do
     [app.name, app.tagline | app.categories]
     |> Enum.any?(&(&1 |> String.downcase() |> String.contains?(search)))
   end
+
+  defp refresh_text(nil), do: "Host looks for new apps and versions once a day."
+  defp refresh_text(:busy), do: "Looking for new apps and versions…"
+  defp refresh_text(:changed), do: "The apps of Host were updated."
+  defp refresh_text(:unchanged), do: "The apps of Host are up to date."
+  defp refresh_text(:failed), do: "The apps of Host couldn't be downloaded. The log says why."
 
   defp category_options(apps) do
     desktop = App.desktop_category()
@@ -484,6 +502,17 @@ defmodule HostWeb.StoreLive.Index do
             </span>
           </.link>
         </div>
+        <p id="refresh" class="mt-6 text-center text-sm text-soft">
+          <span role="status">{refresh_text(@refresh)}</span>
+          <button
+            :if={@refresh != :busy}
+            type="button"
+            phx-click="refresh-catalog"
+            class="min-h-[44px] font-medium underline"
+          >
+            Check now
+          </button>
+        </p>
       </div>
     </main>
     """
