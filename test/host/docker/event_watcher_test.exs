@@ -22,7 +22,7 @@ defmodule Host.Docker.EventWatcherTest do
   # Accepts the watcher's connection and responds like Docker's /events
   defp accept(listener) do
     {:ok, conn} = :gen_tcp.accept(listener, 2_000)
-    {:ok, "GET /events" <> _} = :gen_tcp.recv(conn, 0, 2_000)
+    {:ok, "GET /events?filters=" <> _} = :gen_tcp.recv(conn, 0, 2_000)
 
     :ok =
       :gen_tcp.send(

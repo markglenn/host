@@ -13,6 +13,10 @@ defmodule Host.Docker.EventWatcher do
 
   @retry_after :timer.seconds(2)
 
+  # Docker leaves out the others. There are many, such as three for each time that
+  # it checks the health of a container.
+  @filters %{type: ["container"], event: ["start", "stop", "kill", "die"]}
+
   @type state :: %{
           socket: String.t() | nil,
           task_pid: pid() | nil,
@@ -98,7 +102,9 @@ defmodule Host.Docker.EventWatcher do
     # Docker sends nothing while idle, so the stream must not time out
     adapter_opts = [response: :stream, receive_timeout: :infinity]
 
-    case Tesla.get(client, "http://localhost/events", opts: [adapter: adapter_opts]) do
+    url = "http://localhost/events?" <> URI.encode_query(filters: Jason.encode!(@filters))
+
+    case Tesla.get(client, url, opts: [adapter: adapter_opts]) do
       {:ok, %{status: 200, body: body}} ->
         send(watcher, {:connected, self()})
         Enum.each(body, &container_event/1)
@@ -139,10 +145,12 @@ defmodule Host.Docker.EventWatcher do
     )
   end
 
-  defp container_event(
-         %{"Type" => "container", "Action" => "start", "Actor" => %{"ID" => container_id}} = e
-       ) do
-    Logger.info("Container started: #{container_id}: #{inspect(e)}")
+  defp container_event(%{
+         "Type" => "container",
+         "Action" => "start",
+         "Actor" => %{"ID" => container_id}
+       }) do
+    Logger.info("Container started: #{container_id}")
 
     PubSub.broadcast(
       Host.PubSub,
@@ -165,7 +173,5 @@ defmodule Host.Docker.EventWatcher do
     )
   end
 
-  defp container_event(e) do
-    Logger.info("Ignored event: #{inspect(e)}")
-  end
+  defp container_event(_event), do: :ok
 end
