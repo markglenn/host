@@ -200,7 +200,10 @@ defmodule Host.Apps.LinuxServer do
   end
 
   defp folders(config) do
-    for volume <- list(config, "volumes"), user_folder?(volume), do: volume["path"]
+    for volume <- list(config, "volumes"),
+        user_folder?(volume),
+        {:ok, folder} <- [Mounts.folder(volume["path"])],
+        do: folder
   end
 
   # Their examples have such a path for folders that are up to the user. Others
@@ -259,7 +262,10 @@ defmodule Host.Apps.LinuxServer do
     port = extra["web_port"] || to_string(web_port["internal"])
 
     # What the app can't do without is kept in volumes, until a folder is picked
-    folders = for volume <- required(image["config"], "volumes"), do: volume["path"]
+    folders =
+      for volume <- required(image["config"], "volumes"),
+          do: String.replace_suffix(volume["path"], ":ro", "")
+
     config? = Enum.any?(list(image["config"], "volumes"), &(&1["path"] == "/config"))
     folders = if config?, do: Enum.uniq(["/config" | folders]), else: folders
 
@@ -282,7 +288,7 @@ defmodule Host.Apps.LinuxServer do
         image: "lscr.io/linuxserver/#{image["name"]}:#{image["version"]}",
         restart: "unless-stopped",
         environment: env,
-        volumes: Enum.map(folders, &"#{Mounts.volume(&1)}:#{Mounts.target(&1)}"),
+        volumes: Enum.map(folders, &"#{Mounts.volume(&1)}:#{&1}"),
         ports: ["${APP_BIND}:${APP_PORT}:#{port}"],
         labels: labels
       }

@@ -2,6 +2,7 @@
 """Runs an app of the catalog as Host would, to try it.
 
     try_app.py up <id> [--from <git ref>]   start it, or update what runs
+    try_app.py up <id> --folders            with a folder for each that users can pick
     try_app.py recreate <id>                new containers with the same data
     try_app.py logs <id>
     try_app.py down <id>                    delete everything of it
@@ -125,7 +126,29 @@ class Trial:
             for name in ("app.yml", "docker-compose.yml")
         ]
 
-    def up(self, ref, timeout):
+    def connect(self, app, compose):
+        """Mounts a folder of this machine for each of the `folders`, as Host does."""
+        compose = yaml.safe_load(compose)
+        server = compose["services"]["server"]
+        volumes = server.get("volumes") or []
+        for folder in app.get("folders") or []:
+            path = folder["path"]
+            source = self.dir / "folders" / path.strip("/").replace("/", "-")
+            source.mkdir(parents=True, exist_ok=True)
+            volumes = [v for v in volumes if isinstance(v, dict) or v.split(":")[1] != path]
+            volumes.append(
+                {
+                    "type": "bind",
+                    "source": str(source),
+                    "target": path,
+                    "read_only": folder.get("read_only", False),
+                    "bind": {"create_host_path": False},
+                }
+            )
+        server["volumes"] = volumes
+        return yaml.safe_dump(compose, sort_keys=False)
+
+    def up(self, ref, timeout, folders):
         if not (ROOT / "apps").is_dir():
             sys.exit(f"The catalog isn't in {ROOT}. Set HOST_CATALOG to where it is")
         manifest, compose = self.files(ref)
@@ -133,12 +156,18 @@ class Trial:
         if self.state is None:
             if self.containers():
                 sys.exit(f"There already is a project {self.project} that isn't from this script")
-            self.state = {"port": free_port(), "images": []}
+            self.state = {"port": free_port(), "images": [], "folders": folders}
+        elif folders and not self.state.get("folders"):
+            sys.exit("It already keeps its data in volumes. Use down first")
         self.save()
+        if self.state.get("folders"):
+            compose = self.connect(app, compose)
         (self.dir / "docker-compose.yml").write_text(compose)
 
         # Remembered before downloading, so that `down` also works after a failure
-        for image in self.compose("config", "--images").stdout.split():
+        images = self.compose("config", "--images").stdout.split()
+        # This one deletes the files in the folders
+        for image in images + (["busybox:1.37"] if self.state.get("folders") else []):
             if run("docker", "image", "inspect", image, check=False).returncode:
                 self.state["images"] = sorted({*self.state["images"], image})
         self.save()
@@ -195,6 +224,11 @@ class Trial:
                 if mount["Type"] == "volume" and re.fullmatch(r"[0-9a-f]{64}", mount["Name"]):
                     print(f"    WARNING: {mount['Destination']} isn't in a named volume")
 
+        if self.state.get("folders"):
+            for folder in sorted((self.dir / "folders").iterdir()):
+                owners = {f"{f.stat().st_uid}:{f.stat().st_gid}" for f in folder.iterdir()}
+                print(f"  {folder}: files of {', '.join(sorted(owners)) or 'nobody, as it is empty'}")
+
     def fail(self, message):
         print(self.compose("logs", "--tail", "40", "--no-color", check=False).stdout)
         sys.exit(f"FAILED: {message}. Use logs to see more, and down to clean up")
@@ -210,6 +244,13 @@ class Trial:
         volumes = run("docker", "volume", "ls", "--quiet", "--filter", label).stdout.split()
         if volumes:
             run("docker", "volume", "rm", *volumes)
+        folders = self.dir / "folders"
+        if folders.exists():
+            # Files of root can only be deleted by root
+            run(
+                "docker", "run", "--rm", "--volume", f"{folders}:/folders", "busybox:1.37",
+                "find", "/folders", "-mindepth", "1", "-delete",
+            )  # fmt: skip
         for image in self.state["images"]:
             # Fails for one that something else has started to use, which is fine
             run("docker", "image", "rm", image, check=False)
@@ -222,6 +263,7 @@ def main():
     parser.add_argument("command", choices=["up", "recreate", "logs", "down"])
     parser.add_argument("id")
     parser.add_argument("--from", dest="ref", help="use the definition of this git ref")
+    parser.add_argument("--folders", action="store_true", help="connect folders of this machine")
     parser.add_argument("--timeout", type=int, default=180, help="seconds to wait for a page")
     args = parser.parse_args()
 
@@ -229,7 +271,7 @@ def main():
     if args.command != "up" and trial.state is None:
         sys.exit(f"{args.id} wasn't started with this script")
     if args.command == "up":
-        trial.up(args.ref, args.timeout)
+        trial.up(args.ref, args.timeout, args.folders)
     elif args.command == "recreate":
         trial.recreate(args.timeout)
     elif args.command == "logs":

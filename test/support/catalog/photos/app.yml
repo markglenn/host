@@ -1,0 +1,10 @@
+id: photos
+name: The photo app
+version: "1.0"
+tagline: For tests
+port: 41000
+folders:
+  - {path: /data, description: Your photos, data: true}
+  - {path: /extra, description: Other photos, read_only: true}
+environment:
+  LEVEL: {description: How much is logged}

@@ -136,7 +136,9 @@ When an app is installed, its page asks for the variables in its Compose file. T
 
 The store also has the images of [LinuxServer.io](https://www.linuxserver.io) that need no more than a `/config` folder and folders that you pick. The list comes from their API and is refreshed daily. `priv/linuxserver.yml` has what their data lacks, such as the variables for a password. The variables that an image can have are taken from their data. An app in the catalog replaces theirs with the same id in the store. Those who installed theirs keep it, with its updates.
 
-Folders can be picked inside the home folder of the user that runs Host, `/mnt`, `/media`, `/run/media` and `/srv`. In a container, that is the home folder of every user, and the folders that were shared one by one. More places can be added in the settings. In production, `FOLDER_ROOTS` replaces the ones that are always there, separated by colons. Hidden folders can't be picked. Apps run as the same user as Host, so they can use the same files.
+Folders can be picked inside the home folder of the user that runs Host, `/mnt`, `/media`, `/run/media` and `/srv`. In a container, that is the home folder of every user, and the folders that were shared one by one. More places can be added in the settings. In production, `FOLDER_ROOTS` replaces the ones that are always there, separated by colons. Hidden folders can't be picked. Most apps run as the same user as Host, so they can use the same files.
+
+Some apps in the catalog, such as Immich, can keep their own files in a folder that you pick, instead of in a Docker volume. That is only possible when installing them, as the files stay where they are. When you uninstall such an app and keep its data, Host remembers the folder for the next time. Folders that you connected are never deleted, and aren't in backups.
 
 Installed apps are updated from the store, to the version in the catalog. Host makes a [backup](#backups) first, and doesn't update when that fails. It goes back to that backup when a container stops within a few seconds. After that you can restore it yourself. "Skip the backup" updates without one.
 
@@ -160,7 +162,7 @@ Updating or saving a file downloads the newest images and restarts what changed.
 
 ### Backups
 
-An app's page in the store can back it up, and go back to a backup. A backup has the app's volumes, what it keeps in its own folder, its settings and its version. It doesn't have the folders that you connected. The app is stopped while its volumes are copied, as a copy of a database that is in use may not work.
+An app's page in the store can back it up, and go back to a backup. A backup has the app's volumes, what it keeps in its own folder, its settings and its version. It doesn't have the folders that you connected, so if an update fails, the database of an app goes back but the files in your folder don't. The app is stopped while its volumes are copied, as a copy of a database that is in use may not work.
 
 Restoring first makes a backup of how the app is now, and goes back to that when something fails. Only the last of those is kept. Updating an app of the store, or editing one of a Compose file, also makes a backup first, and the last three of those are kept. A backup has the name of the images and not the images themselves, so with a tag such as `latest` it goes back to the old data, but not always to the old version. Backups stay when an app is uninstalled, and restoring one installs it again.
 

@@ -2,64 +2,120 @@ defmodule Host.Apps.Mounts do
   @moduledoc """
   Connects folders of this machine to the folders in an app.
 
-  The Compose file is the only record of them. It must be one that was
-  generated, which is JSON with a single service named `server`.
+  The Compose file is the only record of them. Only the service named `server` is
+  changed. A folder can replace a volume there. What it replaced is kept in that
+  file under `x-host-folders`, which Compose ignores, to go back to it.
 
-  A folder in an app is written like Compose does: `/music`, or `/music:ro` when
-  the app only reads it.
+  A file that needs no change stays as it is. Others are written as JSON, which
+  YAML has as a part of it.
   """
+
+  @original "x-host-folders"
+  @path ~r{\A(/[\w.-]+)+\z}
 
   @typedoc "Folders of this machine, by the folder in the app"
   @type t :: %{String.t() => Path.t()}
 
-  @spec target(String.t()) :: String.t()
-  def target(folder), do: String.replace_suffix(folder, ":ro", "")
-
-  def read_only?(folder), do: String.ends_with?(folder, ":ro")
+  @typedoc """
+  A folder in an app. One with `data` has the app's own files. It can only be
+  picked when installing the app, as the files stay where they are.
+  """
+  @type folder :: %{
+          path: String.t(),
+          description: String.t() | nil,
+          read_only: boolean(),
+          data: boolean()
+        }
 
   @doc """
-  The Docker volume for a folder that the app can't do without.
+  Reads a folder from a manifest. That is a map with its `path`, or only a path
+  as Compose has it: `/music`, or `/music:ro` when the app only reads it.
+  """
+  @spec folder(term()) :: {:ok, folder()} | :error
+  def folder(path) when is_binary(path) do
+    folder(%{
+      "path" => String.replace_suffix(path, ":ro", ""),
+      "read_only" => String.ends_with?(path, ":ro")
+    })
+  end
+
+  def folder(%{"path" => path} = folder) when is_binary(path) do
+    description = folder["description"]
+
+    if path =~ @path and (is_nil(description) or is_binary(description)) do
+      {:ok,
+       %{
+         path: path,
+         description: description,
+         read_only: folder["read_only"] == true,
+         data: folder["data"] == true
+       }}
+    else
+      :error
+    end
+  end
+
+  def folder(_folder), do: :error
+
+  @doc """
+  The Docker volume for a folder that an app of LinuxServer.io can't do without.
   """
   @spec volume(String.t()) :: String.t()
-  def volume(folder),
-    do: folder |> target() |> String.trim("/") |> String.replace(~r/[^a-zA-Z0-9_.-]/, "-")
+  def volume(path), do: path |> String.trim("/") |> String.replace(~r/[^a-zA-Z0-9_.-]/, "-")
 
   @doc """
   Changes which folders are connected. The others are put back in their volume,
   if they have one.
   """
-  @spec connect(String.t(), [String.t()], t()) :: String.t()
-  def connect(compose, folders, mounts) do
-    compose = Jason.decode!(compose)
-    volumes = compose["volumes"] || %{}
+  @spec connect(String.t(), [folder()], t()) :: String.t()
+  def connect(text, folders, mounts) do
+    current = YamlElixir.read_from_string!(text)
+    {replaced, compose} = Map.pop(current, @original, %{})
+    server = compose["services"]["server"]
+    existing = server["volumes"] || []
 
-    connected =
-      Enum.flat_map(folders, fn folder ->
-        source = mounts[target(folder)]
+    originals =
+      for %{path: path} <- folders,
+          original =
+            replaced[path] || Enum.find(existing, &(target(&1) == path and not bind?(&1))) ||
+              unused_volume(compose, path),
+          into: %{},
+          do: {path, original}
 
-        cond do
-          source -> [bind(source, folder)]
-          Map.has_key?(volumes, volume(folder)) -> ["#{volume(folder)}:#{target(folder)}"]
-          true -> []
-        end
-      end)
+    new =
+      for %{path: path} = folder <- folders,
+          mount = if(mounts[path], do: bind(mounts[path], folder), else: originals[path]),
+          into: %{},
+          do: {path, mount}
 
-    # Such as the one for /config
-    others =
-      Enum.reject(compose["services"]["server"]["volumes"] || [], fn mount ->
-        mount_target(mount) in Enum.map(folders, &target/1)
-      end)
+    paths = Enum.map(folders, & &1.path)
+    there = Enum.map(existing, &target/1)
 
-    compose
-    |> put_in(["services", "server", "volumes"], others ++ connected)
-    |> Jason.encode!(pretty: true)
+    # In the same order, so a file without a change can be seen as such
+    volumes =
+      Enum.flat_map(existing, fn mount ->
+        path = target(mount)
+        if path in paths, do: List.wrap(new[path]), else: [mount]
+      end) ++ for path <- paths, path not in there, mount = new[path], do: mount
+
+    server =
+      if volumes == [],
+        do: Map.delete(server, "volumes"),
+        else: Map.put(server, "volumes", volumes)
+
+    originals = Map.filter(originals, fn {path, _original} -> mounts[path] end)
+    compose = put_in(compose, ["services", "server"], server)
+    compose = if originals == %{}, do: compose, else: Map.put(compose, @original, originals)
+
+    if compose == current, do: text, else: Jason.encode!(compose, pretty: true)
   end
 
   @spec connected(String.t()) :: t()
-  def connected(compose) do
-    case Jason.decode(compose) do
-      {:ok, %{"services" => %{"server" => server}}} ->
-        for %{"source" => source, "target" => target} <- server["volumes"] || [],
+  def connected(text) do
+    case YamlElixir.read_from_string(text) do
+      {:ok, %{"services" => %{"server" => %{"volumes" => [_ | _] = volumes}}}} ->
+        for %{"source" => source, "target" => target} = mount <- volumes,
+            bind?(mount),
             into: %{},
             do: {target, String.replace(source, "$$", "$")}
 
@@ -70,16 +126,34 @@ defmodule Host.Apps.Mounts do
 
   defp bind(source, folder) do
     %{
-      type: "bind",
+      "type" => "bind",
       # Compose would replace it by a variable
-      source: String.replace(source, "$", "$$"),
-      target: target(folder),
-      read_only: read_only?(folder),
+      "source" => String.replace(source, "$", "$$"),
+      "target" => folder.path,
+      "read_only" => folder.read_only,
       # Fail instead of writing to an empty folder, such as when a disk is missing
-      bind: %{create_host_path: false}
+      "bind" => %{"create_host_path" => false}
     }
   end
 
-  defp mount_target(%{"target" => target}), do: target
-  defp mount_target(mount), do: mount |> String.split(":") |> Enum.at(1)
+  # Files from before `x-host-folders` only have the volume that was replaced.
+  # One that something uses is for something else, such as a database.
+  defp unused_volume(compose, path) do
+    name = volume(path)
+
+    used =
+      for {_name, service} <- compose["services"],
+          mount <- service["volumes"] || [],
+          do: source(mount)
+
+    if is_map_key(compose["volumes"] || %{}, name) and name not in used, do: "#{name}:#{path}"
+  end
+
+  defp bind?(mount), do: is_map(mount) and mount["type"] == "bind"
+
+  defp source(%{} = mount), do: mount["source"]
+  defp source(mount), do: mount |> String.split(":") |> hd()
+
+  defp target(%{} = mount), do: mount["target"]
+  defp target(mount), do: mount |> String.split(":") |> Enum.at(1)
 end

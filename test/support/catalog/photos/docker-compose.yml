@@ -1,0 +1,21 @@
+# Kept as it is when nothing is changed
+services:
+  server:
+    image: working
+    environment:
+      LEVEL: low
+    volumes:
+      - library:/data
+      - cache:/cache
+  database:
+    image: working
+    volumes:
+      - extra:/var/lib/data
+    labels:
+      host.helper: "true"
+
+volumes:
+  library:
+  cache:
+  # Has the name that a volume for /extra would have
+  extra:

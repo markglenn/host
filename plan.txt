@@ -22,6 +22,8 @@ Themes and widgets
 
 Apps from the store
    - Choose their variables, port and folders when installing them, and later
+   - Those that keep their own files in a folder, such as Immich, only let you pick
+     it when installing them, as the files stay where they are
    - Made for Host, from a repository of their own that is downloaded daily, with
      a copy in each release
    - Those of LinuxServer.io
@@ -54,8 +56,9 @@ Backups
 NEXT
 
 1. A stronger catalog
-   - Popular apps that need several containers, such as Immich, Paperless-ngx and
-     Nextcloud
+   - Popular apps that need several containers, such as Nextcloud. Immich and
+     Paperless-ngx are there
+   - Move the files of an app to another folder after it was installed
    - Offer the widget of an app when it is installed
 
 2. Update notices for every app

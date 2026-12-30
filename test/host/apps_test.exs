@@ -289,7 +289,8 @@ defmodule Host.AppsTest do
 
       compose = Path.join(path, "docker-compose.yml")
       mounts = %{"/tv" => Path.join(root, "unmountable")}
-      older = Host.Apps.Mounts.connect(File.read!(compose), ["/tv"], mounts)
+      {:ok, folder} = Host.Apps.Mounts.folder("/tv")
+      older = Host.Apps.Mounts.connect(File.read!(compose), [folder], mounts)
       File.write!(compose, older)
 
       # The old version has it too, so going back fails as well

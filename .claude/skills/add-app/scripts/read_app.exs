@@ -13,6 +13,11 @@ case App.read(Path.join([catalog, "apps", id])) do
     IO.puts("#{app.name} #{app.version}: #{app.tagline}")
     unless App.supported?(app), do: IO.puts("Needs Host #{app.requires_host}")
 
+    for folder <- app.folders do
+      kind = if folder.data, do: "its own files", else: "extra"
+      IO.puts("  #{folder.path}: folder with #{kind}. #{folder.description || "NO DESCRIPTION"}")
+    end
+
     for entry <- Environment.list(app) do
       about =
         cond do

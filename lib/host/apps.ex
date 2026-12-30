@@ -535,12 +535,36 @@ defmodule Host.Apps do
   end
 
   @doc """
+  The connected folders of an installed app that have its own files.
+  """
+  @spec connected_data(App.t()) :: Mounts.t()
+  def connected_data(app), do: app |> connected_folders() |> Map.take(data_paths(app))
+
+  @doc """
+  Where an app that was uninstalled had its own files, if its data was kept. That
+  is by the folder in the app, and `nil` for those that Docker keeps.
+  """
+  @spec kept_folders(App.id()) :: %{String.t() => Path.t() | nil}
+  def kept_folders(id) do
+    with {:ok, text} <- File.read(kept_folders_path(id)),
+         {:ok, %{} = folders} <- Jason.decode(text) do
+      folders
+    else
+      _ -> %{}
+    end
+  end
+
+  @doc """
   Changes the connected folders of an installed app, which restarts it.
+
+  Those with the app's own files can't be changed, as the files would stay in the
+  old place, and the app would look empty.
   """
   @spec connect_folders(App.id(), Mounts.t()) :: :ok | {:error, :busy | :not_found | String.t()}
   def connect_folders(id, mounts) do
     with %App{} = app <- find(list_installed(), id) || {:error, :not_found},
-         {:ok, mounts} <- validate_mounts(app, mounts) do
+         {:ok, mounts} <- validate_mounts(app, mounts),
+         :ok <- validate_data_folders(app, connected_folders(app), mounts) do
       progress = %{action: :connect, step: :restarting, percent: nil}
       Operation.start(id, progress, fn _report -> run_connect(app, mounts) end)
     end
@@ -592,7 +616,7 @@ defmodule Host.Apps do
   end
 
   defp validate_mounts(app, mounts) do
-    targets = Enum.map(app.folders, &Mounts.target/1)
+    targets = Enum.map(app.folders, & &1.path)
 
     Enum.reduce_while(mounts, {:ok, %{}}, fn {target, path}, {:ok, valid} ->
       with true <- target in targets || {:error, "#{app.name} has no folder #{target}"},
@@ -603,6 +627,15 @@ defmodule Host.Apps do
       end
     end)
   end
+
+  defp validate_data_folders(app, connected, mounts) do
+    case Enum.find(data_paths(app), &(connected[&1] != mounts[&1])) do
+      nil -> :ok
+      path -> {:error, "#{path} of #{app.name} can only be picked when installing it"}
+    end
+  end
+
+  defp data_paths(app), do: for(%{data: true, path: path} <- app.folders, do: path)
 
   @doc """
   Uninstalls an app in the background. Its data is kept, unless `delete_data`
@@ -713,7 +746,8 @@ defmodule Host.Apps do
   Goes back to a backup in the background, also when the app was uninstalled.
 
   The current state is backed up first. The app keeps its address, port and
-  connected folders, as those are about this machine.
+  connected folders, as those are about this machine. But its own files are used
+  from where they were when the backup was made.
   """
   @spec restore(App.id(), Backup.id()) :: :ok | {:error, :busy | :not_found}
   def restore(id, backup_id) do
@@ -841,6 +875,7 @@ defmodule Host.Apps do
     with :ok <- Backup.verify(backup),
          {:ok, running?} <- running?(id),
          :ok <- validate_no_leftovers(id, installed),
+         :ok <- validate_restored_data(backup),
          report.(%{step: :downloading, percent: 0}),
          :ok <- pull_backup(backup, &report.(%{step: :downloading, percent: &1})),
          {:ok, safety} <- make_safety_backup(installed, report) do
@@ -868,6 +903,25 @@ defmodule Host.Apps do
   end
 
   defp validate_no_leftovers(_id, _installed), do: :ok
+
+  # Without them, the app would only have what refers to those files
+  defp validate_restored_data(backup) do
+    path = Backup.files_path(backup)
+
+    with {:ok, app} <- App.read(path) do
+      current = connected_folders(app)
+      connected = path |> Path.join("docker-compose.yml") |> File.read!() |> Mounts.connected()
+
+      connected
+      |> Map.take(data_paths(app))
+      |> Enum.reject(fn {target, folder} -> current[target] == folder end)
+      |> Enum.find_value(:ok, fn {_target, folder} ->
+        with {:error, message} <- Folders.validate(folder),
+             do: {:error, "The files of #{app.name} were in #{folder}. #{message}"},
+             else: (_ -> nil)
+      end)
+    end
+  end
 
   # The image can be gone from the internet, but still be here
   defp pull_backup(backup, report) do
@@ -997,21 +1051,24 @@ defmodule Host.Apps do
     compose =
       if app.folders == [],
         do: files.compose,
-        else: Mounts.connect(files.compose, app.folders, restored_folders(id, files.compose))
+        else: Mounts.connect(files.compose, app.folders, restored_folders(app, files.compose))
 
     %{files | env: encode_variables(Map.merge(variables, kept)), compose: compose}
   end
 
-  defp restored_folders(id, compose) do
-    case File.read(compose_path(id)) do
+  defp restored_folders(app, compose) do
+    # The backup belongs to the files in there, and not to those of another folder
+    data = compose |> Mounts.connected() |> Map.take(data_paths(app))
+
+    case File.read(compose_path(app.id)) do
       {:ok, current} ->
-        Mounts.connected(current)
+        current |> Mounts.connected() |> Map.drop(data_paths(app)) |> Map.merge(data)
 
       # The app wouldn't start with a folder that is gone
       {:error, _reason} ->
         for {target, path} <- Mounts.connected(compose),
             {:ok, real} <- [Folders.validate(path)],
-            into: %{},
+            into: data,
             do: {target, real}
     end
   end
@@ -1079,6 +1136,7 @@ defmodule Host.Apps do
          :ok <- compose(app.id, variables, ["up", "--detach", "--remove-orphans"]) do
       App.write_manifest!(app, path)
       File.rm(kept_path(app.id))
+      File.rm(kept_folders_path(app.id))
       :ok
     else
       {:error, message} ->
@@ -1115,8 +1173,17 @@ defmodule Host.Apps do
       backup: if(backup?, do: :update)
     }
 
-    with :ok <- run_change(installed, change, progress, report),
+    with :ok <- validate_update_folders(installed, app),
+         :ok <- run_change(installed, change, progress, report),
          do: remove_replaced_image(app, previous)
+  end
+
+  # It would start without its files
+  defp validate_update_folders(installed, app) do
+    case Map.keys(connected_data(installed)) -- data_paths(app) do
+      [] -> :ok
+      [path | _] -> {:error, "Version #{app.version} can't use your folder for #{path}"}
+    end
   end
 
   defp run_edit(installed, app, backup?, progress, report) do
@@ -1257,7 +1324,13 @@ defmodule Host.Apps do
     with :ok <- compose(id, read_variables(id), args),
          :ok <- if(delete_data?, do: delete_volumes(id), else: :ok) do
       remove_images(id)
-      if delete_data?, do: File.rm(kept_path(id)), else: write_kept!(app)
+
+      if delete_data? do
+        File.rm(kept_path(id))
+        File.rm(kept_folders_path(id))
+      else
+        write_kept!(app)
+      end
 
       if delete_data?,
         do: Folder.delete(app_dir(id)),
@@ -1268,11 +1341,20 @@ defmodule Host.Apps do
   # The dot keeps it from being seen as an app
   defp kept_path(id), do: Path.join(config(:data_dir), ".kept-" <> id)
 
+  defp kept_folders_path(id), do: Path.join(config(:data_dir), ".folders-" <> id)
+
   defp read_kept(id), do: read_env_file(kept_path(id))
 
   defp write_kept!(%{source: :compose}), do: :ok
 
   defp write_kept!(app) do
+    connected = connected_folders(app)
+    folders = Map.new(data_paths(app), &{&1, connected[&1]})
+
+    if folders == %{},
+      do: File.rm(kept_folders_path(app.id)),
+      else: File.write!(kept_folders_path(app.id), Jason.encode!(folders))
+
     kept = app.id |> read_variables() |> Environment.kept(variables(app))
 
     if kept == %{},

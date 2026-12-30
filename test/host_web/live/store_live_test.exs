@@ -170,6 +170,36 @@ defmodule HostWeb.StoreLiveTest do
     refute has_element?(view, "#folders", Path.join(root, "Shows"))
   end
 
+  test "picks the folder for an app's own files only when installing", %{conn: conn} do
+    [root] = Application.fetch_env!(:host, Host.Folders)[:roots]
+    photos = Path.join(root, "Photos")
+    File.mkdir_p!(photos)
+    on_exit(fn -> File.rm_rf!(root) end)
+
+    {:ok, view, _html} = live(conn, ~p"/store/photos")
+    assert has_element?(view, "#folders", "Your photos")
+    assert has_element?(view, "#folders", "Kept by Docker")
+
+    view |> element(~s(button[aria-label="Pick a folder for /data"])) |> render_click()
+    view |> element("#folder-picker button", root) |> render_click()
+    view |> element("#folder-picker button", "Photos") |> render_click()
+    view |> element("#folder-picker button", "Use this folder") |> render_click()
+    view |> element("button", "Install") |> render_click()
+    assert_receive {:app_finished, "photos", :install, :ok}, 5_000
+
+    assert has_element?(view, "#folders", photos)
+    refute has_element?(view, ~s(button[aria-label="Pick a folder for /data"]))
+    refute has_element?(view, ~s(button[aria-label="Disconnect /data"]))
+    assert has_element?(view, ~s(button[aria-label="Pick a folder for /extra"]))
+
+    # It is there again for the data that was kept
+    view |> element("button", "Uninstall") |> render_click()
+    view |> element("button", "Uninstall and keep data") |> render_click()
+    assert_receive {:app_finished, "photos", :uninstall, :ok}, 5_000
+    assert has_element?(view, "#folders", "Its files from before are in #{photos}")
+    assert has_element?(view, ~s(button[aria-label="Disconnect /data"]))
+  end
+
   test "updates apps", %{conn: conn} do
     data_dir = Application.fetch_env!(:host, Apps)[:data_dir]
 

@@ -43,13 +43,13 @@ defmodule Host.Apps.LinuxServerTest do
 
   test "keeps folders that are needed in volumes" do
     app = apps()["jellyfin"]
-    assert app.folders == ["/data/tvshows", "/data/movies"]
+    assert Enum.map(app.folders, & &1.path) == ["/data/tvshows", "/data/movies"]
 
     assert server(app)["volumes"] ==
              ["config:/config", "data-tvshows:/data/tvshows", "data-movies:/data/movies"]
 
     # Those of sonarr are optional
-    assert apps()["sonarr"].folders == ["/tv", "/downloads"]
+    assert Enum.map(apps()["sonarr"].folders, & &1.path) == ["/tv", "/downloads"]
   end
 
   test "makes a tagline of the description" do

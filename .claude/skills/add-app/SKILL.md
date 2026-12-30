@@ -33,7 +33,6 @@ Stop and tell the user before going on when:
 
 - `apps/` already has it. Then this is an update, see the end
 - LinuxServer.io has an image of it that needs only one container. Host already offers those by itself, so another definition is only more to keep up to date. Their list is at `https://api.linuxserver.io/api/v1/images`
-- It is of little use without folders of the user, such as a media server. Host can't connect those for apps in this catalog yet
 - It needs what the rules refuse, such as the socket of Docker, `privileged` or the network of the machine
 - It only works on a fixed address or with HTTPS. Host doesn't know the address that people open it on
 - There is more than one reasonable choice that users would notice, such as an edition with fewer features
@@ -61,6 +60,7 @@ What usually has to change:
 - Keep health checks and `depends_on`. Add a health check to a database, so the app waits for it.
 - Databases and other helpers get `host.helper: "true"`.
 - `APP_SECRET` has 64 characters from 0-9 and a-f, and `APP_PASSWORD` the first 24 of such a text. If the app wants another form, such as base64 of exactly 32 bytes, tell the user, as Host can't make that.
+- When users will want their files in a folder of their own, such as photos or documents, describe that path under `folders` with `data: true`, and keep its named volume. Folders with what they already have, such as music, get no volume and no `data`. Leave out databases, caches and settings.
 - If the first account can be made with variables, do that with `${APP_PASSWORD}` and add a `login`. A fixed default password is a risk: say it in `note`, with how to change it.
 - Don't leave registration open to everyone after the first account, if the app lets you choose.
 
@@ -87,6 +87,7 @@ When Host is what gets in the way, such as something it can't do yet, tell the u
 ```sh
 S=.claude/skills/add-app/scripts
 $S/try_app.py up <id>        # downloads, starts, and waits until it answers
+$S/try_app.py up <id> --folders   # the same, with a folder for each of its `folders`
 $S/try_app.py logs <id>
 $S/try_app.py recreate <id>  # new containers with the same data
 $S/try_app.py down <id>      # deletes its containers, data and the images it downloaded
@@ -100,6 +101,8 @@ Check at least that:
 2. The page opens, and the first account works. Sign in with the username and password of `login`
 3. Something you add is still there after `recreate`. This is what shows that the volumes are right, and a mistake here costs users their data
 4. The app is usable, and not only its login page. For an app with several services, use a feature that needs each one
+
+For an app with `folders`, do this once with `--folders` as well. Check that its files end up there, that they are still used after `recreate`, and who owns them. When that is root and not the user, say so in the description of the folder.
 
 Always finish with `down`, also when it fails. Only clean up through this script: other containers, volumes and images on this machine belong to the user.
 
@@ -137,8 +140,9 @@ Run `down`, and `../host-catalog/check.py <id>` again, now with everything `ok`.
 
 1. Read the release notes of every version since the one we have. Look for steps that a user has to do, and for changed variables.
 2. Compare the official Compose file at the old and the new tag. The old link is at the top of ours. Bring over what changed, and update the link.
-3. Don't raise the major version of a database. The new one can't read the data of the old one, so existing installs would break. If the app needs it, stop and tell the user.
-4. Test the update itself, with data that was made by the old version:
+3. Never remove or move a path of `folders` with `data: true`, as Host then refuses the update for those who picked a folder. The same goes for the named volumes.
+4. Don't raise the major version of a database. The new one can't read the data of the old one, so existing installs would break. If the app needs it, stop and tell the user.
+5. Test the update itself, with data that was made by the old version:
 
    ```sh
    $S/try_app.py up <id> --from main   # the version in git, of the catalog
@@ -146,4 +150,4 @@ Run `down`, and `../host-catalog/check.py <id>` again, now with everything `ok`.
    $S/try_app.py up <id>               # the new one, on the same data
    ```
 
-5. Take new screenshots only if the app looks different.
+6. Take new screenshots only if the app looks different.

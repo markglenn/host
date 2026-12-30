@@ -9,6 +9,8 @@ defmodule Host.Apps.App do
 
   require Logger
 
+  alias Host.Apps.Mounts
+
   @host_version Mix.Project.config()[:version]
 
   @enforce_keys [:id, :name, :version, :tagline, :port]
@@ -58,7 +60,7 @@ defmodule Host.Apps.App do
           source: :host | :linuxserver | :compose | :adopted,
           adopted: map() | nil,
           categories: [String.t()],
-          folders: [String.t()],
+          folders: [Mounts.folder()],
           environment: %{String.t() => map()},
           screenshots: [%{file: String.t(), text: String.t()}],
           setup_url: String.t() | nil,
@@ -238,6 +240,7 @@ defmodule Host.Apps.App do
          :ok <- validate_adopted(manifest["source"], manifest["adopted"]),
          :ok <- validate_environment(manifest["environment"]),
          {:ok, screenshots} <- screenshots(manifest["screenshots"]),
+         {:ok, folders} <- folders(manifest["folders"]),
          {:ok, login} <- login(manifest["login"]) do
       {:ok,
        %__MODULE__{
@@ -257,7 +260,7 @@ defmodule Host.Apps.App do
          note: manifest["note"],
          source: source(manifest["source"]),
          categories: manifest["categories"] || [],
-         folders: manifest["folders"] || [],
+         folders: folders,
          environment: manifest["environment"] || %{},
          screenshots: screenshots,
          chosen_folders: manifest["chosen_folders"] || %{},
@@ -341,6 +344,18 @@ defmodule Host.Apps.App do
   end
 
   defp screenshots(_screenshots), do: {:error, "screenshots must be a list"}
+
+  defp folders(nil), do: {:ok, []}
+
+  defp folders(folders) when is_list(folders) do
+    read = Enum.map(folders, &Mounts.folder/1)
+
+    if :error in read,
+      do: {:error, "each of the folders must have a path, such as /data"},
+      else: {:ok, Enum.map(read, fn {:ok, folder} -> folder end)}
+  end
+
+  defp folders(_folders), do: {:error, "folders must be a list"}
 
   defp login(nil), do: {:ok, nil}
 

@@ -9,7 +9,6 @@ defmodule HostWeb.StoreLive.Index do
   alias Host.Apps.App
   alias Host.Apps.Backup
   alias Host.Apps.Environment
-  alias Host.Apps.Mounts
   alias Host.Containers.Container
   alias HostWeb.ContainerLive.Actions
 
@@ -282,8 +281,17 @@ defmodule HostWeb.StoreLive.Index do
   end
 
   defp connected(%{installed: installed, selected_id: id}) do
-    if app = installed[id], do: Apps.connected_folders(app), else: %{}
+    if app = installed[id],
+      do: Apps.connected_folders(app),
+      # Data that was kept is only of use with the files that belong to it
+      else: Map.filter(Apps.kept_folders(id || ""), fn {_target, path} -> path end)
   end
+
+  defp kept_message(nil),
+    do: "Docker still has its files from before. With a folder, the app would start without them."
+
+  defp kept_message(path),
+    do: "Its files from before are in #{path}. Only pick another folder if you moved them there."
 
   defp load_backups(%{assigns: %{selected_id: nil}} = socket), do: assign(socket, :backups, [])
 
@@ -622,7 +630,10 @@ defmodule HostWeb.StoreLive.Index do
       )
 
     assigns =
-      assign(assigns, :usable?, assigns.installed != nil or App.supported?(assigns.app))
+      assign(assigns,
+        usable?: assigns.installed != nil or App.supported?(assigns.app),
+        kept_folders: if(assigns.installed, do: %{}, else: Apps.kept_folders(assigns.app.id))
+      )
 
     ~H"""
     <.link patch={~p"/store"} class="inline-flex min-h-[44px] items-center gap-1 self-start text-soft">
@@ -714,6 +725,9 @@ defmodule HostWeb.StoreLive.Index do
         <h2 class="font-semibold">Version {new.version} is available</h2>
         <p :if={status == :available} class="mt-1 max-w-[70ch] text-soft">
           Your settings, folders and data are kept. {@app.name} stops while Host makes a backup first, and goes back to version {@installed.version} if the new one doesn't start.
+          <span :for={{_target, path} <- Apps.connected_data(@installed)}>
+            The files in {path} aren't in that backup.
+          </span>
         </p>
         <p :if={status == :blocked} class="mt-1 max-w-[70ch] text-soft">
           You have version {@installed.version}. {@app.name} can't skip a major version, so the
@@ -844,28 +858,31 @@ defmodule HostWeb.StoreLive.Index do
       disabled={@operation != nil}
     />
     <section :if={(@installed || @app).folders != []} id="folders" class="card px-5 py-4">
+      <% folders = (@installed || @app).folders %>
       <h2 class="font-semibold">Folders</h2>
-      <p class="mt-1 text-soft">
+      <p :if={Enum.all?(folders, & &1.data)} class="mt-1 text-soft">
+        Where {@app.name} keeps its files on this machine.
+      </p>
+      <p :if={!Enum.all?(folders, & &1.data)} class="mt-1 text-soft">
         Connect folders on this machine to the ones {@app.name} uses. Give apps that work together,
         such as one that downloads and one that sorts, the same folder.
       </p>
       <ul class="mt-2 divide-y divide-ink/10">
         <li
-          :for={folder <- (@installed || @app).folders}
-          :if={target = Mounts.target(folder)}
+          :for={%{path: target} = folder <- folders}
           class="flex flex-wrap items-center gap-x-5 gap-y-1 py-2"
         >
           <span class="w-[190px] font-mono text-sm [overflow-wrap:anywhere]">
             {target}
-            <span :if={Mounts.read_only?(folder)} class="font-sans text-soft">(only read)</span>
+            <span :if={folder.read_only} class="font-sans text-soft">(only read)</span>
           </span>
           <span class={[
             "min-w-0 flex-[1_1_200px] [overflow-wrap:anywhere]",
             !@mounts[target] && "text-soft"
           ]}>
-            {@mounts[target] || "Not connected"}
+            {@mounts[target] || if folder.data, do: "Kept by Docker", else: "Not connected"}
           </span>
-          <span :if={!@operation} class="flex gap-2">
+          <span :if={!@operation && !(folder.data && @installed)} class="flex gap-2">
             <.button
               :if={@mounts[target]}
               type="button"
@@ -886,6 +903,18 @@ defmodule HostWeb.StoreLive.Index do
               {if @mounts[target], do: "Change", else: "Pick"}
             </.button>
           </span>
+          <div class="w-full max-w-[70ch] text-sm text-soft">
+            <p :if={folder.description}>{folder.description}</p>
+            <p :if={folder.data && !@installed}>
+              Leave it to Docker, or pick a folder now. This can't be changed after installing.
+            </p>
+            <p :if={folder.data && @installed}>
+              This can only be picked when installing, as the files stay where they are.
+            </p>
+            <p :if={!@installed && folder.data && is_map_key(@kept_folders, target)} class="text-ink">
+              {kept_message(@kept_folders[target])}
+            </p>
+          </div>
         </li>
       </ul>
       <.button
@@ -906,7 +935,7 @@ defmodule HostWeb.StoreLive.Index do
           <p class="mt-1 max-w-[70ch] text-soft">
             A backup has the data, settings and version of {@app.name}. {@app.name} stops while one is made.
             <span :if={(@installed || @app).folders != []}>
-              Folders that you connected aren't in it.
+              Folders that you connected aren't in it, so back those up yourself.
             </span>
             <span :if={(@installed || @app).source == :compose}>
               Folders elsewhere on this machine aren't in it.
