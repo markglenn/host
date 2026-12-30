@@ -128,6 +128,8 @@ The weather comes from [Open-Meteo](https://open-meteo.com), which is free for n
 
 The apps in the store are in [a repository of their own](https://github.com/markglenn/host-catalog), which says how to add one. Host downloads it once a day when it has changed, so apps can be added and updated without a new version of Host. The last download is kept for when there is no connection. To work on an app, start Host with `CATALOG_PATH` set to your copy of that repository.
 
+With Claude Code, `/add-app paperless-ngx` makes the definition of an app, or updates it, in a copy of that repository in `../host-catalog`. It looks up the official Compose file, tries the app with Docker, and takes screenshots. Look at the result before you merge it.
+
 `priv/catalog` is the copy that a release comes with. It is used until the first download, and again after an update of Host until the next one. Don't change it by hand: `mix host.catalog` replaces it by the current one.
 
 When an app is installed, its page asks for the variables in its Compose file. They can be changed there later too, which restarts the app, and goes back when a container stops within a few seconds. What is chosen stays when the app is updated, and when it is installed again with the data that was kept. The page also lists the variables that Host manages, and why.
