@@ -20,6 +20,11 @@ if System.get_env("PHX_SERVER") do
   config :host, HostWeb.Endpoint, server: true
 end
 
+# A local copy of the catalog, to work on its apps
+if path = config_env() != :test && System.get_env("CATALOG_PATH") do
+  config :host, Host.Apps, catalog_dir: Path.join(Path.expand(path), "apps")
+end
+
 if config_env() == :prod do
   database_path =
     System.get_env("DATABASE_PATH") ||

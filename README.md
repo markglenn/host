@@ -79,7 +79,7 @@ To start your Phoenix server:
 
 Now you can visit [`localhost:5000`](http://localhost:5000) from your browser.
 
-To release a version, change it in `mix.exs`, and push a tag with the same version, such as `v0.1.0`. GitHub then tests, builds and publishes it. To install a build of your own, run `MIX_ENV=prod mix do assets.deploy + release` and give the `.tar.gz` file in `_build/prod` to `install.sh`.
+To release a version, run `mix host.catalog` to include the current apps, change the version in `mix.exs`, and push a tag with the same version, such as `v0.1.0`. GitHub then tests, builds and publishes it. To install a build of your own, run `MIX_ENV=prod mix do assets.deploy + release` and give the `.tar.gz` file in `_build/prod` to `install.sh`.
 
 ## Database
 
@@ -126,31 +126,19 @@ The weather comes from [Open-Meteo](https://open-meteo.com), which is free for n
 
 ## App store
 
-The apps in the store are the folders in `priv/catalog`. Each has an `app.yml` that describes the app, and a `docker-compose.yml` that runs it with these variables:
+The apps in the store are in [a repository of their own](https://github.com/markglenn/host-catalog), which says how to add one. Host downloads it once a day when it has changed, so apps can be added and updated without a new version of Host. The last download is kept for when there is no connection. To work on an app, start Host with `CATALOG_PATH` set to your copy of that repository.
 
-  * `APP_BIND` and `APP_PORT`: the address and port to publish the web page on
-  * `APP_TIMEZONE`: the timezone of the machine
-  * `APP_PASSWORD` and `APP_SECRET`: generated for each app, and the same when it is installed again
+`priv/catalog` is the copy that a release comes with. It is used until the first download, and again after an update of Host until the next one. Don't change it by hand: `mix host.catalog` replaces it by the current one.
 
-When an app is installed, its page asks for the variables under `environment` in the Compose file. They can be changed there later too, which restarts the app, and goes back when a container stops within a few seconds. What is chosen stays when the app is updated, and when it is installed again with the data that was kept. Variables of a `host.helper` can't be chosen, and neither can those with `APP_PORT`, `APP_BIND` or `APP_SECRET` in them, or `APP_PASSWORD` as only a part. The page lists those as managed by Host.
+When an app is installed, its page asks for the variables in its Compose file. They can be changed there later too, which restarts the app, and goes back when a container stops within a few seconds. What is chosen stays when the app is updated, and when it is installed again with the data that was kept. The page also lists the variables that Host manages, and why.
 
-The `environment` in `app.yml` describes them by their name. One that isn't in the Compose file is offered as well, and set for the service `server`. Each can have:
-
-  * `description`: what it is for
-  * `example`: a value to show, when it isn't in the Compose file
-  * `secret: true`: hides what is typed. This isn't needed for `APP_PASSWORD`
-  * `username: true`: this is the username of `login`
-  * `managed`: why it can't be chosen
-
-Add screenshots of 1280 by 800 next to it, with a list of `screenshots` in `app.yml`. Each has a `file`, such as `home.webp`, and a `text` that says what it shows.
-
-The store also has the images of [LinuxServer.io](https://www.linuxserver.io) that need no more than a `/config` folder and folders that you pick. The list comes from their API and is refreshed daily. `priv/linuxserver.yml` has what their data lacks, such as the variables for a password. The variables that an image can have are taken from their data. An app in `priv/catalog` replaces theirs with the same id in the store. Those who installed theirs keep it, with its updates.
+The store also has the images of [LinuxServer.io](https://www.linuxserver.io) that need no more than a `/config` folder and folders that you pick. The list comes from their API and is refreshed daily. `priv/linuxserver.yml` has what their data lacks, such as the variables for a password. The variables that an image can have are taken from their data. An app in the catalog replaces theirs with the same id in the store. Those who installed theirs keep it, with its updates.
 
 Folders can be picked inside the home folder of the user that runs Host, `/mnt`, `/media`, `/run/media` and `/srv`. In a container, that is the home folder of every user, and the folders that were shared one by one. More places can be added in the settings. In production, `FOLDER_ROOTS` replaces the ones that are always there, separated by colons. Hidden folders can't be picked. Apps run as the same user as Host, so they can use the same files.
 
-Installed apps are updated from the store, to the version in the catalog. Host makes a [backup](#backups) first, and doesn't update when that fails. It goes back to that backup when a container stops within a few seconds. After that you can restore it yourself. "Skip the backup" updates without one. Still, don't raise the major version of a database in `priv/catalog`: most can't read the data of an older one. Set `major_steps: true` for an app that can't skip a major version, and `changes_url` to link to its release notes.
+Installed apps are updated from the store, to the version in the catalog. Host makes a [backup](#backups) first, and doesn't update when that fails. It goes back to that backup when a container stops within a few seconds. After that you can restore it yourself. "Skip the backup" updates without one.
 
-Containers are named by their `host.name` label. Add `host.helper: "true"` to those that shouldn't be on the home screen, such as a database. Keep data in named volumes, so it can be kept when the app is uninstalled. Its images are removed then, unless another container uses them.
+Containers are named by their `host.name` label. Add `host.helper: "true"` to those that shouldn't be on the home screen, such as a database. The images of an app are removed when it is uninstalled, unless another container uses them.
 
 Installed apps are in `apps_dev` in development. In production they are in `apps` next to the database, or in `APPS_PATH`. Apps can only be opened from the machine itself, unless that is changed in the settings. `APPS_BIND` is what is used until then. Host has no login yet, so don't expose it to a network you don't trust.
 

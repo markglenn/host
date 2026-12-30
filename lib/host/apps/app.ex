@@ -7,6 +7,10 @@ defmodule Host.Apps.App do
   installed.
   """
 
+  require Logger
+
+  @host_version Mix.Project.config()[:version]
+
   @enforce_keys [:id, :name, :version, :tagline, :port]
   defstruct [
     :id,
@@ -24,6 +28,7 @@ defmodule Host.Apps.App do
     :note,
     :login,
     :changes_url,
+    :requires_host,
     major_steps: false,
     variables: %{},
     chosen_folders: %{},
@@ -58,6 +63,7 @@ defmodule Host.Apps.App do
           screenshots: [%{file: String.t(), text: String.t()}],
           setup_url: String.t() | nil,
           changes_url: String.t() | nil,
+          requires_host: String.t() | nil,
           major_steps: boolean(),
           logo: String.t() | nil,
           note: String.t() | nil,
@@ -76,11 +82,25 @@ defmodule Host.Apps.App do
   def desktop_category, do: "Desktop apps"
 
   @doc """
+  The version of Host itself.
+  """
+  @spec host_version() :: String.t()
+  def host_version, do: @host_version
+
+  @doc """
+  Whether this version of Host is new enough for an app.
+  """
+  @spec supported?(t()) :: boolean()
+  def supported?(%{requires_host: nil}), do: true
+  def supported?(app), do: Version.compare(@host_version, app.requires_host) != :lt
+
+  @doc """
   What updating an installed app to the one in the catalog would do.
 
-  It is `:blocked` for an app that can't skip a major version, when it would.
+  It is `:blocked` for an app that can't skip a major version, when it would, and
+  `:unsupported` when it needs a newer version of Host.
   """
-  @spec update(t(), t() | nil) :: :available | :blocked | nil
+  @spec update(t(), t() | nil) :: :available | :blocked | :unsupported | nil
   def update(_installed, nil), do: nil
   def update(%{version: version}, %{version: version}), do: nil
 
@@ -94,7 +114,7 @@ defmodule Host.Apps.App do
          true <- to > from + 1 do
       :blocked
     else
-      _ -> :available
+      _ -> if supported?(app), do: :available, else: :unsupported
     end
   end
 
@@ -154,19 +174,65 @@ defmodule Host.Apps.App do
   defp copy!(app, dir, file), do: File.cp!(Path.join(app.path, file), Path.join(dir, file))
 
   @doc """
+  Reads the apps in the folders of a folder. Invalid ones are logged and left out.
+  """
+  @spec list(Path.t()) :: [t()]
+  def list(dir) do
+    for manifest <- Path.wildcard(Path.join([dir, "*", @manifest])),
+        path = Path.dirname(manifest),
+        app = read_or_log(path),
+        do: app
+  end
+
+  defp read_or_log(path) do
+    case read(path) do
+      {:ok, app} ->
+        app
+
+      {:error, reason} ->
+        Logger.warning("Ignored #{path}: #{reason}")
+        nil
+    end
+  end
+
+  @doc """
   Reads the app in a folder.
+
+  One that needs a newer version of Host can have a manifest that this one doesn't
+  understand. It then only has what is needed to show it.
   """
   @spec read(Path.t()) :: {:ok, t()} | {:error, String.t()}
   def read(path) do
     case YamlElixir.read_from_file(Path.join(path, @manifest)) do
-      {:ok, manifest} when is_map(manifest) -> new(manifest, path)
+      {:ok, manifest} when is_map(manifest) -> new_or_unsupported(manifest, path)
       {:ok, _other} -> {:error, "is not a map"}
       {:error, error} -> {:error, Exception.message(error)}
     end
   end
 
+  defp new_or_unsupported(manifest, path) do
+    with {:error, message} <- new(manifest, path) do
+      app = %__MODULE__{
+        id: manifest["id"],
+        name: manifest["name"],
+        version: manifest["version"],
+        tagline: manifest["tagline"],
+        port: nil,
+        path: path,
+        requires_host: manifest["requires_host"]
+      }
+
+      if validate_id(app.id, path) == :ok and
+           validate_texts(manifest, ~w(name version tagline)) == :ok and
+           validate_version(app.requires_host) == :ok and not supported?(app),
+         do: {:ok, app},
+         else: {:error, message}
+    end
+  end
+
   defp new(manifest, path) do
     with :ok <- validate_id(manifest["id"], path),
+         :ok <- validate_version(manifest["requires_host"]),
          :ok <- validate_texts(manifest, ~w(name version tagline)),
          :ok <- validate_port(manifest["port"], manifest["source"]),
          :ok <- validate_adopted(manifest["source"], manifest["adopted"]),
@@ -185,6 +251,7 @@ defmodule Host.Apps.App do
          website: manifest["website"],
          setup_url: manifest["setup_url"],
          changes_url: manifest["changes_url"],
+         requires_host: manifest["requires_host"],
          major_steps: manifest["major_steps"] == true,
          logo: manifest["logo"],
          note: manifest["note"],
@@ -206,6 +273,14 @@ defmodule Host.Apps.App do
     if is_binary(id) and id =~ ~r/\A[a-z0-9][a-z0-9-]*\z/ and id == Path.basename(path),
       do: :ok,
       else: {:error, "id must be lowercase letters, digits and dashes, and match the folder"}
+  end
+
+  defp validate_version(nil), do: :ok
+
+  defp validate_version(version) do
+    if is_binary(version) and Version.parse(version) != :error,
+      do: :ok,
+      else: {:error, "requires_host must be a version, such as \"0.2.0\""}
   end
 
   defp validate_texts(manifest, keys) do

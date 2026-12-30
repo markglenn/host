@@ -621,6 +621,9 @@ defmodule HostWeb.StoreLive.Index do
         assigns.installed && assigns.mounts != Apps.connected_folders(assigns.installed)
       )
 
+    assigns =
+      assign(assigns, :usable?, assigns.installed != nil or App.supported?(assigns.app))
+
     ~H"""
     <.link patch={~p"/store"} class="inline-flex min-h-[44px] items-center gap-1 self-start text-soft">
       <.icon name="hero-chevron-left-mini" /> Store
@@ -633,7 +636,7 @@ defmodule HostWeb.StoreLive.Index do
       </div>
       <div :if={!@operation} class="flex flex-wrap gap-2">
         <.button
-          :if={!@installed && @app.source != :compose}
+          :if={!@installed && @app.source != :compose && App.supported?(@app)}
           type="button"
           class="min-w-[110px]"
           phx-click="install"
@@ -677,6 +680,9 @@ defmodule HostWeb.StoreLive.Index do
 
     <.progress :if={@operation} operation={@operation} />
     <.failure :if={@error} error={@error} />
+    <p :if={!@usable?} id="unsupported" class="card px-5 py-4">
+      {@app.name} needs version {@app.requires_host} of Host or newer. Update Host to install it.
+    </p>
 
     <ul
       :if={!@installed && @app.screenshots != []}
@@ -712,6 +718,9 @@ defmodule HostWeb.StoreLive.Index do
         <p :if={status == :blocked} class="mt-1 max-w-[70ch] text-soft">
           You have version {@installed.version}. {@app.name} can't skip a major version, so the
           store can't update it.
+        </p>
+        <p :if={status == :unsupported} class="mt-1 max-w-[70ch] text-soft">
+          It needs version {new.requires_host} of Host or newer, so update Host first.
         </p>
         <a
           :if={new.changes_url}
@@ -788,7 +797,7 @@ defmodule HostWeb.StoreLive.Index do
 
     <p :if={@app.note} class="card px-5 py-4">{@app.note}</p>
     <section
-      :if={(@installed || @app).source != :compose}
+      :if={@usable? && (@installed || @app).source != :compose}
       id="port"
       class="card flex flex-wrap items-center gap-x-5 gap-y-3 px-5 py-4"
     >
@@ -828,7 +837,7 @@ defmodule HostWeb.StoreLive.Index do
       </form>
     </section>
     <.environment
-      :if={(@installed || @app).source != :compose}
+      :if={@usable? && (@installed || @app).source != :compose}
       app={@installed || @app}
       installed?={@installed != nil}
       env={@env}
@@ -1166,7 +1175,8 @@ defmodule HostWeb.StoreLive.Index do
   defp source_options,
     do: [{"All sources", "all"}, {"Host", "host"}, {"LinuxServer.io", "linuxserver"}]
 
-  defp screenshot_path(app, screenshot), do: "/catalog/#{app.id}/#{screenshot.file}"
+  defp screenshot_path(app, screenshot),
+    do: ~p"/catalog/#{app.id}/#{screenshot.file}?#{[v: app.version]}"
 
   defp backup_reason(:restore), do: ", made before restoring"
   defp backup_reason(:update), do: ", made before updating"

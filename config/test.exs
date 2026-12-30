@@ -21,6 +21,7 @@ config :host, :proc, Path.expand("../test/support/proc", __DIR__)
 config :host, Host.Apps,
   docker: Path.expand("../test/support/fake_compose.sh", __DIR__),
   compose: [Path.expand("../test/support/fake_compose.sh", __DIR__)],
+  catalog_url: nil,
   linuxserver_url: nil,
   start_check: 0,
   linuxserver_cache: Path.expand("../test/support/linuxserver.json", __DIR__),

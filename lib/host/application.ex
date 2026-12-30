@@ -21,6 +21,7 @@ defmodule Host.Application do
       {Registry, keys: :unique, name: Host.Apps.Registry},
       {DynamicSupervisor, name: Host.Apps.Supervisor},
       {Task.Supervisor, name: Host.Apps.TaskSupervisor},
+      Host.Apps.Catalog,
       Host.Apps.LinuxServer,
       {Task, &Host.Apps.resume_interrupted/0},
       {Task.Supervisor, name: Host.Widgets.TaskSupervisor},

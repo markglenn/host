@@ -73,11 +73,30 @@ defmodule HostWeb.StoreLiveTest do
 
   test "shows screenshots until the app is installed", %{conn: conn} do
     {:ok, view, _html} = live(conn, ~p"/store/working")
-    assert has_element?(view, ~s(#screenshots img[src="/catalog/working/home.webp"][alt="Home"]))
+
+    assert has_element?(
+             view,
+             ~s(#screenshots img[src="/catalog/working/home.webp?v=1.0"][alt="Home"])
+           )
+
     view |> element("button", "Install") |> render_click()
     assert_receive {:app_finished, "working", :install, :ok}, 5_000
     render(view)
     refute has_element?(view, "#screenshots")
+  end
+
+  test "serves only the screenshots of an app", %{conn: conn} do
+    conn = get(conn, "/catalog/working/home.webp?v=1.0")
+    assert response(conn, 200) =~ "WEBP"
+    assert response_content_type(conn, :webp)
+
+    for path <- [
+          "working/app.yml",
+          "working/other.webp",
+          "gone/home.webp",
+          "working/..%2Fapp.yml"
+        ],
+        do: assert(build_conn() |> get("/catalog/" <> path) |> response(404))
   end
 
   test "installs an app of LinuxServer.io", %{conn: conn} do

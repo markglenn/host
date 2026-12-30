@@ -39,6 +39,11 @@ defmodule HostWeb.Router do
     end
   end
 
+  # Images only, so it needs no session
+  scope "/", HostWeb do
+    get "/catalog/:id/:file", CatalogController, :screenshot
+  end
+
   # Other scopes may use custom stacks.
   # scope "/api", HostWeb do
   #   pipe_through :api

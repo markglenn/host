@@ -75,6 +75,7 @@ config :host, Host.Apps,
   bind: "127.0.0.1",
   # How long a changed app has to keep running, in milliseconds
   start_check: 5_000,
+  catalog_url: "https://codeload.github.com/markglenn/host-catalog/tar.gz/refs/heads/main",
   linuxserver_url: "https://api.linuxserver.io/api/v1/images?include_config=true"
 
 # Only used on macOS, to measure the CPU and memory. It would also log warnings

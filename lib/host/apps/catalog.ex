@@ -1,0 +1,281 @@
+defmodule Host.Apps.Catalog do
+  @moduledoc """
+  The apps in the store that were made for Host.
+
+  They are in [a repository of their own](https://github.com/markglenn/host-catalog),
+  so an app can be added or updated without a new version of Host. GitHub makes an
+  archive of it, which is downloaded daily when it has changed.
+
+  A release of Host comes with a copy in `priv/catalog`. That is used until there is
+  a download, and again after Host itself was updated, as it can then be the newer one.
+
+  Each download is a folder in `.catalog`, next to the installed apps. The one before
+  it is kept, as its files can still be in use. `current.json` says which one it is.
+  """
+  use GenServer
+
+  require Logger
+
+  alias Host.Apps
+  alias Host.Apps.App
+
+  # The layout of the repository. Raising it is only for changes that every older
+  # version of Host has to ignore. An app that needs a newer Host can say so itself.
+  @format 1
+
+  @refresh_after :timer.hours(24)
+  @retry_after :timer.hours(1)
+
+  # What is unpacked is kept in memory
+  @max_download 100_000_000
+  @max_unpacked 200_000_000
+
+  @current "current.json"
+
+  @type files :: %{String.t() => binary()}
+
+  def start_link(opts),
+    do: GenServer.start_link(__MODULE__, opts, name: Keyword.get(opts, :name, __MODULE__))
+
+  @doc """
+  Lists the apps, without those that are invalid.
+
+  With a `catalog_dir` in the config, they are read from there each time. That is for
+  working on them.
+  """
+  @spec list(GenServer.server()) :: [App.t()]
+  def list(server \\ __MODULE__) do
+    case config()[:catalog_dir] do
+      dir when is_binary(dir) and server == __MODULE__ -> read(dir)
+      _ -> GenServer.call(server, :list)
+    end
+  end
+
+  @impl true
+  def init(opts) do
+    state = %{
+      url: Keyword.get(opts, :url, config()[:catalog_url]),
+      path: opts[:path] || Path.join(config()[:data_dir], ".catalog"),
+      host: opts[:host] || App.host_version(),
+      etag: nil,
+      folder: nil,
+      apps: [],
+      task: nil
+    }
+
+    state = load(state)
+    if state.url, do: Process.send_after(self(), :refresh, first_refresh(state))
+    {:ok, state}
+  end
+
+  defp load(state) do
+    with {:ok, json} <- File.read(Path.join(state.path, @current)),
+         {:ok, %{"folder" => folder, "host" => host, "etag" => etag}} <- Jason.decode(json),
+         true <- host == state.host and folder == Path.basename(folder),
+         [_ | _] = apps <- read(Path.join(state.path, folder)) do
+      %{state | apps: apps, folder: folder, etag: etag}
+    else
+      _ -> %{state | apps: read(Application.app_dir(:host, "priv/catalog"))}
+    end
+  end
+
+  defp first_refresh(%{folder: nil}), do: 0
+
+  defp first_refresh(state) do
+    checked = File.stat!(Path.join(state.path, @current), time: :posix).mtime
+    max(@refresh_after - :timer.seconds(System.os_time(:second) - checked), 0)
+  end
+
+  @impl true
+  def handle_call(:list, _from, state), do: {:reply, state.apps, state}
+
+  @impl true
+  # Not done in this process, as the store would have to wait for it
+  def handle_info(:refresh, state) do
+    task = Task.Supervisor.async_nolink(Apps.TaskSupervisor, fn -> refresh(state) end)
+    {:noreply, %{state | task: task}}
+  end
+
+  def handle_info({ref, result}, %{task: %{ref: ref}} = state) do
+    Process.demonitor(ref, [:flush])
+    refreshed(result, %{state | task: nil})
+  end
+
+  def handle_info({:DOWN, ref, :process, _pid, reason}, %{task: %{ref: ref}} = state),
+    do: refreshed({:error, reason}, %{state | task: nil})
+
+  defp refreshed({:ok, changes}, state) do
+    Process.send_after(self(), :refresh, @refresh_after)
+    {:noreply, Map.merge(state, changes), {:continue, :broadcast}}
+  end
+
+  defp refreshed(:unchanged, state) do
+    Process.send_after(self(), :refresh, @refresh_after)
+    {:noreply, state}
+  end
+
+  defp refreshed({:error, reason}, state) do
+    Logger.warning("Failed to refresh the catalog, so the last one is used: #{inspect(reason)}")
+    Process.send_after(self(), :refresh, @retry_after)
+    {:noreply, state}
+  end
+
+  @impl true
+  def handle_continue(:broadcast, state) do
+    Apps.broadcast(:catalog_changed)
+    {:noreply, state}
+  end
+
+  defp refresh(state) do
+    case download(state.url, state.etag) do
+      {:ok, files, etag} ->
+        save(state, files, etag)
+
+      :unchanged ->
+        File.touch!(Path.join(state.path, @current))
+        :unchanged
+
+      {:error, reason} ->
+        {:error, reason}
+    end
+  end
+
+  defp save(state, files, etag) do
+    folder = Base.encode16(:crypto.strong_rand_bytes(8), case: :lower)
+    path = Path.join(state.path, folder)
+    write!(files, path)
+
+    case read(path) do
+      [] ->
+        File.rm_rf!(path)
+        {:error, "none of its apps are valid"}
+
+      apps ->
+        current = Path.join(state.path, @current)
+        json = Jason.encode!(%{folder: folder, etag: etag, host: state.host})
+        File.write!(current <> ".new", json)
+        File.rename!(current <> ".new", current)
+
+        for old <- File.ls!(state.path) -- [@current, folder, state.folder],
+            do: File.rm_rf!(Path.join(state.path, old))
+
+        {:ok, %{apps: apps, folder: folder, etag: etag}}
+    end
+  end
+
+  @doc """
+  Writes the files of a download to a folder, with a folder for each app.
+  """
+  @spec write!(files(), Path.t()) :: :ok
+  def write!(files, path) do
+    for {name, content} <- files do
+      file = Path.join(path, name)
+      File.mkdir_p!(Path.dirname(file))
+      File.write!(file, content)
+    end
+
+    :ok
+  end
+
+  @doc """
+  Reads the apps in a folder.
+  """
+  @spec read(Path.t()) :: [App.t()]
+  def read(path) do
+    for app <- App.list(path), reduce: [] do
+      apps ->
+        if File.regular?(Path.join(app.path, "docker-compose.yml")) do
+          apps ++ [app]
+        else
+          Logger.warning("Ignored #{app.path}: it has no docker-compose.yml")
+          apps
+        end
+    end
+  end
+
+  @doc """
+  Downloads the files of the apps, unless they are those of `etag`.
+  """
+  @spec download(String.t(), String.t() | nil) ::
+          {:ok, files(), String.t() | nil} | :unchanged | {:error, any()}
+  def download(url, etag \\ nil) do
+    request = Finch.build(:get, url, if(etag, do: [{"if-none-match", etag}], else: []))
+    start = %{status: nil, etag: nil, body: [], size: 0}
+
+    case Finch.stream_while(request, Host.Finch, start, &receive_part/2, receive_timeout: 60_000) do
+      {:ok, %{size: size}} when size > @max_download -> {:error, "it is too large"}
+      {:ok, %{status: 304}} -> :unchanged
+      {:ok, %{status: 200} = answer} -> answer.body |> Enum.reverse() |> unpack(answer.etag)
+      {:ok, %{status: status}} -> {:error, {:unexpected_status, status}}
+      {:error, reason, _answer} -> {:error, reason}
+    end
+  end
+
+  defp receive_part({:status, status}, answer), do: {:cont, %{answer | status: status}}
+  defp receive_part({:trailers, _headers}, answer), do: {:cont, answer}
+
+  defp receive_part({:headers, headers}, answer),
+    do: {:cont, %{answer | etag: Enum.find_value(headers, fn {k, v} -> k == "etag" && v end)}}
+
+  defp receive_part({:data, data}, answer) do
+    answer = %{answer | body: [data | answer.body], size: answer.size + byte_size(data)}
+    {if(answer.size > @max_download, do: :halt, else: :cont), answer}
+  end
+
+  defp unpack(body, etag) do
+    with {:ok, tar} <- inflate(body),
+         {:ok, entries} <- :erl_tar.extract({:binary, tar}, [:memory]),
+         files = Map.new(entries, fn {name, content} -> {inside(name), content} end),
+         :ok <- validate_format(files["catalog.yml"]) do
+      {:ok, for({name, content} <- files, file = app_file(name), into: %{}, do: {file, content}),
+       etag}
+    end
+  end
+
+  defp inflate(body) do
+    zlib = :zlib.open()
+
+    try do
+      # As gzip
+      :zlib.inflateInit(zlib, 31)
+      inflate(zlib, :zlib.safeInflate(zlib, body), [], 0)
+    rescue
+      ErlangError -> {:error, "it isn't an archive"}
+    after
+      :zlib.close(zlib)
+    end
+  end
+
+  defp inflate(zlib, {status, output}, parts, size) do
+    size = size + IO.iodata_length(output)
+    parts = [parts, output]
+
+    cond do
+      size > @max_unpacked -> {:error, "it is too large"}
+      status == :finished -> {:ok, IO.iodata_to_binary(parts)}
+      true -> inflate(zlib, :zlib.safeInflate(zlib, []), parts, size)
+    end
+  end
+
+  # Everything is in a folder with the name of the branch
+  defp inside(name), do: name |> to_string() |> String.split("/", parts: 2) |> List.last()
+
+  defp validate_format(nil), do: {:error, "it has no catalog.yml"}
+
+  defp validate_format(text) do
+    case YamlElixir.read_from_string(text) do
+      {:ok, %{"format" => @format}} -> :ok
+      {:ok, %{"format" => format}} -> {:error, "Host is too old for format #{inspect(format)}"}
+      _ -> {:error, "its catalog.yml is invalid"}
+    end
+  end
+
+  # Nothing else is written, so a name can't lead to another folder
+  defp app_file("apps/" <> file) do
+    if file =~ ~r/\A[a-z0-9][a-z0-9-]*\/([\w-]+\.(yml|webp|png|jpg))\z/, do: file
+  end
+
+  defp app_file(_name), do: nil
+
+  defp config, do: Application.fetch_env!(:host, Apps)
+end

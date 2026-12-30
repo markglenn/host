@@ -15,6 +15,7 @@ defmodule Host.Apps do
   alias Host.Apps.Adopted
   alias Host.Apps.App
   alias Host.Apps.Backup
+  alias Host.Apps.Catalog
   alias Host.Apps.Compose
   alias Host.Apps.ComposeFile
   alias Host.Apps.Environment
@@ -39,18 +40,18 @@ defmodule Host.Apps do
   def broadcast(message), do: PubSub.broadcast(Host.PubSub, @topic, message)
 
   @doc """
-  Lists the apps that can be installed: those in the catalog folder, and those
+  Lists the apps that can be installed: those in the catalog, and those
   of LinuxServer.io that it doesn't have. Invalid ones are logged and left out.
   """
   @spec list_catalog() :: [App.t()]
   def list_catalog, do: list_available() |> Enum.uniq_by(& &1.id) |> sort()
 
   @doc """
-  Lists the apps of every source. Those of the catalog folder are first, and one
+  Lists the apps of every source. Those of the catalog are first, and one
   of LinuxServer.io can have the same id.
   """
   @spec list_available() :: [App.t()]
-  def list_available, do: read_apps(config(:catalog_dir)) ++ LinuxServer.list()
+  def list_available, do: sort(Catalog.list()) ++ LinuxServer.list()
 
   @doc """
   Lists the installed apps, in the version that is installed.
@@ -123,7 +124,8 @@ defmodule Host.Apps do
         {:error, :already_installed}
 
       app = find(list_catalog(), id) ->
-        with {:ok, port} <- if(port in [nil, ""], do: {:ok, app.port}, else: read_port(id, port)),
+        with true <- App.supported?(app) || {:error, "#{app.name} needs a newer version of Host"},
+             {:ok, port} <- if(port in [nil, ""], do: {:ok, app.port}, else: read_port(id, port)),
              {:ok, variables} <- Environment.variables(app, values),
              do: start_install(%{app | port: port, variables: variables}, mounts)
 
@@ -551,7 +553,7 @@ defmodule Host.Apps do
   An app stays with the source that it was installed from, also when the store
   now has one of another source instead. That keeps its data in another way.
   """
-  @spec list_updates() :: %{App.id() => {:available | :blocked, App.t()}}
+  @spec list_updates() :: %{App.id() => {:available | :blocked | :unsupported, App.t()}}
   def list_updates do
     available = Map.new(list_available(), &{{&1.source, &1.id}, &1})
 
@@ -580,6 +582,9 @@ defmodule Host.Apps do
 
       {:blocked, app} ->
         {:error, "#{app.name} can't skip a major version"}
+
+      {:unsupported, app} ->
+        {:error, "This version of #{app.name} needs a newer version of Host"}
 
       nil ->
         {:error, :not_found}
@@ -1429,22 +1434,7 @@ defmodule Host.Apps do
     end
   end
 
-  defp read_apps(dir) do
-    [dir, "*", App.manifest()]
-    |> Path.join()
-    |> Path.wildcard()
-    |> Enum.flat_map(fn manifest ->
-      case App.read(Path.dirname(manifest)) do
-        {:ok, app} ->
-          [app]
-
-        {:error, reason} ->
-          Logger.warning("Ignored #{manifest}: #{reason}")
-          []
-      end
-    end)
-    |> sort()
-  end
+  defp read_apps(dir), do: dir |> App.list() |> sort()
 
   defp sort(apps), do: Enum.sort_by(apps, &String.downcase(&1.name))
 
@@ -1454,11 +1444,6 @@ defmodule Host.Apps do
   def app_dir(id), do: Path.join(config(:data_dir), id)
 
   defp compose_path(id), do: Path.join(app_dir(id), "docker-compose.yml")
-
-  defp config(:catalog_dir) do
-    Application.fetch_env!(:host, __MODULE__)[:catalog_dir] ||
-      Application.app_dir(:host, "priv/catalog")
-  end
 
   defp config(key), do: :host |> Application.fetch_env!(__MODULE__) |> Keyword.fetch!(key)
 end
