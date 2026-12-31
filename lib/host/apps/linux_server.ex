@@ -88,7 +88,8 @@ defmodule Host.Apps.LinuxServer do
   end
 
   defp fetch do
-    request = Finch.build(:get, config(:linuxserver_url))
+    # Not kept for the next time, as it can be dead by then
+    request = Finch.build(:get, config(:linuxserver_url), [{"connection", "close"}])
 
     with {:ok, %{status: 200, body: json}} <-
            Finch.request(request, Host.Finch, receive_timeout: 60_000),

@@ -89,6 +89,23 @@ defmodule Host.Apps.CatalogTest do
     assert ids(server) == ["one"]
   end
 
+  # One that was kept can be dead by then, such as after the computer slept, and
+  # that only shows when there is no answer for a minute
+  test "uses a new connection each time" do
+    test = self()
+
+    url =
+      FakeService.start(fn conn ->
+        send(test, {:port, Plug.Conn.get_peer_data(conn).port})
+        {304, ""}
+      end)
+
+    for _ <- 1..2, do: assert(Catalog.download(url) == :unchanged)
+    assert_receive {:port, first}
+    assert_receive {:port, second}
+    assert first != second
+  end
+
   test "can be refreshed right away", %{tmp_dir: dir, answer: answer} = context do
     server = start(context.url, dir)
     wait_for(server, ["one"])

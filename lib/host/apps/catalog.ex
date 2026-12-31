@@ -233,7 +233,10 @@ defmodule Host.Apps.Catalog do
   @spec download(String.t(), String.t() | nil) ::
           {:ok, files(), String.t() | nil} | :unchanged | {:error, any()}
   def download(url, etag \\ nil) do
-    request = Finch.build(:get, url, if(etag, do: [{"if-none-match", etag}], else: []))
+    # A connection that is kept until the next time can be dead by then, such as after
+    # the computer slept. That would only show after waiting for an answer
+    headers = [{"connection", "close"}] ++ if(etag, do: [{"if-none-match", etag}], else: [])
+    request = Finch.build(:get, url, headers)
     start = %{status: nil, etag: nil, body: [], size: 0}
 
     case Finch.stream_while(request, Host.Finch, start, &receive_part/2, receive_timeout: 60_000) do
