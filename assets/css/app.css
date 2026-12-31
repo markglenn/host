@@ -122,3 +122,9 @@
   width: 100vw;
   margin-left: -50vw;
 }
+
+/* The page behind a dialog doesn't scroll. This isn't a class that the dialog adds, as
+   that would stay when the server removes the dialog. LiveView sets the style */
+body:has([data-modal][style*="display: block"]) {
+  overflow: hidden;
+}
