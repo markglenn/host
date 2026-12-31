@@ -12,6 +12,8 @@ defmodule HostWeb.AppIcon do
     {"home-assistant", :home_assistant},
     {"homeassistant", :home_assistant},
     {"immich-server", :immich},
+    # Its id in the catalog
+    {"immich", :immich},
     {"pihole", :pihole},
     {"vaultwarden", :vaultwarden},
     {"uptime-kuma", :uptime_kuma},
