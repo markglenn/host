@@ -28,6 +28,15 @@ defmodule Host.Widgets do
     |> Enum.sort_by(&String.downcase(&1.name))
   end
 
+  @doc """
+  The kinds of widgets for an app that the user hasn't set up yet.
+  """
+  @spec for_app(String.t()) :: [Definition.t()]
+  def for_app(app_id) do
+    used = Enum.map(list(), & &1.kind)
+    Enum.filter(definitions(), &(app_id in &1.apps and &1.id not in used))
+  end
+
   # The id can come from the browser, so it isn't used as a path until it is known
   @spec definition(String.t()) :: Definition.t() | nil
   def definition(id) do

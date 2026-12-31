@@ -2,6 +2,7 @@ id: immich-storage
 name: Immich storage
 description: How full the disk with the photos of Immich is.
 size: wide
+apps: [immich]
 
 settings:
   - id: url

@@ -10,9 +10,7 @@ defmodule Host.Apps.Backup do
         volumes/host-gitea_data.tar.gz
         folder.tar.gz                  what the app keeps in its own folder, if it does
 
-  Host may not have access to the files of an app, so Docker reads and writes
-  them. It can only do so in a container. A helper is created for that from the
-  app's own image, as that is always there. It is never started.
+  Docker reads and writes the files of the app, see `Host.Apps.Archive`.
 
   While a backup is made its folder ends in `.partial`, so one that was
   interrupted can't be mistaken for a backup.
@@ -21,10 +19,10 @@ defmodule Host.Apps.Backup do
   require Logger
 
   alias Host.Apps.App
+  alias Host.Apps.Archive
   alias Host.Apps.Folder
   alias Host.Docker.Client
   alias Host.Machine
-  alias Host.Metrics
 
   @enforce_keys [:id, :app_id, :version, :made_at, :kind, :volumes, :path]
   defstruct @enforce_keys ++ [:folder]
@@ -49,18 +47,10 @@ defmodule Host.Apps.Backup do
   @files Folder.files()
   @restoring "restoring.json"
 
-  # A volume or folder is mounted here in the helper
-  @parent "/host-backup"
-  @mount "/host-backup/data"
-
   # The number of backups from before an update or edit to keep for each app
   @keep_automatic 3
 
   @chunk 262_144
-  @report_every 25_000_000
-
-  # A full disk would also break the apps that use it
-  @keep_free 1_000_000_000
 
   @doc """
   Lists the backups of an app, with the newest first.
@@ -337,17 +327,7 @@ defmodule Host.Apps.Backup do
   defp kind("edit"), do: :edit
   defp kind(_kind), do: :manual
 
-  # Any image will do, but this one is there already or needed anyway
-  defp image(backup) do
-    path = Path.join(files_path(backup), "docker-compose.yml")
-
-    with {:ok, %{"services" => services}} when is_map(services) <- YamlElixir.read_from_file(path),
-         image when is_binary(image) <- Enum.find_value(services, fn {_, s} -> s["image"] end) do
-      {:ok, image}
-    else
-      _ -> {:error, "The app has no image"}
-    end
-  end
+  defp image(backup), do: backup |> files_path() |> Archive.image()
 
   defp save_volume(backup, image, volume, report) do
     saved = %{
@@ -357,7 +337,7 @@ defmodule Host.Apps.Backup do
       "labels" => volume["Labels"]
     }
 
-    mount = volume_mount(volume["Name"])
+    mount = Archive.volume(volume["Name"])
 
     with {:ok, file, read} <-
            save_archive(backup, image, mount, volume_path(backup, saved), report),
@@ -399,8 +379,13 @@ defmodule Host.Apps.Backup do
         }
 
         with {:ok, %{error: nil} = state} <-
-               Client.read_archive(helper, @mount, state, &save_chunk(&1, &2, path, report)),
-             :ok <- validate_end(state),
+               Client.read_archive(
+                 helper,
+                 Archive.mount(),
+                 state,
+                 &save_chunk(&1, &2, path, report)
+               ),
+             :ok <- Archive.validate_end(state.read, state.tail),
              %{error: nil} = state <- write(state, :zlib.deflate(zlib, "", :finish)),
              :ok <- :file.sync(file) do
           hash = state.hash |> :crypto.hash_final() |> Base.encode16(case: :lower)
@@ -421,28 +406,15 @@ defmodule Host.Apps.Backup do
   defp save_chunk(data, state, path, report) do
     with %{error: nil} = state <- check_space(state, path, report),
          %{error: nil} = state <- write(state, :zlib.deflate(state.zlib, data)) do
-      {:cont, %{state | read: state.read + byte_size(data), tail: tail(state.tail, data)}}
+      {:cont, %{state | read: state.read + byte_size(data), tail: Archive.tail(state.tail, data)}}
     else
       state -> {:halt, state}
     end
   end
 
   defp check_space(state, path, report) do
-    step = div(state.read, @report_every)
-
-    if step == state.reported do
-      state
-    else
-      report.(state.read)
-
-      case Metrics.disk(Path.dirname(path)) do
-        %{free: free} when free < @keep_free ->
-          %{state | error: "There isn't enough space on the disk for a backup"}
-
-        _ ->
-          %{state | reported: step}
-      end
-    end
+    message = "There isn't enough space on the disk for a backup"
+    Archive.check_space(state, Path.dirname(path), report, message)
   end
 
   defp write(state, data) do
@@ -458,22 +430,6 @@ defmodule Host.Apps.Backup do
 
   defp file_error(reason), do: "Can't write the backup: #{:file.format_error(reason)}"
 
-  defp tail(_tail, data) when byte_size(data) >= 1024,
-    do: :binary.copy(binary_part(data, byte_size(data), -1024))
-
-  defp tail(tail, data) do
-    all = tail <> data
-    binary_part(all, byte_size(all), -min(byte_size(all), 1024))
-  end
-
-  # When Docker can't read something halfway, its response just ends. A complete
-  # archive always ends with two empty blocks.
-  defp validate_end(%{read: read, tail: tail}) do
-    if rem(read, 512) == 0 and tail == <<0::size(1024)-unit(8)>>,
-      do: :ok,
-      else: {:error, "Docker couldn't read all data of the app"}
-  end
-
   defp load_volume(backup, image, volume, report) do
     params = %{
       Name: volume["name"],
@@ -487,7 +443,7 @@ defmodule Host.Apps.Backup do
       load_archive(
         backup,
         image,
-        volume_mount(volume["name"]),
+        Archive.volume(volume["name"]),
         volume_path(backup, volume),
         report
       )
@@ -513,42 +469,19 @@ defmodule Host.Apps.Backup do
           {[data], done + byte_size(data)}
         end)
 
-      Client.write_archive(helper, @parent, body)
+      Client.write_archive(helper, Archive.parent(), body)
     end)
   end
 
-  # Docker would add the files that the image has there without the option
-  defp volume_mount(name),
-    do: %{Type: "volume", Source: name, Target: @mount, VolumeOptions: %{NoCopy: true}}
-
   defp folder_mount(app_dir) do
     case Machine.real(app_dir) do
-      {:ok, path} -> {:ok, %{Type: "bind", Source: path, Target: @mount}}
+      {:ok, path} -> {:ok, Archive.folder(path)}
       :error -> {:error, "Host doesn't know where #{app_dir} is on this machine"}
     end
   end
 
-  defp with_helper(app_id, image, mount, fun) do
-    name = "host-backup-#{app_id}"
-
-    params = %{
-      Image: image,
-      # Never runs, but Docker wants one for images that have none
-      Cmd: ["true"],
-      Labels: %{"host.helper" => "true", "host.name" => "Backup of #{app_id}"},
-      HostConfig: %{NetworkMode: "none", Mounts: [mount]}
-    }
-
-    # One can be left from when Host was stopped
-    with :ok <- Client.delete_container(name),
-         {:ok, helper} <- Client.create_container(name, params) do
-      try do
-        fun.(helper)
-      after
-        Client.delete_container(name)
-      end
-    end
-  end
+  defp with_helper(app_id, image, mount, fun),
+    do: Archive.with_helper("host-backup-#{app_id}", "Backup of #{app_id}", image, mount, fun)
 
   defp each(items, fun) do
     Enum.reduce_while(items, :ok, fn item, :ok ->

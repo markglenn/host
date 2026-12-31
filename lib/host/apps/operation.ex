@@ -18,6 +18,7 @@ defmodule Host.Apps.Operation do
             :install
             | :uninstall
             | :connect
+            | :move
             | :update
             | :edit
             | :port
@@ -33,6 +34,7 @@ defmodule Host.Apps.Operation do
             | :restarting
             | :stopping
             | :saving
+            | :copying
             | :checking
             | :restoring,
           percent: 0..100 | nil

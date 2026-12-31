@@ -2,6 +2,7 @@ id: adguard-home-top
 name: AdGuard Home, most blocked
 description: The addresses that AdGuard Home blocks most.
 size: wide
+apps: [adguard-home, adguardhome]
 
 settings:
   - id: url

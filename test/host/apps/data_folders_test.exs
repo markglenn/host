@@ -5,6 +5,14 @@ defmodule Host.Apps.DataFoldersTest do
   alias Host.Apps
   alias Host.FakeDocker
 
+  @library %{
+    "Name" => "host-photos_library",
+    "Labels" => %{"com.docker.compose.volume" => "library"}
+  }
+
+  # An archive ends with two empty blocks
+  @archive String.duplicate("photo...", 64) <> <<0::size(1024)-unit(8)>>
+
   setup do
     config = Application.fetch_env!(:host, Apps)
     [root] = Application.fetch_env!(:host, Host.Folders)[:roots]
@@ -30,10 +38,36 @@ defmodule Host.Apps.DataFoldersTest do
         path
       end
 
-    FakeDocker.start(fn
-      "GET", "/containers/json" <> _ -> {200, []}
-      "GET", "/volumes" <> _ -> {200, %{Volumes: []}}
-      "DELETE", _path -> {204, ""}
+    # What the pretend Docker has. The tests change it to let something fail.
+    docker =
+      start_supervised!({Agent, fn -> %{containers: [], volumes: [], archive: @archive} end})
+
+    FakeDocker.start(fn method, path ->
+      state = Agent.get(docker, & &1)
+
+      case {method, path} do
+        {"GET", "/containers/json" <> _} ->
+          {200, state.containers}
+
+        {"GET", "/volumes" <> _} ->
+          {200, %{Volumes: state.volumes}}
+
+        {"DELETE", "/volumes/" <> _} ->
+          Agent.update(docker, &%{&1 | volumes: []})
+          {204, ""}
+
+        {"DELETE", _path} ->
+          {204, ""}
+
+        {"POST", "/containers/create?name=host-move-photos-" <> side} ->
+          {201, %{Id: side}}
+
+        {"GET", "/containers/from/archive" <> _} ->
+          {200, {:raw, state.archive}}
+
+        {"PUT", "/containers/to/archive" <> _} ->
+          {200, ""}
+      end
     end)
 
     Apps.subscribe()
@@ -41,6 +75,7 @@ defmodule Host.Apps.DataFoldersTest do
     %{
       a: a,
       b: b,
+      docker: docker,
       app: Path.join(config[:data_dir], "photos"),
       catalog: Path.join(catalog, "photos")
     }
@@ -72,11 +107,11 @@ defmodule Host.Apps.DataFoldersTest do
     assert File.read!(Path.join(app, file)) == File.read!(Path.join(catalog, file))
   end
 
-  test "are only picked when installing", %{a: a, b: b} do
+  test "aren't changed without their files", %{a: a, b: b} do
     assert :ok = install(%{"/data" => a})
     assert Apps.connected_data(installed()) == %{"/data" => a}
 
-    assert {:error, "/data of The photo app can only be" <> _} =
+    assert {:error, "/data of The photo app can only be changed by moving" <> _} =
              Apps.connect_folders("photos", %{"/data" => b})
 
     assert {:error, _} = Apps.connect_folders("photos", %{})
@@ -90,6 +125,111 @@ defmodule Host.Apps.DataFoldersTest do
   test "can't be picked later either", %{a: a} do
     assert :ok = install(%{})
     assert {:error, _} = Apps.connect_folders("photos", %{"/data" => a})
+  end
+
+  defp move(path), do: Apps.move_folder("photos", "/data", path)
+  defp put_docker(docker, change), do: Agent.update(docker, &Map.merge(&1, change))
+  defp log(app), do: File.read!(app <> ".log")
+
+  test "are moved from Docker to a folder", %{a: a, b: b, app: app, docker: docker} do
+    assert :ok = install(%{"/extra" => b})
+    put_docker(docker, %{volumes: [@library]})
+    assert Apps.old_volumes(installed()) == %{}
+
+    assert :ok = a |> move() |> finish(:move)
+    assert_received {:docker_upload, "/containers/to/archive" <> _, @archive}
+    assert connected() == %{"/data" => a, "/extra" => b}
+    assert "cache:/cache" in compose(app)["services"]["server"]["volumes"]
+
+    # It was stopped, and stays that way
+    assert log(app) =~ "up --no-start"
+    refute File.exists?(Path.join(Path.dirname(app), ".moving-photos"))
+
+    # The old files are only deleted when asked to
+    refute_received {:docker, "DELETE", "/volumes/" <> _}
+    assert Apps.old_volumes(installed()) == %{"/data" => "host-photos_library"}
+    assert {:error, :not_found} = Apps.delete_old_volume("photos", "/extra")
+    assert :ok = Apps.delete_old_volume("photos", "/data")
+    assert_received {:docker, "DELETE", "/volumes/host-photos_library"}
+    assert Apps.old_volumes(installed()) == %{}
+  end
+
+  test "are moved to another folder", %{a: a, b: b} do
+    photo = Path.join(a, "photo.jpg")
+    File.write!(photo, "photo")
+    assert :ok = install(%{"/data" => a})
+    assert :ok = b |> move() |> finish(:move)
+    assert connected() == %{"/data" => b}
+    assert File.read!(photo) == "photo"
+  end
+
+  test "are only moved to an empty folder outside of the old one", %{a: a, b: b} do
+    assert :ok = install(%{"/data" => a})
+    inside = Path.join(a, "inside")
+    File.mkdir_p!(inside)
+    File.write!(Path.join(b, ".hidden"), "")
+
+    assert {:error, "The files are already" <> _} = move(a)
+    assert {:error, message} = move(inside)
+    assert message =~ "is inside the folder"
+    assert {:error, message} = move(b)
+    assert message =~ "isn't empty"
+    assert {:error, _} = move("/etc")
+    assert {:error, message} = Apps.move_folder("photos", "/extra", b)
+    assert message =~ "has no files in /extra"
+    assert {:error, :not_found} = Apps.move_folder("other", "/data", b)
+  end
+
+  test "stay in use when moving them fails", %{a: a, b: b, app: app, docker: docker} do
+    assert :ok = install(%{"/data" => a})
+    before = File.read!(Path.join(app, "docker-compose.yml"))
+
+    # Docker stopped halfway
+    put_docker(docker, %{archive: String.duplicate("photo...", 64)})
+    assert {:error, message} = b |> move() |> finish(:move)
+    assert message =~ "couldn't read all data"
+    assert message =~ "still uses its files in the old place"
+    assert File.read!(Path.join(app, "docker-compose.yml")) == before
+
+    # The app doesn't start with the new one
+    put_docker(docker, %{archive: @archive})
+    unmountable = Path.join(Path.dirname(a), "unmountable")
+    File.mkdir_p!(unmountable)
+    assert {:error, message} = unmountable |> move() |> finish(:move)
+    assert message =~ "invalid mount config"
+    assert File.read!(Path.join(app, "docker-compose.yml")) == before
+
+    # Someone started it, so files can have changed since they were copied
+    put_docker(docker, %{
+      containers: [
+        %{
+          "Id" => "photos",
+          "Created" => 0,
+          "Ports" => [],
+          "Names" => ["/host-photos-server-1"],
+          "Image" => "working",
+          "State" => "running",
+          "Status" => "Up",
+          "Labels" => %{"com.docker.compose.project" => "host-photos"}
+        }
+      ]
+    })
+
+    assert {:error, message} = b |> move() |> finish(:move)
+    assert message =~ "was started while its files were copied"
+    assert connected() == %{"/data" => a}
+    refute File.exists?(Path.join(Path.dirname(app), ".moving-photos"))
+  end
+
+  test "start again when Host was stopped while moving", %{a: a, app: app} do
+    assert :ok = install(%{"/data" => a})
+    marker = Path.join(Path.dirname(app), ".moving-photos")
+    File.touch!(marker)
+    Apps.resume_interrupted()
+    assert :ok = finish(:ok, :move)
+    assert log(app) |> String.split("\n", trim: true) |> List.last() =~ "up --detach"
+    refute File.exists?(marker)
+    assert connected() == %{"/data" => a}
   end
 
   test "stay with other variables and versions", %{a: a, app: app, catalog: catalog} do

@@ -103,6 +103,7 @@ The parts of the home screen are widgets, which can be moved, removed and added 
 The others show data from an app or a service, and are added with "New widget". Each folder in `priv/widgets` is one: a `widget.yml`. To make one, copy a folder, and change its name and the `id`. It has:
 
   * `size`: `small` or `wide`
+  * `apps`: the ids of the apps that it is for, such as `[immich]`. Their pages in the store offer it. Leave it out for a service that isn't an app
   * `settings`: what to ask for. The `type` is `text`, `number`, `url`, `secret` or `choice`, which also has `options`
   * `fetch`: the `url` that answers with JSON, optionally with `headers` or `basic_auth`, and how often to ask with `every`, such as `5m`. Settings are used as `{id}`
   * `show`: what to take out of the answer. The `value` is where it is, such as `current.temperature`, or `items.0.name` in a list. Instead of only a path, a value can have `path`, `format` (`bytes`), `decimals`, `before`, `after`, and `names` for texts in place of values. The `type` is one of these, which can all have a `label`, and a `detail` that is another value:
@@ -138,7 +139,7 @@ The store also has the images of [LinuxServer.io](https://www.linuxserver.io) th
 
 Folders can be picked inside the home folder of the user that runs Host, `/mnt`, `/media`, `/run/media` and `/srv`. In a container, that is the home folder of every user, and the folders that were shared one by one. More places can be added in the settings. In production, `FOLDER_ROOTS` replaces the ones that are always there, separated by colons. Hidden folders can't be picked. Most apps run as the same user as Host, so they can use the same files.
 
-Some apps in the catalog, such as Immich, can keep their own files in a folder that you pick, instead of in a Docker volume. That is only possible when installing them, as the files stay where they are. When you uninstall such an app and keep its data, Host remembers the folder for the next time. Folders that you connected are never deleted, and aren't in backups.
+Some apps in the catalog, such as Immich, can keep their own files in a folder that you pick, instead of in a Docker volume. You can pick it when installing them, or move the files there later with "Move". Host then stops the app and copies them to an empty folder. The old files stay until you delete them. When you uninstall such an app and keep its data, Host remembers the folder for the next time. Folders that you connected are never deleted, and aren't in backups.
 
 Installed apps are updated from the store, to the version in the catalog. Host makes a [backup](#backups) first, and doesn't update when that fails. It goes back to that backup when a container stops within a few seconds. After that you can restore it yourself. "Skip the backup" updates without one.
 

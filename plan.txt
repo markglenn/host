@@ -22,8 +22,11 @@ Themes and widgets
 
 Apps from the store
    - Choose their variables, port and folders when installing them, and later
-   - Those that keep their own files in a folder, such as Immich, only let you pick
-     it when installing them, as the files stay where they are
+   - Those that keep their own files in a folder, such as Immich, let you pick it
+     when installing them. Moving it later copies the files, and keeps the old ones
+   - Popular ones with several containers, such as Immich, Nextcloud and
+     Paperless-ngx
+   - Offer the widget of an app on its page, once it is installed
    - Made for Host, from a repository of their own that is downloaded daily, with
      a copy in each release
    - Those of LinuxServer.io
@@ -55,25 +58,19 @@ Backups
 
 NEXT
 
-1. A stronger catalog
-   - Popular apps that need several containers, such as Nextcloud. Immich and
-     Paperless-ngx are there
-   - Move the files of an app to another folder after it was installed
-   - Offer the widget of an app when it is installed
-
-2. Update notices for every app
+1. Update notices for every app
    - Ask the registry whether there is a newer image, for apps of a Compose file
      and adopted ones. The store already knows this for its own
    - Compare what the tag is now with the image that is used, also for "latest"
    - Only ask once in a while, as registries limit this
    - Show the release notes before an update
 
-3. Install from a link
+2. Install from a link
    - A link to a Compose file, with the same checks as a pasted one
    - App stores of others, added by link. They can be like host-catalog, which
      is only the default one
 
-4. Alerts
+3. Alerts
    - Send a message when an app crashes or turns unhealthy
    - Through ntfy or a webhook first, and email later
    - Send one when it works again, and don't repeat the same alert
@@ -82,37 +79,37 @@ NEXT
 
 LATER
 
-5. Addresses such as kavita.home.lan, with automatic HTTPS
+4. Addresses such as kavita.home.lan, with automatic HTTPS
    - Open apps without a port number to remember
 
-6. Turn a container without Compose into a Compose app
+5. Turn a container without Compose into a Compose app
    - Write a Compose file from its settings, to check before anything changes
    - Its ports and other settings can then be changed, as Docker can't do that
      for a container that exists
    - Warn about data that is in the container and not in a volume
    - Keep the old container until the new one runs
 
-7. Usage history
+6. Usage history
    - Store CPU and memory use, for the machine and for each app
    - Graphs over a day, a week and a month
    - Delete old measurements, so the database stays small
 
-8. Terminal
+7. Terminal
    - Open a shell for users that have "nologin" as theirs, such as www-data
    - Keep a session when the connection drops, and return to it
 
-9. Several users
+8. Several users
    - Separate accounts, and which apps each of them can use
    - Only worth it together with permissions, as access to Host is access to
      the whole server
 
-10. Upkeep
+9. Upkeep
    - Move to Phoenix 1.8, Gettext 1.0 and the latest LiveDashboard
 
 
 LAST
 
-11. More backups, if they stay at all
+10. More backups, if they stay at all
    - Decide first whether Host keeps backups, or leaves them to other tools.
      Updates and edits can't bring data back without them
    - Backups of adopted apps, also before they are changed. Restoring has to
@@ -120,13 +117,13 @@ LAST
    - Choose where backups are stored, and how many to keep
    - Back up on a schedule, and to another disk or machine
 
-12. Login
+11. Login
    - One admin account, with a password that is set on the first visit
    - Cover the pages, the LiveView connections and the terminal socket
    - Limit how often a password can be tried
    - Log out, and log out everywhere
 
-13. Release (v0.1.0)
+12. Release (v0.1.0)
    - Run mix host.catalog, to include the current apps
    - Try the image on a NAS, such as Synology, Unraid or TrueNAS
    - Offer their usual folders by themselves, such as /volume1. For now they
@@ -156,13 +153,13 @@ Apps
    - Move everything to a new server in one go
 
 Monitoring
-   - Predict when the disk is full (see 7)
+   - Predict when the disk is full (see 6)
    - Search the logs of all apps
    - A timeline of what changed, and when
 
 Access and security
    - Access from outside, through Tailscale or WireGuard
-   - Passkeys and two-factor login (see 12)
+   - Passkeys and two-factor login (see 11)
    - Warn about known security holes in the images of apps
 
 Further out

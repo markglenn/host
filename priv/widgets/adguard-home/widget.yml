@@ -2,6 +2,7 @@ id: adguard-home
 name: AdGuard Home
 description: How many requests AdGuard Home has blocked.
 size: small
+apps: [adguard-home, adguardhome]
 
 settings:
   - id: url

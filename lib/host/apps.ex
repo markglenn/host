@@ -14,6 +14,7 @@ defmodule Host.Apps do
 
   alias Host.Apps.Adopted
   alias Host.Apps.App
+  alias Host.Apps.Archive
   alias Host.Apps.Backup
   alias Host.Apps.Catalog
   alias Host.Apps.Compose
@@ -557,8 +558,8 @@ defmodule Host.Apps do
   @doc """
   Changes the connected folders of an installed app, which restarts it.
 
-  Those with the app's own files can't be changed, as the files would stay in the
-  old place, and the app would look empty.
+  Those with the app's own files need `move_folder/3`, as the files would stay in
+  the old place, and the app would look empty.
   """
   @spec connect_folders(App.id(), Mounts.t()) :: :ok | {:error, :busy | :not_found | String.t()}
   def connect_folders(id, mounts) do
@@ -567,6 +568,83 @@ defmodule Host.Apps do
          :ok <- validate_data_folders(app, connected_folders(app), mounts) do
       progress = %{action: :connect, step: :restarting, percent: nil}
       Operation.start(id, progress, fn _report -> run_connect(app, mounts) end)
+    end
+  end
+
+  @doc """
+  Moves an app's own files to another folder in the background. They come from the
+  folder that is connected now, or from their volume.
+
+  The app is stopped while they are copied, and goes on with the old ones when
+  something fails. Those are never deleted: a folder belongs to the user, and for
+  a volume there is `delete_old_volume/2`.
+  """
+  @spec move_folder(App.id(), String.t(), Path.t()) ::
+          :ok | {:error, :busy | :not_found | String.t()}
+  def move_folder(id, target, path) do
+    with %App{} = app <- find(list_installed(), id) || {:error, :not_found},
+         true <- target in data_paths(app) || {:error, "#{app.name} has no files in #{target}"},
+         {:ok, to} <- Folders.validate(path),
+         from = connected_folders(app)[target],
+         :ok <- validate_move(from, to) do
+      progress = %{action: :move, step: :stopping, percent: nil}
+
+      Operation.start(id, progress, fn report ->
+        run_move(app, target, from, to, &report.(Map.merge(progress, &1)))
+      end)
+    end
+  end
+
+  defp validate_move(from, to) do
+    cond do
+      from == to ->
+        {:error, "The files are already in #{to}"}
+
+      # It would be copied into itself
+      from != nil and Machine.relative(to, from) != nil ->
+        {:error, "#{to} is inside the folder that the files are in now"}
+
+      not Folders.empty?(to) ->
+        {:error, "#{to} isn't empty. Pick an empty folder, so no files get mixed up"}
+
+      true ->
+        :ok
+    end
+  end
+
+  @doc """
+  The volumes that still have the files of an app from before a folder was used
+  instead, by the folder in the app.
+  """
+  @spec old_volumes(App.t()) :: %{String.t() => String.t()}
+  def old_volumes(app) do
+    with [_ | _] = paths <- app |> connected_data() |> Map.keys(),
+         {:ok, volumes} <- Client.list_volumes(project(app)) do
+      names = Map.new(volumes, &{&1["Labels"]["com.docker.compose.volume"], &1["Name"]})
+
+      for {path, volume} <- app.id |> compose_path() |> File.read!() |> Mounts.replaced(),
+          path in paths,
+          name = names[volume],
+          into: %{},
+          do: {path, name}
+    else
+      _ -> %{}
+    end
+  end
+
+  @doc """
+  Deletes what is left in Docker of files that were moved to a folder. Docker
+  refuses it for a volume that a container has.
+  """
+  @spec delete_old_volume(App.id(), String.t()) ::
+          :ok | {:error, :busy | :not_found | String.t()}
+  def delete_old_volume(id, target) do
+    app = find(list_installed(), id)
+
+    cond do
+      is_map_key(list_operations(), id) -> {:error, :busy}
+      name = app && old_volumes(app)[target] -> Client.delete_volume(name)
+      true -> {:error, :not_found}
     end
   end
 
@@ -631,7 +709,7 @@ defmodule Host.Apps do
   defp validate_data_folders(app, connected, mounts) do
     case Enum.find(data_paths(app), &(connected[&1] != mounts[&1])) do
       nil -> :ok
-      path -> {:error, "#{path} of #{app.name} can only be picked when installing it"}
+      path -> {:error, "#{path} of #{app.name} can only be changed by moving its files"}
     end
   end
 
@@ -781,6 +859,16 @@ defmodule Host.Apps do
   @spec resume_interrupted() :: :ok
   def resume_interrupted do
     Adopted.resume_interrupted()
+
+    # The Compose file has the old place until everything was copied
+    for path <- Path.wildcard(moving_path("*"), match_dot: true) do
+      ".moving-" <> id = Path.basename(path)
+      Logger.warning("Host was stopped while it moved the files of #{id}")
+
+      Operation.start(id, %{action: :move, step: :starting, percent: nil}, fn _report ->
+        with :ok <- compose(id, read_variables(id), up_args(true)), do: File.rm(path)
+      end)
+    end
 
     Enum.each(Backup.list_interrupted(), fn
       {id, {:backup, running?}} ->
@@ -1109,6 +1197,78 @@ defmodule Host.Apps do
     end
   end
 
+  defp run_move(%{id: id} = app, target, from, to, report) do
+    previous = File.read!(compose_path(id))
+    variables = read_variables(id)
+
+    with {:ok, running?} <- running?(id),
+         {:ok, image} <- Archive.image(app_dir(id)),
+         {:ok, source} <- move_source(id, previous, target, from) do
+      # To start it again if Host is stopped in the meantime
+      if running?, do: File.touch!(moving_path(id))
+
+      moved =
+        rescue_errors(fn ->
+          report.(%{step: :stopping})
+
+          with :ok <- if(running?, do: stop(id, variables), else: :ok),
+               copying = &report.(%{step: :copying, bytes: &1}),
+               :ok <- Archive.copy(id, image, source, to, copying),
+               # Such as with the button on another page
+               {:ok, false} <- running?(id) do
+            report.(%{step: :restarting})
+            mounts = previous |> Mounts.connected() |> Map.put(target, to)
+            File.write!(compose_path(id), Mounts.connect(previous, app.folders, mounts))
+
+            with :ok <- compose(id, variables, up_args(running?)),
+                 do: if(running?, do: check_started(app, variables), else: :ok)
+          else
+            {:ok, true} -> {:error, "#{app.name} was started while its files were copied"}
+            {:error, message} -> {:error, message}
+          end
+        end)
+
+      with {:error, message} <- moved do
+        File.write!(compose_path(id), previous)
+        back = compose(id, variables, up_args(running?))
+        File.rm(moving_path(id))
+        {:error, move_error(app, message, to, back)}
+      else
+        :ok ->
+          File.rm(moving_path(id))
+          :ok
+      end
+    end
+  end
+
+  defp move_source(_id, _compose, _target, from) when from != nil, do: {:ok, Archive.folder(from)}
+
+  defp move_source(id, compose, target, nil) do
+    volume = Mounts.volume_at(compose, target)
+
+    with {:ok, volumes} <- Client.list_volumes(project(id)) do
+      case Enum.find(volumes, &(&1["Labels"]["com.docker.compose.volume"] == volume)) do
+        nil -> {:error, "Docker has no files for #{target}"}
+        %{"Name" => name} -> {:ok, Archive.volume(name)}
+      end
+    end
+  end
+
+  defp move_error(app, message, to, back) do
+    copied =
+      if Folders.empty?(to),
+        do: "",
+        else: " What was copied is still in #{to}, and can be deleted."
+
+    case back do
+      :ok ->
+        "#{message}\n\n#{app.name} still uses its files in the old place.#{copied}"
+
+      {:error, other} ->
+        "#{message}\n\nIts files are still in the old place, but #{app.name} didn't start again: #{other}#{copied}"
+    end
+  end
+
   defp run_install(app, mounts, progress, report) do
     path = app_dir(app.id)
 
@@ -1342,6 +1502,8 @@ defmodule Host.Apps do
   defp kept_path(id), do: Path.join(config(:data_dir), ".kept-" <> id)
 
   defp kept_folders_path(id), do: Path.join(config(:data_dir), ".folders-" <> id)
+
+  defp moving_path(id), do: Path.join(config(:data_dir), ".moving-" <> id)
 
   defp read_kept(id), do: read_env_file(kept_path(id))
 

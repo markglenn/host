@@ -11,7 +11,7 @@ defmodule Host.Widgets.Definition do
   alias Host.Widgets.Script
 
   @enforce_keys [:id, :name, :description, :size, :settings, :url, :every, :show]
-  defstruct @enforce_keys ++ [headers: [], basic_auth: nil, script: nil]
+  defstruct @enforce_keys ++ [apps: [], headers: [], basic_auth: nil, script: nil]
 
   @type setting :: %{
           id: String.t(),
@@ -37,6 +37,7 @@ defmodule Host.Widgets.Definition do
           name: String.t(),
           description: String.t(),
           size: :small | :wide,
+          apps: [String.t()],
           settings: [setting()],
           url: String.t(),
           headers: [{String.t(), String.t()}],
@@ -113,7 +114,7 @@ defmodule Host.Widgets.Definition do
   end
 
   defp parse!(manifest, script) do
-    known!(manifest, ~w(id name description size settings fetch show), "the widget")
+    known!(manifest, ~w(id name description size apps settings fetch show), "the widget")
     fetch = manifest["fetch"]
     known!(fetch, ~w(url headers basic_auth script every), "fetch")
     settings = settings!(manifest["settings"] || [])
@@ -123,6 +124,7 @@ defmodule Host.Widgets.Definition do
       name: text!(manifest["name"], "name"),
       description: text!(manifest["description"], "description"),
       size: one_of!(manifest["size"], %{"small" => :small, "wide" => :wide}, "size"),
+      apps: apps!(manifest["apps"] || []),
       settings: settings,
       url: url!(fetch["url"], settings),
       headers: headers!(fetch["headers"] || %{}, settings),
@@ -132,6 +134,9 @@ defmodule Host.Widgets.Definition do
       show: show!(manifest["show"])
     }
   end
+
+  defp apps!(apps) when is_list(apps), do: Enum.map(apps, &id!(&1, "an app"))
+  defp apps!(_apps), do: invalid("apps must be a list")
 
   defp settings!(settings) when is_list(settings) do
     settings = Enum.map(settings, &setting!/1)

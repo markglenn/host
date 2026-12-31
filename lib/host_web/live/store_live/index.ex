@@ -11,7 +11,10 @@ defmodule HostWeb.StoreLive.Index do
   alias Host.Apps.Catalog
   alias Host.Apps.Environment
   alias Host.Containers.Container
+  alias Host.Home
+  alias Host.Widgets
   alias HostWeb.ContainerLive.Actions
+  alias HostWeb.HomeLive.WidgetForm
 
   @impl true
   def mount(_params, _session, socket) do
@@ -36,6 +39,11 @@ defmodule HostWeb.StoreLive.Index do
        port: "",
        env: %{},
        picking: nil,
+       moving: nil,
+       old_volumes: %{},
+       widgets: [],
+       widget: nil,
+       widget_added: nil,
        search: "",
        category: "web",
        source: "all",
@@ -53,12 +61,15 @@ defmodule HostWeb.StoreLive.Index do
         selected_id: params["id"],
         confirm_uninstall: false,
         confirm_restore: nil,
-        show_password: false
+        show_password: false,
+        widget: nil,
+        widget_added: nil
       )
 
     if params["id"] && is_nil(selected(socket.assigns)),
       do: {:noreply, push_patch(socket, to: ~p"/store")},
-      else: {:noreply, socket |> load_mounts() |> load_backups() |> load_changed()}
+      else:
+        {:noreply, socket |> load_mounts() |> load_backups() |> load_changed() |> load_widgets()}
   end
 
   @impl true
@@ -126,6 +137,30 @@ defmodule HostWeb.StoreLive.Index do
     {:noreply,
      socket |> clear_error(id) |> put_result(id, Apps.connect_folders(id, socket.assigns.mounts))}
   end
+
+  def handle_event("cancel-move", _params, socket), do: {:noreply, assign(socket, :moving, nil)}
+
+  def handle_event("move-folder", %{"id" => id}, %{assigns: %{moving: {target, path}}} = socket) do
+    {:noreply,
+     socket
+     |> clear_error(id)
+     |> assign(:moving, nil)
+     |> put_result(id, Apps.move_folder(id, target, path))}
+  end
+
+  # It was clicked twice
+  def handle_event("move-folder", _params, socket), do: {:noreply, socket}
+
+  def handle_event("delete-old-volume", %{"id" => id, "target" => target}, socket) do
+    result = Apps.delete_old_volume(id, target)
+    {:noreply, socket |> clear_error(id) |> put_result(id, result) |> load_old_volumes()}
+  end
+
+  def handle_event("add-widget", %{"kind" => kind}, socket),
+    do: {:noreply, assign(socket, :widget, kind)}
+
+  def handle_event("close-widget-form", _params, socket),
+    do: {:noreply, assign(socket, :widget, nil)}
 
   def handle_event("confirm-uninstall", _params, socket),
     do: {:noreply, assign(socket, :confirm_uninstall, true)}
@@ -202,6 +237,7 @@ defmodule HostWeb.StoreLive.Index do
       |> load_backups()
       |> Actions.load()
       |> load_changed()
+      |> load_widgets()
 
     case result do
       :ok ->
@@ -212,8 +248,18 @@ defmodule HostWeb.StoreLive.Index do
     end
   end
 
+  def handle_info({:widget_saved, id}, socket) do
+    Home.add(id)
+    {:noreply, socket |> assign(widget: nil, widget_added: Widgets.get(id)) |> load_widgets()}
+  end
+
+  # The app's own files have to go along, which is only done after asking
   def handle_info({:folder_picked, target, path}, socket) do
-    {:noreply, socket |> assign(:picking, nil) |> update(:mounts, &Map.put(&1, target, path))}
+    app = socket.assigns.installed[socket.assigns.selected_id]
+
+    if app && Enum.any?(app.folders, &(&1.path == target and &1.data)),
+      do: {:noreply, assign(socket, picking: nil, moving: {target, path})},
+      else: pick_folder(socket, target, path)
   end
 
   def handle_info(:catalog_changed, socket), do: {:noreply, load_apps(socket)}
@@ -222,6 +268,9 @@ defmodule HostWeb.StoreLive.Index do
 
   def handle_info({:container_status_update, {id, status}}, socket),
     do: {:noreply, Actions.put_status(socket, id, status)}
+
+  defp pick_folder(socket, target, path),
+    do: {:noreply, socket |> assign(:picking, nil) |> update(:mounts, &Map.put(&1, target, path))}
 
   defp load_apps(socket) do
     installed = Apps.list_installed()
@@ -294,8 +343,22 @@ defmodule HostWeb.StoreLive.Index do
       mounts: connected(socket.assigns),
       port: (app && Apps.port(app)) || "",
       env: if(app, do: Apps.values(app), else: %{}),
-      picking: nil
+      picking: nil,
+      moving: nil
     )
+    |> load_old_volumes()
+  end
+
+  # Only for a page that is open, as Docker is asked for them
+  defp load_old_volumes(socket) do
+    app = connected?(socket) && socket.assigns.installed[socket.assigns.selected_id]
+    assign(socket, :old_volumes, if(app, do: Apps.old_volumes(app), else: %{}))
+  end
+
+  defp load_widgets(socket) do
+    app = selected(socket.assigns)
+    there? = app && (app.source == :adopted or is_map_key(socket.assigns.installed, app.id))
+    assign(socket, :widgets, if(there?, do: Widgets.for_app(app.id), else: []))
   end
 
   defp connected(%{installed: installed, selected_id: id}) do
@@ -304,6 +367,12 @@ defmodule HostWeb.StoreLive.Index do
       # Data that was kept is only of use with the files that belong to it
       else: Map.filter(Apps.kept_folders(id || ""), fn {_target, path} -> path end)
   end
+
+  # Where Host can reach an app, as far as it is known
+  defp app_address(container, host), do: container && app_url(container, host)
+
+  defp moving_to({target, path}, target), do: path
+  defp moving_to(_moving, _target), do: nil
 
   defp kept_message(nil),
     do: "Docker still has its files from before. With a folder, the app would start without them."
@@ -370,6 +439,8 @@ defmodule HostWeb.StoreLive.Index do
         changed={@changed}
         container={container(@containers, @selected)}
         host={@host}
+        widgets={@widgets}
+        widget_added={@widget_added}
       />
 
       <.details
@@ -381,13 +452,26 @@ defmodule HostWeb.StoreLive.Index do
         error={@errors[@selected.id]}
         container={container(@containers, @selected)}
         host={@host}
+        widgets={@widgets}
+        widget_added={@widget_added}
         confirm_uninstall={@confirm_uninstall}
         confirm_restore={@confirm_restore}
         backups={@backups}
         show_password={@show_password}
         mounts={@mounts}
+        moving={@moving}
+        old_volumes={@old_volumes}
         port={@port}
         env={@env}
+      />
+
+      <.live_component
+        :if={@selected && @widget}
+        module={WidgetForm}
+        id="widget-form"
+        instance={nil}
+        kind={@widget}
+        url={app_address(container(@containers, @selected), @host)}
       />
 
       <.live_component
@@ -524,6 +608,8 @@ defmodule HostWeb.StoreLive.Index do
   attr :changed, :any, required: true, doc: "the result of `Adopted.list_changed/1`"
   attr :container, :any, required: true
   attr :host, :string, required: true
+  attr :widgets, :list, required: true, doc: "those that can be offered"
+  attr :widget_added, :any, required: true
 
   # An app that Host didn't install. Its files are somewhere else.
   defp adopted(assigns) do
@@ -604,7 +690,41 @@ defmodule HostWeb.StoreLive.Index do
       </.button>
     </section>
 
+    <.widget_offer :if={!@operation} app={@app} widgets={@widgets} added={@widget_added} />
+
     <p class="max-w-[70ch] text-soft">Host can't make backups of adopted apps yet.</p>
+    """
+  end
+
+  attr :app, Apps.App, required: true
+  attr :widgets, :list, required: true
+  attr :added, :any, required: true
+
+  defp widget_offer(assigns) do
+    ~H"""
+    <section :if={@widgets != [] or @added} id="widgets" class="card px-5 py-4">
+      <h2 class="font-semibold">{@app.name} on your home screen</h2>
+      <p :if={@added} role="status" class="mt-1">
+        {@added.title} is on your <.link navigate={~p"/"} class="underline">home screen</.link>.
+      </p>
+      <ul :if={@widgets != []} class="mt-2 divide-y divide-ink/10">
+        <li :for={widget <- @widgets} class="flex flex-wrap items-center gap-x-5 gap-y-1 py-2">
+          <div class="min-w-0 flex-[1_1_300px]">
+            <p class="font-medium">{widget.name}</p>
+            <p class="text-sm text-soft">{widget.description}</p>
+          </div>
+          <.button
+            type="button"
+            variant="secondary"
+            phx-click="add-widget"
+            phx-value-kind={widget.id}
+            aria-label={"Add the widget #{widget.name}"}
+          >
+            Add widget
+          </.button>
+        </li>
+      </ul>
+    </section>
     """
   end
 
@@ -642,11 +762,15 @@ defmodule HostWeb.StoreLive.Index do
   attr :error, :any, required: true
   attr :container, :any, required: true
   attr :host, :string, required: true
+  attr :widgets, :list, required: true, doc: "those that can be offered"
+  attr :widget_added, :any, required: true
   attr :confirm_uninstall, :boolean, required: true
   attr :confirm_restore, :string, required: true
   attr :backups, :list, required: true
   attr :show_password, :boolean, required: true
   attr :mounts, :map, required: true
+  attr :moving, :any, required: true, doc: "the folder in the app, and where its files will go"
+  attr :old_volumes, :map, required: true
   attr :port, :string, required: true, doc: "as it is filled in"
   attr :env, :map, required: true, doc: "as it is filled in"
 
@@ -839,6 +963,7 @@ defmodule HostWeb.StoreLive.Index do
     </section>
 
     <p :if={@app.note} class="card px-5 py-4">{@app.note}</p>
+    <.widget_offer :if={!@operation} app={@app} widgets={@widgets} added={@widget_added} />
     <section
       :if={@usable? && (@installed || @app).source != :compose}
       id="port"
@@ -911,9 +1036,9 @@ defmodule HostWeb.StoreLive.Index do
           ]}>
             {@mounts[target] || if folder.data, do: "Kept by Docker", else: "Not connected"}
           </span>
-          <span :if={!@operation && !(folder.data && @installed)} class="flex gap-2">
+          <span :if={!@operation} class="flex gap-2">
             <.button
-              :if={@mounts[target]}
+              :if={@mounts[target] && !(folder.data && @installed)}
               type="button"
               variant="secondary"
               phx-click="remove-folder"
@@ -927,19 +1052,62 @@ defmodule HostWeb.StoreLive.Index do
               variant="secondary"
               phx-click="pick-folder"
               phx-value-target={target}
-              aria-label={"Pick a folder for #{target}"}
+              aria-label={
+                if folder.data && @installed,
+                  do: "Move the files of #{target}",
+                  else: "Pick a folder for #{target}"
+              }
             >
-              {if @mounts[target], do: "Change", else: "Pick"}
+              {cond do
+                folder.data && @installed -> "Move"
+                @mounts[target] -> "Change"
+                true -> "Pick"
+              end}
             </.button>
           </span>
           <div class="w-full max-w-[70ch] text-sm text-soft">
             <p :if={folder.description}>{folder.description}</p>
             <p :if={folder.data && !@installed}>
-              Leave it to Docker, or pick a folder now. This can't be changed after installing.
+              Leave it to Docker, or pick a folder. You can still move the files to a folder later.
             </p>
-            <p :if={folder.data && @installed}>
-              This can only be picked when installing, as the files stay where they are.
-            </p>
+            <div
+              :if={path = !@operation && moving_to(@moving, target)}
+              id="confirm-move"
+              class="my-2 rounded-xl border border-ink/20 px-4 py-3 text-base text-ink"
+            >
+              <p class="font-medium [overflow-wrap:anywhere]">
+                Move the files of {@app.name} to {path}?
+              </p>
+              <p class="mt-1 text-soft">
+                Host copies them, so there must be enough space for both. {@app.name} is stopped in the
+                meantime, which can take long for many files. The old ones stay in {@mounts[target] ||
+                  "Docker"} until you delete them. The new folder gets the same owner as the old one.
+              </p>
+              <div class="mt-3 flex flex-wrap gap-2">
+                <.button type="button" phx-click="move-folder" phx-value-id={@app.id}>
+                  Stop and move
+                </.button>
+                <.button type="button" variant="secondary" phx-click="cancel-move">Cancel</.button>
+              </div>
+            </div>
+            <div
+              :if={@old_volumes[target] && !@operation}
+              class="mt-1 flex flex-wrap items-center gap-x-5 gap-y-1 text-ink"
+            >
+              <p class="min-w-0 flex-[1_1_300px]">
+                Docker still has the files from before this folder was used. They take up space, also in backups.
+              </p>
+              <.button
+                type="button"
+                variant="secondary"
+                phx-click="delete-old-volume"
+                phx-value-id={@app.id}
+                phx-value-target={target}
+                data-confirm={"Delete the old files in Docker? Check first that #{@app.name} has everything in #{@mounts[target]}."}
+              >
+                Delete old files
+              </.button>
+            </div>
             <p :if={!@installed && folder.data && is_map_key(@kept_folders, target)} class="text-ink">
               {kept_message(@kept_folders[target])}
             </p>
@@ -1255,6 +1423,7 @@ defmodule HostWeb.StoreLive.Index do
   def progress_text(%{step: :restarting}), do: "Restarting…"
   def progress_text(%{step: :stopping}), do: "Stopping…"
   def progress_text(%{step: :saving, bytes: bytes}), do: "Backing up… #{format_bytes(bytes)}"
+  def progress_text(%{step: :copying, bytes: bytes}), do: "Copying… #{format_bytes(bytes)}"
   def progress_text(%{step: :checking}), do: "Checking the backup…"
   def progress_text(%{step: :restoring, percent: percent}), do: "Restoring… #{percent}%"
   def progress_text(%{step: :removing}), do: "Uninstalling…"

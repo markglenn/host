@@ -2,6 +2,7 @@ id: immich
 name: Immich
 description: How many photos Immich has, and the space they take.
 size: small
+apps: [immich]
 
 settings:
   - id: url

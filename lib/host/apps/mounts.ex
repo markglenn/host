@@ -17,8 +17,8 @@ defmodule Host.Apps.Mounts do
   @type t :: %{String.t() => Path.t()}
 
   @typedoc """
-  A folder in an app. One with `data` has the app's own files. It can only be
-  picked when installing the app, as the files stay where they are.
+  A folder in an app. One with `data` has the app's own files, which have to be
+  moved along when another folder is picked after installing it.
   """
   @type folder :: %{
           path: String.t(),
@@ -122,6 +122,26 @@ defmodule Host.Apps.Mounts do
       _ ->
         %{}
     end
+  end
+
+  @doc """
+  The volume that the server has for a path, by its name in the file.
+  """
+  @spec volume_at(String.t(), String.t()) :: String.t() | nil
+  def volume_at(text, path) do
+    mounts = YamlElixir.read_from_string!(text)["services"]["server"]["volumes"] || []
+    mount = Enum.find(mounts, &(target(&1) == path and not bind?(&1)))
+    mount && source(mount)
+  end
+
+  @doc """
+  The volumes that connected folders replaced, by the folder in the app.
+  """
+  @spec replaced(String.t()) :: %{String.t() => String.t()}
+  def replaced(text) do
+    for {path, mount} when mount != nil <- YamlElixir.read_from_string!(text)[@original] || %{},
+        into: %{},
+        do: {path, source(mount)}
   end
 
   defp bind(source, folder) do

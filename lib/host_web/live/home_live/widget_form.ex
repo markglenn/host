@@ -1,7 +1,8 @@
 defmodule HostWeb.HomeLive.WidgetForm do
   @moduledoc """
   A dialog to add a widget that gets its data from somewhere else, or to change
-  one, when it gets the `instance`.
+  one, when it gets the `instance`. With a `kind` it is only for that one, and `url`
+  is what to fill in as its address.
 
   Sends `{:widget_saved, id}` or `{:widget_deleted, id}` to the page, which gets a
   `close-widget-form` event when the dialog is closed.
@@ -17,9 +18,16 @@ defmodule HostWeb.HomeLive.WidgetForm do
 
   def update(%{instance: instance} = assigns, socket) do
     socket =
-      assign(socket, id: assigns.id, instance: instance, definitions: Widgets.definitions())
+      assign(socket,
+        id: assigns.id,
+        instance: instance,
+        definitions: Widgets.definitions(),
+        kind: assigns[:kind],
+        url: assigns[:url]
+      )
 
-    {:ok, open(socket, instance && Widgets.definition(instance.kind))}
+    kind = if instance, do: instance.kind, else: assigns[:kind]
+    {:ok, open(socket, kind && Widgets.definition(kind))}
   end
 
   defp open(socket, definition) do
@@ -29,7 +37,8 @@ defmodule HostWeb.HomeLive.WidgetForm do
     values =
       for setting <- (definition && definition.settings) || [], into: %{} do
         saved = instance && setting.type != :secret && instance.settings[setting.id]
-        {setting.id, saved || List.first(setting.options) || ""}
+        url = setting.type == :url && socket.assigns.url
+        {setting.id, saved || url || List.first(setting.options) || ""}
       end
 
     socket
@@ -257,7 +266,7 @@ defmodule HostWeb.HomeLive.WidgetForm do
               end}
             </.button>
             <.button
-              :if={!@instance}
+              :if={!@instance && !@kind}
               type="button"
               variant="secondary"
               phx-click="back"

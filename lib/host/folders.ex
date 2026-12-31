@@ -237,6 +237,16 @@ defmodule Host.Folders do
   end
 
   @doc """
+  Whether a folder has nothing in it, also no hidden files.
+  """
+  @spec empty?(Path.t()) :: boolean()
+  def empty?(path) do
+    with {:ok, local} <- Machine.local(path),
+         do: File.ls(local) == {:ok, []},
+         else: (:error -> false)
+  end
+
+  @doc """
   Creates a folder.
   """
   @spec create(Path.t(), String.t()) :: {:ok, Path.t()} | {:error, String.t()}

@@ -2,6 +2,7 @@ id: pi-hole
 name: Pi-hole
 description: How many requests Pi-hole has blocked. Needs version 6 or later.
 size: small
+apps: [pi-hole, pihole]
 
 settings:
   - id: url

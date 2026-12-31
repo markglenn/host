@@ -194,7 +194,7 @@ defmodule HostWeb.StoreLiveTest do
     refute has_element?(view, "#folders", Path.join(root, "Shows"))
   end
 
-  test "picks the folder for an app's own files only when installing", %{conn: conn} do
+  test "picks the folder for an app's own files, and moves them later", %{conn: conn} do
     [root] = Application.fetch_env!(:host, Host.Folders)[:roots]
     photos = Path.join(root, "Photos")
     File.mkdir_p!(photos)
@@ -216,12 +216,63 @@ defmodule HostWeb.StoreLiveTest do
     refute has_element?(view, ~s(button[aria-label="Disconnect /data"]))
     assert has_element?(view, ~s(button[aria-label="Pick a folder for /extra"]))
 
+    # Nothing happens before it is confirmed
+    other = Path.join(root, "Other")
+    File.mkdir_p!(other)
+    view |> element(~s(button[aria-label="Move the files of /data"])) |> render_click()
+    view |> element("#folder-picker button", "Back") |> render_click()
+    view |> element("#folder-picker button", "Other") |> render_click()
+    view |> element("#folder-picker button", "Use this folder") |> render_click()
+    assert has_element?(view, "#confirm-move", other)
+    refute has_element?(view, "button", "Save and restart The photo app")
+    view |> element("#confirm-move button", "Cancel") |> render_click()
+    refute has_element?(view, "#confirm-move")
+
+    send(view.pid, {:folder_picked, "/data", other})
+    File.write!(Path.join(other, "file"), "")
+    view |> element("#confirm-move button", "Stop and move") |> render_click()
+    assert render(view) =~ "Pick an empty folder"
+
     # It is there again for the data that was kept
     view |> element("button", "Uninstall") |> render_click()
     view |> element("button", "Uninstall and keep data") |> render_click()
     assert_receive {:app_finished, "photos", :uninstall, :ok}, 5_000
     assert has_element?(view, "#folders", "Its files from before are in #{photos}")
     assert has_element?(view, ~s(button[aria-label="Disconnect /data"]))
+  end
+
+  test "offers the widget of an app that is installed", %{conn: conn} do
+    dir = Application.fetch_env!(:host, Apps)[:data_dir] <> "-widgets"
+    source = Application.app_dir(:host, "priv/widgets/immich")
+    File.mkdir_p!(dir)
+    File.cp_r!(source, Path.join(dir, "immich"))
+    file = Path.join(dir, "immich/widget.yml")
+    File.write!(file, String.replace(File.read!(file), "apps: [immich]", "apps: [working]"))
+    Application.put_env(:host, :widgets_dir, dir)
+
+    on_exit(fn ->
+      Application.delete_env(:host, :widgets_dir)
+      File.rm_rf!(dir)
+    end)
+
+    {:ok, view, _html} = live(conn, ~p"/store/working")
+    refute has_element?(view, "#widgets")
+    view |> element("button", "Install") |> render_click()
+    assert_receive {:app_finished, "working", :install, :ok}, 5_000
+
+    view |> element("#widgets button", "Add widget") |> render_click()
+    refute has_element?(view, "#widget-form button", "Back")
+
+    # Nothing answers there
+    settings = %{settings: %{url: "http://127.0.0.1:1"}, secret: %{key: "key"}}
+    view |> form("#widget-form-form", settings) |> render_submit()
+    render_async(view)
+    view |> form("#widget-form-form") |> render_submit()
+
+    assert has_element?(view, "#widgets", "Immich is on your home screen")
+    refute has_element?(view, "#widgets button", "Add widget")
+    [widget] = Host.Widgets.list()
+    assert widget.id in Host.Home.layout().side
   end
 
   test "updates apps", %{conn: conn} do
