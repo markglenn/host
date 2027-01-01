@@ -32,7 +32,7 @@ Apps from the store
    - Those of LinuxServer.io
 
 Apps from a Compose file, which Host keeps like one of the store
-   - Install by pasting a file. Host shows the images, ports, folders and
+   - Install by pasting a file, or with a link to it. Host shows the images, ports, folders and
      variables first, and warns about control of the machine
    - Pick other folders and ports than those in the file
    - Edit the file, its variables, folders and ports, and go back to the old ones
@@ -74,10 +74,8 @@ Backups
 
 NEXT
 
-1. Install from a link
-   - A link to a Compose file, with the same checks as a pasted one
-   - App stores of others, added by link. They can be like host-catalog, which
-     is only the default one
+1. App stores of others
+   - Added by link. They can be like host-catalog, which is only the default one
 
 2. Alerts
    - Send a message when an app crashes or turns unhealthy

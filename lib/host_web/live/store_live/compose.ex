@@ -1,7 +1,7 @@
 defmodule HostWeb.StoreLive.Compose do
   @moduledoc """
-  Installs an app from a Compose file that the user pastes, or changes one that
-  was installed like that.
+  Installs an app from a Compose file that the user pastes or has a link to, or
+  changes one that was installed like that.
 
   The file is checked first, to show what it does and to ask for its variables.
   Changing anything means that it has to be checked again.
@@ -10,6 +10,7 @@ defmodule HostWeb.StoreLive.Compose do
 
   alias Host.Apps
   alias Host.Apps.ComposeFile
+  alias Host.Apps.ComposeLink
 
   @impl true
   def mount(params, _session, socket) do
@@ -21,6 +22,10 @@ defmodule HostWeb.StoreLive.Compose do
         page_title: "Add an app",
         # The installed app that is changed
         app: nil,
+        link: "",
+        link_error: nil,
+        fetching: false,
+        fetched: false,
         form: %{"name" => "", "logo" => "", "text" => "", "env_variables" => ""},
         # What was filled in, also for variables that the file doesn't use anymore
         values: Apps.suggested_variables(),
@@ -97,6 +102,16 @@ defmodule HostWeb.StoreLive.Compose do
   @impl true
   def handle_event("change", params, socket), do: {:noreply, change(socket, params)}
 
+  def handle_event("fetch", %{"link" => link}, %{assigns: %{fetching: false}} = socket) do
+    {:noreply,
+     socket
+     |> assign(link: link, link_error: nil, fetching: true, fetched: false)
+     |> start_async(:fetch, fn -> ComposeLink.fetch(link) end)}
+  end
+
+  # It was clicked twice
+  def handle_event("fetch", _params, socket), do: {:noreply, socket}
+
   def handle_event("check", params, socket) do
     socket = change(socket, params)
     {:noreply, check(socket, attrs(socket.assigns))}
@@ -151,6 +166,29 @@ defmodule HostWeb.StoreLive.Compose do
   end
 
   def handle_event("set-ports", _params, socket), do: {:noreply, socket}
+
+  @impl true
+  def handle_async(:fetch, {:ok, {:ok, file}}, %{assigns: %{installing: nil}} = socket) do
+    name = socket.assigns.form["name"]
+    name = if String.trim(name) == "", do: file.name, else: name
+
+    # What was picked is for the folders and ports of another file
+    socket =
+      socket
+      |> assign(fetching: false, fetched: true, folders: %{}, ports: %{})
+      |> change(%{"text" => file.text, "name" => name})
+
+    {:noreply, if(name == "", do: socket, else: check(socket, attrs(socket.assigns)))}
+  end
+
+  def handle_async(:fetch, {:ok, {:error, message}}, socket),
+    do: {:noreply, assign(socket, fetching: false, link_error: message)}
+
+  def handle_async(:fetch, {:exit, _reason}, socket),
+    do: {:noreply, assign(socket, fetching: false, link_error: "The file couldn't be downloaded")}
+
+  # The app is already being installed
+  def handle_async(:fetch, _result, socket), do: {:noreply, assign(socket, :fetching, false)}
 
   @impl true
   def handle_info({:folder_picked, key, path}, socket) do
@@ -247,10 +285,42 @@ defmodule HostWeb.StoreLive.Compose do
           goes back to it if the app doesn't start. Picking another folder doesn't move the data that is already there.
         </p>
         <p :if={!@app} class="mt-1 max-w-[70ch] text-soft">
-          Many projects have a Compose file in their instructions. Paste it here, and Host shows what
-          it does before it installs anything.
+          Many projects have a Compose file in their instructions. Use a link to it or paste it, and
+          Host shows what it does before it installs anything.
         </p>
       </div>
+
+      <form :if={!@app && !@installing} id="link-form" phx-submit="fetch" autocomplete="off">
+        <.field
+          id="compose-link"
+          label="Link to a Compose file (optional)"
+          help="The page of the file on GitHub works too, and often that of the project."
+        >
+          <div class="flex flex-wrap gap-2">
+            <input
+              type="text"
+              id="compose-link"
+              name="link"
+              value={@link}
+              placeholder="https://"
+              inputmode="url"
+              spellcheck="false"
+              autocapitalize="off"
+              required
+              class={[input_class(), "min-w-0 flex-[1_1_300px]"]}
+            />
+            <.button type="submit" variant="secondary" disabled={@fetching}>
+              {if @fetching, do: "Getting it…", else: "Get the file"}
+            </.button>
+          </div>
+        </.field>
+        <p :if={@link_error} role="alert" class="mt-2 text-warn [overflow-wrap:anywhere]">
+          {@link_error}
+        </p>
+        <p :if={@fetched} role="status" class="mt-2">
+          Host has the file. Below it, you can see what it does or still needs.
+        </p>
+      </form>
 
       <form
         id="compose-form"

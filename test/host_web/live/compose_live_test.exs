@@ -59,6 +59,30 @@ defmodule HostWeb.ComposeLiveTest do
     assert has_element?(view, "button", "Back up now")
   end
 
+  test "gets the file from a link, and checks it", %{conn: conn} do
+    url =
+      Host.FakeService.start(fn
+        %{request_path: "/shop/compose.yml"} -> {200, "services: {web: {image: linked}}"}
+        _ -> {404, ""}
+      end)
+
+    {:ok, view, _html} = live(conn, ~p"/store/new")
+    view |> form("#link-form", %{link: url <> "/gone.yml"}) |> render_submit()
+    render_async(view)
+    assert has_element?(view, "#link-form [role=alert]", "nothing at that link")
+    refute has_element?(view, "#review")
+
+    view |> form("#link-form", %{link: url <> "/shop/compose.yml"}) |> render_submit()
+    render_async(view)
+    refute has_element?(view, "#link-form [role=alert]")
+    assert has_element?(view, "#link-form [role=status]", "Host has the file")
+    assert view |> element("#compose-text") |> render() =~ "image: linked"
+    assert view |> element("#compose-name") |> render() =~ ~s(value="Shop")
+    # As if it was pasted
+    assert has_element?(view, "#warnings", "full control")
+    assert has_element?(view, "button", "Install anyway")
+  end
+
   test "edits an installed app", %{conn: conn, dir: dir} do
     attrs = %{
       name: "Shop",
