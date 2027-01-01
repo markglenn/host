@@ -10,6 +10,8 @@ import ClockHook from "./hooks/clock"
 import HomeAreaHook from "./hooks/home_area"
 import HomeAppsHook from "./hooks/home_apps"
 import LocalTimeHook from "./hooks/local_time"
+import PasskeyHook from "./hooks/passkey"
+import { setUpPasskeyLogin } from "./passkeys"
 
 // Establish Phoenix Socket and LiveView configuration.
 import { Socket } from "phoenix"
@@ -38,7 +40,8 @@ let liveSocket = new LiveSocket("/live", Socket, {
     ClockHook,
     HomeAreaHook,
     HomeAppsHook,
-    LocalTimeHook
+    LocalTimeHook,
+    PasskeyHook
   }
 });
 
@@ -57,6 +60,8 @@ window.addEventListener("phx:theme", event => {
 
 window.addEventListener("phx:page-loading-start", _info => topbar.show(300));
 window.addEventListener("phx:page-loading-stop", _info => topbar.hide());
+
+setUpPasskeyLogin(csrfToken ?? "");
 
 // connect if there are any LiveViews on the page
 liveSocket.connect();

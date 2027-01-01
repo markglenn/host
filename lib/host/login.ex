@@ -1,6 +1,6 @@
 defmodule Host.Login do
   @moduledoc """
-  The password of Host, and the browsers that are logged in with it.
+  The password of Host, and the browsers that are logged in with it or with a passkey.
 
   A login is in the database, so it survives a restart of Host. The browser has a
   random token, and the database only the hash of it, which is the id of the login.
@@ -10,6 +10,7 @@ defmodule Host.Login do
   import Ecto.Query
 
   alias Host.Login.Attempts
+  alias Host.Login.Passkey
   alias Host.Repo
   alias Host.Settings
 
@@ -22,6 +23,8 @@ defmodule Host.Login do
   @primary_key {:id, :string, autogenerate: false}
   schema "logins" do
     field :used_at, :utc_datetime
+    # Of the passkey that it was made with, if it was
+    field :passkey_id, :string
   end
 
   @spec password?() :: boolean()
@@ -50,6 +53,37 @@ defmodule Host.Login do
   def log_in(password, visitor) do
     with :ok <- check(password, visitor), do: {:ok, create()}
   end
+
+  @doc """
+  Gives the token for a new login with a passkey, from the answer of the browser to
+  `Host.Login.Passkey.request/1`.
+  """
+  @spec log_in_with_passkey(map(), term()) :: {:ok, String.t()} | {:error, String.t()}
+  def log_in_with_passkey(response, key) do
+    with {:ok, id} <- Passkey.verify(response, key), do: {:ok, create(id)}
+  end
+
+  @doc """
+  Removes a passkey, and logs out the browsers that used it, but not the one with this
+  login.
+  """
+  @spec remove_passkey(String.t(), String.t()) :: :ok
+  def remove_passkey(id, login_id) do
+    Repo.delete_all(where(Passkey, id: ^id))
+    delete(where(__MODULE__, [login], login.passkey_id == ^id and login.id != ^login_id))
+  end
+
+  @doc """
+  The passkey that the browser with this login used, if it did.
+  """
+  @spec passkey_id(String.t()) :: String.t() | nil
+  def passkey_id(id), do: Repo.one(from l in __MODULE__, where: l.id == ^id, select: l.passkey_id)
+
+  @doc """
+  Asks a browser with this login for the password again.
+  """
+  @spec confirm(String.t(), String.t()) :: :ok | {:error, String.t()}
+  def confirm(id, password), do: check(password, id)
 
   @doc """
   Changes the password, and logs out every browser but the one with this login.
@@ -104,7 +138,7 @@ defmodule Host.Login do
   def topic(id), do: "login:" <> id
 
   @doc """
-  Removes the password when there is a file `reset-password` next to the database, for
+  Removes the password and passkeys when there is a file `reset-password` next to the database, for
   who forgot it. Runs when Host starts, before it can be opened.
   """
   @spec reset_on_request(Path.t()) :: :ignore
@@ -114,6 +148,7 @@ defmodule Host.Login do
       :ok ->
         Repo.delete_all(where(Settings, key: @setting))
         Repo.delete_all(__MODULE__)
+        Repo.delete_all(Passkey)
         IO.puts("The password of Host was removed. Open Host to choose a new one.")
 
       {:error, :enoent} ->
@@ -135,10 +170,10 @@ defmodule Host.Login do
 
   def child_spec(_opts), do: %{id: __MODULE__, start: {__MODULE__, :reset_on_request, []}}
 
-  defp create do
+  defp create(passkey_id \\ nil) do
     token = Base.url_encode64(:crypto.strong_rand_bytes(32), padding: false)
     Repo.delete_all(where(__MODULE__, [login], login.used_at <= ^oldest()))
-    Repo.insert!(%__MODULE__{id: id(token), used_at: now()})
+    Repo.insert!(%__MODULE__{id: id(token), used_at: now(), passkey_id: passkey_id})
     token
   end
 

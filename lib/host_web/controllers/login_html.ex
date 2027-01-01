@@ -44,6 +44,14 @@ defmodule HostWeb.LoginHTML do
           <p :if={@error} role="alert" class="text-warn">{@error}</p>
           <.button type="submit">{if @set_up, do: "Save and log in", else: "Log in"}</.button>
         </.form>
+        <%!-- Shown by assets/js/passkeys.ts when the browser has them --%>
+        <.form :if={@passkey} for={%{}} id="passkey-login" action={~p"/login"} hidden>
+          <input type="hidden" name="passkey" />
+          <.button type="submit" variant="secondary" class="w-full">
+            <.icon name="hero-finger-print" class="h-5 w-5" /> Use a passkey
+          </.button>
+          <p role="alert" class="mt-3 text-warn empty:hidden"></p>
+        </.form>
       </main>
     </div>
     """

@@ -62,7 +62,14 @@ config :logger, :console,
 config :phoenix, :json_library, Jason
 
 # These stay out of the logs, also when they are part of a longer name
-config :phoenix, :filter_parameters, ["password", "secret", "token", "variables", "text"]
+config :phoenix, :filter_parameters, [
+  "password",
+  "passkey",
+  "secret",
+  "token",
+  "variables",
+  "text"
+]
 
 config :tesla, :adapter, {Tesla.Adapter.Finch, name: Host.Finch}
 

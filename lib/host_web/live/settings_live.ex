@@ -41,6 +41,7 @@ defmodule HostWeb.SettingsLive do
         {:noreply,
          socket
          |> assign(section: id, page_title: "#{name} · Settings", error: nil, origin: origin(uri))
+         |> assign(:passkey_origin, HostWeb.Origin.for_passkeys(URI.parse(uri)))
          |> load(id)}
 
       nil ->
@@ -470,10 +471,17 @@ defmodule HostWeb.SettingsLive do
       </div>
       <p :if={@error} role="alert" class="text-warn">{@error}</p>
       <p :if={!@error && @password_changes > 0} role="status">
-        The password is changed, and your other browsers are logged out.
+        The password is changed, and your other browsers are logged out. Passkeys still work, so
+        remove those that you don't know.
       </p>
       <.button type="submit" class="self-start">Change password</.button>
     </form>
+    <.live_component
+      module={HostWeb.PasskeySettings}
+      id="passkey-settings"
+      login_id={@login_id}
+      origin={@passkey_origin}
+    />
     <div class="mt-5 flex flex-wrap gap-x-6 gap-y-2">
       <.link href={~p"/login"} method="delete" class="inline-flex min-h-[44px] items-center underline">
         Log out

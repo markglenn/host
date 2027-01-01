@@ -15,6 +15,7 @@ defmodule Host.Application do
         {Ecto.Migrator, repos: [Host.Repo], skip: is_nil(System.get_env("RELEASE_NAME"))},
         Host.Login,
         Host.Login.Attempts,
+        Host.Login.Challenges,
         {DNSCluster, query: Application.get_env(:host, :dns_cluster_query) || :ignore},
         {Phoenix.PubSub, name: Host.PubSub},
         # Start the Finch HTTP client for sending emails

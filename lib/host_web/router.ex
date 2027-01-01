@@ -25,6 +25,7 @@ defmodule HostWeb.Router do
     get "/login", LoginController, :show
     post "/login", LoginController, :create
     delete "/login", LoginController, :delete
+    post "/login/passkey", LoginController, :passkey
   end
 
   scope "/", HostWeb do

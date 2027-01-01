@@ -89,6 +89,8 @@ Login
    - Browsers stay logged in when Host restarts, until 90 days without a visit
    - Limits how often a visitor can try a password
    - Log out, and log out everywhere
+   - Passkeys in place of the password, with HTTPS. There are no users, so each one
+     is another key to the same door
 
 
 NEXT
@@ -180,7 +182,7 @@ Access and security
    - HTTPS with a certificate that you already have
    - An alert when the certificate can't be renewed
    - Access from outside, through Tailscale or WireGuard
-   - Passkeys and two-factor login
+   - Two-factor login, for the password
    - Warn about known security holes in the images of apps
 
 Further out

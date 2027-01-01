@@ -65,7 +65,8 @@ defmodule Host.MixProject do
       {:bandit, "~> 1.2"},
       {:tesla, "~> 1.9"},
       {:yaml_elixir, "~> 2.13"},
-      {:lua, "~> 1.1"}
+      {:lua, "~> 1.1"},
+      {:wax_, "~> 0.7.2"}
     ]
   end
 

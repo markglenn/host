@@ -188,7 +188,9 @@ There is one password, which the first visit chooses. A browser stays logged in 
 
 After 10 wrong passwords, a visitor has to wait for up to 15 minutes.
 
-If you forgot the password, make a file `reset-password` next to the database, and restart Host. The next visit then chooses a new one, so do this when nobody else can get there first:
+With [HTTPS](#https), you can also log in with a passkey, such as the fingerprint or face that unlocks your phone. Add one for each person or device under Settings, *Login*. All of them give the same access as the password. Removing one logs out the other browsers that used it. A passkey only works on the name that it was made on, so after changing the name of Host, log in with the password and add new ones. They also work on `http://localhost:5000`, on the server itself.
+
+If you forgot the password and have no passkey, or want to start over, make a file `reset-password` next to the database, and restart Host. This also removes the passkeys. The next visit then chooses a new password, so do this when nobody else can get there first:
 
 ```sh
 sudo touch /var/lib/host/reset-password
