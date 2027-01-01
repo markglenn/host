@@ -2,13 +2,14 @@ defmodule HostWeb.TerminalSessionChannel do
   use HostWeb, :channel
 
   alias Host.Docker.Client
-  alias Host.Docker.TtyClient
+  alias Host.Terminals
 
   @impl true
-  # Handle joining the shell session topic
-  def join("terminal:shell:" <> _topic, %{"container_id" => container_id} = payload, socket) do
-    case TtyClient.start_link(container_id, size(payload)) do
-      {:ok, tty_client} -> {:ok, assign(socket, tty_client: tty_client)}
+  # Handle joining the shell session topic. After a lost connection, the browser asks
+  # for the shell that it had with `resume`, and doesn't want another one instead.
+  def join("terminal:shell:" <> id, %{"container_id" => container_id} = payload, socket) do
+    case Terminals.open(id, container_id, size(payload), resume: payload["resume"] == true) do
+      {:ok, session} -> {:ok, assign(socket, session: session)}
       {:error, reason} -> {:error, %{reason: reason}}
     end
   end
@@ -21,13 +22,13 @@ defmodule HostWeb.TerminalSessionChannel do
   end
 
   @impl true
-  def handle_in("write", %{"data" => data}, %{assigns: %{tty_client: tty_client}} = socket) do
-    TtyClient.write(tty_client, data)
+  def handle_in("write", %{"data" => data}, %{assigns: %{session: session}} = socket) do
+    Terminals.write(session, data)
     {:noreply, socket}
   end
 
-  def handle_in("resize", payload, %{assigns: %{tty_client: tty_client}} = socket) do
-    if size = size(payload), do: TtyClient.resize(tty_client, size)
+  def handle_in("resize", payload, %{assigns: %{session: session}} = socket) do
+    if size = size(payload), do: Terminals.resize(session, size)
     {:noreply, socket}
   end
 
@@ -39,6 +40,11 @@ defmodule HostWeb.TerminalSessionChannel do
   def handle_info({:terminal_read, data}, socket) do
     # Output can be any bytes, and may split a character, so don't send it as JSON
     push(socket, "read", {:binary, data})
+    {:noreply, socket}
+  end
+
+  def handle_info({:terminal_replay, data}, socket) do
+    push(socket, "replay", {:binary, data})
     {:noreply, socket}
   end
 

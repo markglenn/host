@@ -26,6 +26,7 @@ defmodule Host.Application do
       {Task, &Host.Apps.resume_interrupted/0},
       {Task.Supervisor, name: Host.Widgets.TaskSupervisor},
       Host.Widgets.Poller,
+      Host.Terminals,
       {Host.Docker.EventWatcher, "/var/run/docker.sock"},
       # Start to serve requests, typically the last entry
       HostWeb.Endpoint

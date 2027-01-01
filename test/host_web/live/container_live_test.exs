@@ -249,9 +249,34 @@ defmodule HostWeb.ContainerLiveTest do
       refute has_element?(view, ~s(a[href="/manage/def/shell"]))
     end
 
+    test "keeps the shell in the address of its page", %{conn: conn} do
+      assert {:error, {_, %{to: "/manage/abc/shell?session=" <> session = path}}} =
+               live(conn, ~p"/manage/abc/shell")
+
+      {:ok, view, _html} = live(conn, path)
+      assert has_element?(view, ~s([data-type="shell"][data-topic="#{session}"]))
+    end
+
+    test "lists the open terminals", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/manage")
+      refute has_element?(view, "#terminals")
+
+      # In place of a shell, as this Docker has none
+      info = %{id: "one", container_id: "abc", started_at: DateTime.utc_now(), viewers: 0}
+      {:ok, _} = Registry.register(Host.Terminals.Registry, "one", info)
+      Host.Terminals.broadcast_change()
+
+      assert has_element?(view, "#terminal-one", "web")
+      assert has_element?(view, "#terminal-one", "not open anywhere")
+      assert has_element?(view, ~s(#terminal-one a[href="/manage/abc/shell?session=one"]))
+
+      view |> element("#terminal-one button", "End") |> render_click()
+      assert_receive {:"$gen_cast", :stop}
+    end
+
     test "opens the terminal and logs in their own window", %{conn: conn} do
       for type <- ["shell", "logs"] do
-        {:ok, view, _html} = live(conn, "/manage/abc/#{type}")
+        {:ok, view, _html} = live(conn, "/manage/abc/#{type}?session=one")
         assert has_element?(view, ~s([data-type="#{type}"][data-container-id="abc"]))
       end
     end

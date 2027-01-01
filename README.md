@@ -21,6 +21,8 @@ Open a terminal in a container:
 
 ![A shell in a container](docs/screenshots/terminal.webp)
 
+It keeps running when you reload or close its window, or lose the connection. Go back to it under Manage, also on another device. One that isn't open anywhere ends after a day, or after a minute when nothing was typed in it. Restarting Host ends them all.
+
 Pick a theme:
 
 ![The settings, with the themes to choose from](docs/screenshots/themes.webp)

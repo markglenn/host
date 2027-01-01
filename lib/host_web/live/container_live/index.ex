@@ -8,6 +8,7 @@ defmodule HostWeb.ContainerLive.Index do
   alias Host.Containers
   alias Host.Containers.Container
   alias Host.Machine
+  alias Host.Terminals
   alias HostWeb.ContainerLive.Actions
 
   @refresh_after :timer.seconds(4)
@@ -16,7 +17,10 @@ defmodule HostWeb.ContainerLive.Index do
 
   @impl true
   def mount(_params, _session, socket) do
-    if connected?(socket), do: Actions.subscribe()
+    if connected?(socket) do
+      Actions.subscribe()
+      Terminals.subscribe()
+    end
 
     {:ok,
      socket
@@ -31,7 +35,8 @@ defmodule HostWeb.ContainerLive.Index do
        selected: nil,
        configure: nil,
        log_topic: nil,
-       timer: nil
+       timer: nil,
+       terminals: Terminals.list()
      )
      |> Actions.load()
      |> refresh()}
@@ -63,6 +68,11 @@ defmodule HostWeb.ContainerLive.Index do
   def handle_event("pane", %{"pane" => pane}, socket),
     do: {:noreply, assign(socket, :pane, pane)}
 
+  def handle_event("end-terminal", %{"id" => id}, socket) do
+    :ok = Terminals.stop(id)
+    {:noreply, socket}
+  end
+
   def handle_event(action, %{"id" => id}, socket) when action in ["start", "stop", "restart"] do
     :ok = Actions.run(action, id)
     {:noreply, socket}
@@ -75,6 +85,9 @@ defmodule HostWeb.ContainerLive.Index do
 
   def handle_info({:container_status_update, {id, status}}, socket),
     do: {:noreply, socket |> Actions.put_status(id, status) |> select() |> refresh()}
+
+  def handle_info(:terminals_changed, socket),
+    do: {:noreply, assign(socket, :terminals, Terminals.list())}
 
   def handle_info(:refresh, socket), do: {:noreply, refresh(socket)}
 
@@ -186,6 +199,17 @@ defmodule HostWeb.ContainerLive.Index do
          "Docker can't change the ports of a container. Create it again with other ones to change them."}
     end
   end
+
+  defp terminal_name(terminal, containers) do
+    case Enum.find(containers, &(&1.id == terminal.container_id)) do
+      nil -> String.slice(terminal.container_id, 0, 12)
+      container -> container.name
+    end
+  end
+
+  defp viewers_text(0), do: "not open anywhere"
+  defp viewers_text(1), do: "open in a window"
+  defp viewers_text(count), do: "open in #{count} windows"
 
   # An icon above its name, like in the dock
   defp action_class do

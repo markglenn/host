@@ -52,6 +52,12 @@ let socket = new Socket("/socket", { params: { token } })
 //       end
 //     end
 //
+// Phoenix doesn't connect again after a normal close. But only the other side does
+// that here, such as a proxy or a server that is restarted.
+socket.onClose((event: CloseEvent) => {
+  if (event?.code === 1000) setTimeout(() => socket.disconnect(() => socket.connect()), 1000);
+});
+
 // Finally, connect to the socket:
 socket.connect()
 

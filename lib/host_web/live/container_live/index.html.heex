@@ -28,6 +28,57 @@
     Can't reach Docker. Check that it is running and that Host may use its socket.
   </p>
 
+  <section :if={@terminals != []} id="terminals" class="card px-5 py-4">
+    <h2 class="font-semibold">Open terminals</h2>
+    <p class="mt-1 text-soft">
+      These keep running when you close their window. One that isn't open anywhere ends after a day.
+    </p>
+    <ul class="mt-2 divide-y divide-ink/10">
+      <li
+        :for={terminal <- @terminals}
+        id={"terminal-#{terminal.id}"}
+        class="flex flex-wrap items-center gap-x-5 gap-y-1 py-2"
+      >
+        <div class="min-w-0 flex-[1_1_240px]">
+          <p class="font-medium [overflow-wrap:anywhere]">
+            {terminal_name(terminal, @containers)}
+          </p>
+          <p class="text-sm text-soft">
+            Started <time
+              id={"terminal-time-#{terminal.id}"}
+              phx-hook="LocalTimeHook"
+              phx-update="ignore"
+              datetime={DateTime.to_iso8601(terminal.started_at)}
+            >
+              {Calendar.strftime(terminal.started_at, "%Y-%m-%d %H:%M UTC")}
+            </time>, {viewers_text(
+              terminal.viewers
+            )}
+          </p>
+        </div>
+        <a
+          id={"terminal-open-#{terminal.id}"}
+          href={~p"/manage/#{terminal.container_id}/shell?#{[session: terminal.id]}"}
+          phx-hook="PopoutHook"
+          data-width="800"
+          data-height="600"
+          class={button_class("secondary")}
+        >
+          Open
+        </a>
+        <.button
+          type="button"
+          variant="secondary"
+          phx-click="end-terminal"
+          phx-value-id={terminal.id}
+          data-confirm="End this shell, and what runs in it?"
+        >
+          End
+        </.button>
+      </li>
+    </ul>
+  </section>
+
   <div class="flex flex-wrap items-start gap-5">
     <section aria-label="App list" class="card min-w-0 flex-[999_1_560px] overflow-x-auto">
       <table class="w-full min-w-[720px] text-left">

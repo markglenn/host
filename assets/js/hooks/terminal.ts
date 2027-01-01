@@ -8,6 +8,8 @@ class TerminalHook extends Hook {
   channel?: Channel;
   observer?: ResizeObserver;
   ended = false;
+  replaying = 0;
+  joined = false;
 
   mounted() {
     // An embedded terminal is part of a page, instead of having its own window
@@ -22,6 +24,7 @@ class TerminalHook extends Hook {
       disableStdin: readOnly,
       cursorInactiveStyle: readOnly ? 'none' : 'outline',
       allowTransparency: true,
+      scrollback: readOnly ? 1000 : 5000,
       fontFamily: 'monospace',
       fontSize: 13,
       lineHeight: 1.4,
@@ -45,11 +48,14 @@ class TerminalHook extends Hook {
     });
 
     // Connect to the terminal channel
-    const channel = this.channel = window.userSocket.channel(`terminal:${this.el.dataset.type}:${this.el.dataset.topic}`, {
+    // This is asked again for each time that it reconnects
+    const params = () => ({
       container_id: this.el.dataset.containerId,
       cols: terminal.cols,
-      rows: terminal.rows
+      rows: terminal.rows,
+      resume: this.joined === true
     });
+    const channel = this.channel = window.userSocket.channel(`terminal:${this.el.dataset.type}:${this.el.dataset.topic}`, params);
 
     channel.on("read", (content: ArrayBuffer) => terminal.write(new Uint8Array(content)));
 
@@ -76,10 +82,17 @@ class TerminalHook extends Hook {
   }
 
   startShell(terminal: Terminal, channel: Channel) {
+    const status = this.el.querySelector<HTMLElement>("[data-status]");
     let used = false;
+    this.replaying = 0;
 
     terminal.onData(data => {
+      // Programs ask the terminal questions, which were already answered before
+      if (this.replaying > 0) return;
+
       if (!this.ended) {
+        // Phoenix would send it later, when it may not be expected anymore
+        if (channel.state !== "joined") return;
         used = true;
         channel.push("write", { data });
       } else if (data === "\r") {
@@ -88,7 +101,15 @@ class TerminalHook extends Hook {
     });
 
     terminal.onResize(({ cols, rows }) => {
-      if (!this.ended) channel.push("resize", { cols, rows });
+      if (!this.ended && channel.state === "joined") channel.push("resize", { cols, rows });
+    });
+
+    // All that the shell showed until now. The start clears the terminal, in line
+    // with what is still being written to it.
+    channel.on("replay", (content: ArrayBuffer) => {
+      this.replaying++;
+      terminal.write("\x1bc");
+      terminal.write(new Uint8Array(content), () => this.replaying--);
     });
 
     channel.on("closed", () => {
@@ -98,19 +119,31 @@ class TerminalHook extends Hook {
       if (used) window.close();
     });
 
-    // The shell doesn't survive a lost connection
-    channel.onError(() => this.endShell("Disconnected."));
+    // The shell keeps running, and the channel joins again by itself
+    channel.onError(() => {
+      if (status && this.joined && !this.ended) status.hidden = false;
+    });
 
     channel.join()
-      .receive("error", ({ reason }) => this.endShell(`Could not start a shell: ${reason}`))
-      .receive("timeout", () => this.endShell("Could not start a shell: no response."));
+      .receive("ok", () => {
+        this.joined = true;
+        if (status) status.hidden = true;
+      })
+      .receive("error", ({ reason }) =>
+        this.endShell(this.joined ? `${reason}.` : `Could not start a shell: ${reason}`))
+      .receive("timeout", () => {
+        if (!this.joined) this.endShell("Could not start a shell: no response.");
+      });
   }
 
   endShell(message: string) {
     if (this.ended || !this.terminal) return;
     this.ended = true;
 
-    // Otherwise the channel joins again, which starts another shell
+    const status = this.el.querySelector<HTMLElement>("[data-status]");
+    if (status) status.hidden = true;
+
+    // Otherwise the channel keeps trying to join again
     this.channel?.leave();
 
     // Go back from the screen of a full screen program, such as an editor
