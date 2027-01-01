@@ -64,14 +64,14 @@ defmodule HostWeb.StoreLiveTest do
     File.write!(manifest, String.replace(File.read!(manifest), "id: working", "id: new"))
     Application.put_env(:host, Apps, Keyword.put(config, :catalog_dir, dir))
 
-    view |> element("#refresh button", "Check now") |> render_click()
+    view |> element("#refresh button", "Check for updates") |> render_click()
     assert render_async(view) =~ "were updated"
     assert_receive :catalog_changed
     assert has_element?(view, "#app-new")
 
     # There is no address in the tests
     Application.put_env(:host, Apps, Keyword.delete(config, :catalog_dir))
-    view |> element("#refresh button", "Check now") |> render_click()
+    view |> element("#refresh button", "Check for updates") |> render_click()
     assert render_async(view) =~ "be downloaded"
   end
 

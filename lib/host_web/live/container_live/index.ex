@@ -7,6 +7,7 @@ defmodule HostWeb.ContainerLive.Index do
   alias Host.Apps
   alias Host.Apps.Catalog
   alias Host.Apps.ImageUpdates
+  alias Host.Apps.LinuxServer
   alias Host.Containers
   alias Host.Containers.Container
   alias Host.Machine
@@ -179,6 +180,7 @@ defmodule HostWeb.ContainerLive.Index do
   # Those of an app from the store are in the catalog, and for others the registry of
   # its images has them
   defp check_updates(%{source: :host}), do: Catalog.refresh()
+  defp check_updates(%{source: :linuxserver}), do: LinuxServer.refresh()
   defp check_updates(_app), do: ImageUpdates.check()
 
   defp load_updates(socket),

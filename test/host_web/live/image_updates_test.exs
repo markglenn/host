@@ -30,7 +30,9 @@ defmodule HostWeb.ImageUpdatesTest do
       end)
 
     # What is on this machine
-    {:ok, docker} = Agent.start_link(fn -> %{tag: "latest", digest: "sha256:old"} end)
+    {:ok, docker} =
+      Agent.start_link(fn -> %{tag: "latest", digest: "sha256:old", more: false} end)
+
     repo = String.replace_prefix(url, "http://", "") <> "/shop"
 
     Host.FakeDocker.start(fn
@@ -39,9 +41,9 @@ defmodule HostWeb.ImageUpdatesTest do
 
       "GET", "/containers/json" <> _ ->
         {200,
-         [
+         for id <- if(Agent.get(docker, & &1.more), do: ["abc", "def"], else: ["abc"]) do
            %{
-             "Id" => "abc",
+             "Id" => id,
              "Names" => ["/host-shop-web-1"],
              "Image" => "shop",
              "ImageID" => "sha256:image",
@@ -50,7 +52,11 @@ defmodule HostWeb.ImageUpdatesTest do
              "Ports" => [],
              "Labels" => %{"com.docker.compose.project" => "host-shop"}
            }
-         ]}
+         end}
+
+      "GET", "/containers/def/json" ->
+        {200,
+         %{"Id" => "def", "Image" => "sha256:image", "Config" => %{"Image" => repo <> ":other"}}}
 
       "GET", "/containers/abc/json" ->
         name = "#{repo}:#{Agent.get(docker, & &1.tag)}"
@@ -136,6 +142,43 @@ defmodule HostWeb.ImageUpdatesTest do
 
     for _ <- 1..2, do: assert_receive({:asked, "HEAD", _})
     :ok = ImageUpdates.check(server)
+    refute_received {:asked, _, _}
+  end
+
+  # As by the timer, which waits for a while before the next one
+  defp check_by_itself(server) do
+    send(server, :check)
+    %{task: task} = :sys.get_state(server)
+    ref = Process.monitor(task.pid)
+    assert_receive {:DOWN, ^ref, _, _, _}, 5_000
+    :sys.get_state(server)
+  end
+
+  test "asks for one image at a time by itself", %{server: server, docker: docker} = context do
+    Agent.update(docker, &%{&1 | more: true})
+    %{answers: answers} = check_by_itself(server)
+    assert map_size(answers) == 1
+    assert_received {:asked, "HEAD", first}
+    refute_received {:asked, _, _}
+
+    %{answers: answers} = check_by_itself(server)
+    assert map_size(answers) == 2
+    assert_received {:asked, "HEAD", second}
+    assert first != second
+
+    for {_name, %{"asked" => asked, "next" => next}} <- answers,
+        do: assert((next - asked) in (20 * 3600)..(28 * 3600))
+
+    # That was all for today
+    check_by_itself(server)
+    refute_received {:asked, _, _}
+
+    # Everything waits once the registry has had enough
+    Agent.update(context.registry, &%{&1 | status: 429})
+    :sys.replace_state(server, &%{&1 | answers: %{}})
+    %{answers: answers} = check_by_itself(server)
+    assert [%{"limited" => true}, %{"limited" => true}] = Map.values(answers)
+    assert_received {:asked, "HEAD", _}
     refute_received {:asked, _, _}
   end
 

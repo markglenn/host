@@ -274,7 +274,7 @@ defmodule HostWeb.ContainerLiveTest do
 
       {:ok, view, _html} = live(conn, ~p"/manage")
       refute has_element?(view, "#containers", "Update available")
-      view |> element("#app-update button", "Check now") |> render_click()
+      view |> element("#app-update button", "Check for updates") |> render_click()
       assert render_async(view) =~ "Checked just now"
       assert has_element?(view, "#app-update", "The store has no newer version")
 
@@ -283,7 +283,7 @@ defmodule HostWeb.ContainerLiveTest do
       assert has_element?(view, "#container-abc", "Update available")
       assert has_element?(view, "#app-update", "Version #{newest} is available")
       assert has_element?(view, ~s(#app-update a[href="/store/working"]))
-      refute has_element?(view, "#app-update button")
+      assert has_element?(view, "#app-update button", "Check for updates")
     end
 
     test "has no updates for containers that Host doesn't manage", %{conn: conn} do

@@ -8,8 +8,9 @@ defmodule Host.Apps.ImageUpdates do
   version, such as `1.2.3`, there can be a tag of a newer one. That needs a change
   to the Compose file, which is left to the user.
 
-  Registries limit how often they can be asked, so that is done once a day for each
-  image. The answers are kept on disk. Comparing them with the images that are used
+  Registries limit how often they can be asked, so that is done about once a day for
+  each image. They are asked one image at a time with a pause in between, and at
+  another time each day, so the questions are spread out. The answers are kept on disk. Comparing them with the images that are used
   only needs Docker, and is done again whenever something changed.
   """
   use GenServer
@@ -24,9 +25,13 @@ defmodule Host.Apps.ImageUpdates do
 
   @check_every :timer.hours(1)
   @check_soon :timer.seconds(5)
+  # Between two images of the same registry
+  @pause :timer.seconds(15)
 
   # In seconds
   @ask_after 24 * 60 * 60
+  # Up to this much earlier or later
+  @spread 4 * 60 * 60
   @retry_after 60 * 60
   @limited_after 6 * 60 * 60
   # Also when the user asks for it
@@ -101,11 +106,12 @@ defmodule Host.Apps.ImageUpdates do
 
   def handle_info(:check, state), do: {:noreply, soon(%{state | soon: false})}
 
-  def handle_info({ref, {updates, answers}}, %{task: %{ref: ref}} = state) do
+  def handle_info({ref, {updates, answers, more?}}, %{task: %{ref: ref}} = state) do
     Process.demonitor(ref, [:flush])
     if answers != state.answers, do: write_answers(state.path, answers)
     if updates != state.updates, do: Apps.broadcast(:catalog_changed)
-    {:noreply, checked(%{state | updates: updates, answers: answers})}
+    next = if more?, do: @pause, else: @check_every
+    {:noreply, checked(%{state | updates: updates, answers: answers}, next)}
   end
 
   def handle_info({:DOWN, ref, :process, _pid, reason}, %{task: %{ref: ref}} = state) do
@@ -133,11 +139,11 @@ defmodule Host.Apps.ImageUpdates do
     %{state | task: task}
   end
 
-  defp checked(state) do
+  defp checked(state, next \\ @check_every) do
     for from <- state.waiting, do: GenServer.reply(from, :ok)
     state = %{state | task: nil, waiting: []}
 
-    if state.soon or not config(:image_updates), do: state, else: schedule(state, @check_every)
+    if state.soon or not config(:image_updates), do: state, else: schedule(state, next)
   end
 
   # Not postponed each time, as a container that keeps restarting never stops changing
@@ -160,7 +166,9 @@ defmodule Host.Apps.ImageUpdates do
               do: {app.id, used_images(containers, Apps.project(app))}
 
         refs = for {_id, images} <- apps, image <- images, uniq: true, do: image.name
-        answers = answers |> Map.take(refs) |> ask(refs, at_most)
+        now = System.os_time(:second)
+        answers = answers |> Map.take(refs) |> ask(refs, now, at_most)
+        more? = Enum.any?(refs, &ask?(answers[&1], now, nil))
 
         updates =
           for {id, images} <- apps,
@@ -169,11 +177,11 @@ defmodule Host.Apps.ImageUpdates do
               into: %{},
               do: {id, updates |> Enum.sort_by(& &1.moved, :desc) |> Enum.uniq_by(& &1.image)}
 
-        {updates, answers}
+        {updates, answers, more?}
 
       # Docker is restarting, for example
       {:error, _reason} ->
-        {previous, answers}
+        {previous, answers, false}
     end
   end
 
@@ -231,9 +239,9 @@ defmodule Host.Apps.ImageUpdates do
     end
   end
 
-  # A registry that says it is too much isn't asked for its other images either
-  defp ask(answers, names, at_most) do
-    now = System.os_time(:second)
+  # Only one image of each registry at a time, unless the user waits for it
+  defp ask(answers, names, now, at_most) do
+    count = if at_most, do: :all, else: 1
 
     names
     |> Enum.filter(&ask?(answers[&1], now, at_most))
@@ -243,7 +251,7 @@ defmodule Host.Apps.ImageUpdates do
     end)
     |> Enum.group_by(fn {_name, ref} -> ref.host end)
     |> Task.async_stream(
-      fn {host, images} -> ask_registry(host, images, answers, now) end,
+      fn {host, images} -> ask_registry(host, images, count, answers, now) end,
       timeout: :infinity
     )
     |> Enum.reduce(answers, fn {:ok, new}, answers -> Map.merge(answers, new) end)
@@ -255,9 +263,11 @@ defmodule Host.Apps.ImageUpdates do
   defp ask?(%{"limited" => true} = answer, now, _at_most), do: now >= answer["next"]
   defp ask?(answer, now, at_most), do: now >= answer["asked"] + at_most
 
-  defp ask_registry(host, images, answers, now) do
-    {new, _limited?} =
-      Enum.map_reduce(images, false, fn {name, ref}, limited? ->
+  defp ask_registry(host, images, count, answers, now) do
+    {asked, later} = if count == :all, do: {images, []}, else: Enum.split(images, count)
+
+    {new, limited?} =
+      Enum.map_reduce(asked, false, fn {name, ref}, limited? ->
         result = if limited?, do: {:error, :rate_limited}, else: ask_image(ref)
 
         if result == {:error, :rate_limited} and not limited?,
@@ -266,7 +276,17 @@ defmodule Host.Apps.ImageUpdates do
         {{name, answer(result, answers[name], now)}, result == {:error, :rate_limited}}
       end)
 
-    Map.new(new)
+    # A registry that says it is too much isn't asked for its other images either
+    skipped =
+      if limited?,
+        do:
+          for(
+            {name, _ref} <- later,
+            do: {name, answer({:error, :rate_limited}, answers[name], now)}
+          ),
+        else: []
+
+    Map.new(new ++ skipped)
   end
 
   defp ask_image(ref) do
@@ -288,7 +308,7 @@ defmodule Host.Apps.ImageUpdates do
   end
 
   defp answer({:ok, answer}, _previous, now),
-    do: Map.merge(answer, %{"asked" => now, "next" => now + @ask_after})
+    do: Map.merge(answer, %{"asked" => now, "next" => now + tomorrow()})
 
   # What was known before is still true
   defp answer({:error, reason}, previous, now) do
@@ -296,7 +316,7 @@ defmodule Host.Apps.ImageUpdates do
       case reason do
         :rate_limited -> @limited_after
         :unavailable -> @retry_after
-        :not_found -> @ask_after
+        :not_found -> tomorrow()
       end
 
     Map.merge(
@@ -304,6 +324,8 @@ defmodule Host.Apps.ImageUpdates do
       %{"asked" => now, "next" => now + wait, "limited" => reason == :rate_limited}
     )
   end
+
+  defp tomorrow, do: @ask_after + Enum.random(-@spread..@spread)
 
   defp read_answers(path) do
     with {:ok, json} <- File.read(path),

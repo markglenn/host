@@ -20,6 +20,8 @@ defmodule Host.Apps.LinuxServer do
 
   @refresh_after :timer.hours(24)
   @retry_after :timer.hours(1)
+  # Also when the user asks for it, in seconds
+  @refresh_at_most 10 * 60
 
   @common_env ~w(PUID PGID TZ)
 
@@ -32,6 +34,13 @@ defmodule Host.Apps.LinuxServer do
   @spec list() :: [App.t()]
   def list, do: GenServer.call(__MODULE__, :list)
 
+  @doc """
+  Downloads the list now, instead of once a day, and waits until that is done. One
+  that was only just downloaded is used as it is.
+  """
+  @spec refresh() :: :ok | {:error, any()}
+  def refresh, do: GenServer.call(__MODULE__, :refresh, :infinity)
+
   @impl true
   def init(nil) do
     apps =
@@ -42,18 +51,22 @@ defmodule Host.Apps.LinuxServer do
         _ -> []
       end
 
-    if config(:linuxserver_url), do: Process.send_after(self(), :refresh, first_refresh(apps))
+    state = %{apps: apps, task: nil, timer: nil, waiting: []}
 
-    {:ok, %{apps: apps, task: nil}}
+    {:ok, if(config(:linuxserver_url), do: schedule(state, first_refresh(apps)), else: state)}
   end
 
   @impl true
   def handle_call(:list, _from, state), do: {:reply, state.apps, state}
 
+  def handle_call(:refresh, from, state) do
+    if config(:linuxserver_url) == nil or (state.apps != [] and age() < @refresh_at_most),
+      do: {:reply, :ok, state},
+      else: {:noreply, start_fetch(%{state | waiting: [from | state.waiting]})}
+  end
+
   @impl true
-  # Not done in this process, as the store would have to wait for it
-  def handle_info(:refresh, state),
-    do: {:noreply, %{state | task: Task.Supervisor.async_nolink(Apps.TaskSupervisor, &fetch/0)}}
+  def handle_info(:refresh, state), do: {:noreply, start_fetch(state)}
 
   def handle_info({ref, result}, %{task: %{ref: ref}} = state) do
     Process.demonitor(ref, [:flush])
@@ -63,15 +76,30 @@ defmodule Host.Apps.LinuxServer do
   def handle_info({:DOWN, ref, :process, _pid, reason}, %{task: %{ref: ref}} = state),
     do: refreshed({:error, reason}, %{state | task: nil})
 
+  # Not done in this process, as the store would have to wait for it
+  defp start_fetch(%{task: nil} = state),
+    do: %{state | task: Task.Supervisor.async_nolink(Apps.TaskSupervisor, &fetch/0)}
+
+  defp start_fetch(state), do: state
+
+  defp schedule(state, time) do
+    if state.timer, do: Process.cancel_timer(state.timer)
+    %{state | timer: Process.send_after(self(), :refresh, time)}
+  end
+
+  defp reply(state, result) do
+    for from <- state.waiting, do: GenServer.reply(from, result)
+    %{state | waiting: []}
+  end
+
   defp refreshed({:ok, apps}, state) do
-    Process.send_after(self(), :refresh, @refresh_after)
-    {:noreply, %{state | apps: apps}, {:continue, :broadcast}}
+    state = %{state | apps: apps} |> schedule(@refresh_after) |> reply(:ok)
+    {:noreply, state, {:continue, :broadcast}}
   end
 
   defp refreshed({:error, reason}, state) do
     Logger.warning("Failed to refresh the apps of LinuxServer.io: #{inspect(reason)}")
-    Process.send_after(self(), :refresh, @retry_after)
-    {:noreply, state}
+    {:noreply, state |> schedule(@retry_after) |> reply({:error, reason})}
   end
 
   @impl true
@@ -82,10 +110,10 @@ defmodule Host.Apps.LinuxServer do
 
   defp first_refresh([]), do: 0
 
-  defp first_refresh(_apps) do
-    age = System.os_time(:second) - File.stat!(cache_path(), time: :posix).mtime
-    max(@refresh_after - :timer.seconds(age), 0)
-  end
+  defp first_refresh(_apps), do: max(@refresh_after - :timer.seconds(age()), 0)
+
+  # In seconds
+  defp age, do: System.os_time(:second) - File.stat!(cache_path(), time: :posix).mtime
 
   defp fetch do
     # Not kept for the next time, as it can be dead by then

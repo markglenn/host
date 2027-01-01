@@ -293,25 +293,23 @@
                 See it in the store
               </.link>
             </dd>
-            <dd :if={!text} role="status">
-              <%= case check do %>
-                <% :busy -> %>
-                  Looking for updates…
-                <% :failed -> %>
-                  <span class="text-warn">Host couldn't check. The log says why.</span>
-                <% _ -> %>
-                  {up_to_date_text(@app)}
-                  <span :if={check == :done} class="text-soft">Checked just now.</span>
-              <% end %>
-              <%!-- The list of LinuxServer.io is only downloaded once a day --%>
-              <button
-                :if={check != :busy and @app.source != :linuxserver}
+            <dd :if={!text}>{up_to_date_text(@app)}</dd>
+            <dd class="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+              <.button
                 type="button"
+                variant="secondary"
+                class="text-sm"
                 phx-click="check-updates"
-                class="underline"
+                disabled={check == :busy}
               >
-                Check now
-              </button>
+                {if check == :busy, do: "Checking…", else: "Check for updates"}
+              </.button>
+              <span role="status" class="text-sm">
+                <span :if={check == :done} class="text-soft">Checked just now</span>
+                <span :if={check == :failed} class="text-warn">
+                  Host couldn't check. The log says why.
+                </span>
+              </span>
             </dd>
           </div>
           <div :if={@selected.compose_project}>

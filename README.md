@@ -136,7 +136,7 @@ The weather comes from [Open-Meteo](https://open-meteo.com), which is free for n
 
 ## App store
 
-The apps in the store are in [a repository of their own](https://github.com/markglenn/host-catalog), which says how to add one. Host downloads it once a day when it has changed, or when you choose *Check now* at the bottom of the store, so apps can be added and updated without a new version of Host. The last download is kept for when there is no connection. To work on an app, start Host with `CATALOG_PATH` set to your copy of that repository.
+The apps in the store are in [a repository of their own](https://github.com/markglenn/host-catalog), which says how to add one. Host downloads it once a day when it has changed, or when you choose *Check for updates* at the bottom of the store, so apps can be added and updated without a new version of Host. The last download is kept for when there is no connection. To work on an app, start Host with `CATALOG_PATH` set to your copy of that repository.
 
 With Claude Code, `/add-app paperless-ngx` makes the definition of an app, or updates it, in a copy of that repository in `../host-catalog`. It looks up the official Compose file, tries the app with Docker, and takes screenshots. Look at the result before you merge it.
 
@@ -170,7 +170,7 @@ Host runs a copy of the file with the variables filled in. You can pick another 
 
 Updating or saving a file downloads the newest images and restarts what changed. Host goes back to the old files and images when a container stops within a few seconds. Images that you build yourself aren't updated, and Host can't make backups of adopted apps yet. When Host runs in a container, it needs access to the folder of the app, and may write there to edit its files.
 
-Host looks once a day for newer images of these apps and of those from your own Compose file, and the store says when there is one. For that it asks the registry of each image, such as Docker Hub, without downloading anything. A tag such as `latest` or `18` can be for a newer image now, which *Update* downloads. For a tag of one version, such as `1.2.3`, Host tells you which newer one there is, and you change the file yourself. Databases are only compared within their major version, as a newer one often can't read the old data. Images of a registry that needs an account are left out.
+Host looks about once a day for newer images of these apps and of those from your own Compose file, and the store says when there is one. For that it asks the registry of each image, such as Docker Hub, without downloading anything. It asks about one image at a time, with a pause in between. Under Manage, *Check for updates* looks right away. A tag such as `latest` or `18` can be for a newer image now, which *Update* downloads. For a tag of one version, such as `1.2.3`, Host tells you which newer one there is, and you change the file yourself. Databases are only compared within their major version, as a newer one often can't read the old data. Images of a registry that needs an account are left out.
 
 ### Backups
 

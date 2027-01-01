@@ -72,7 +72,8 @@ defmodule Host.Docker.Registry do
   def digest(ref) do
     url = "#{base(ref)}/manifests/#{ref.tag}"
 
-    # Only asks for the headers, which Docker Hub doesn't count as a download
+    # Only asks for the headers, which Docker Hub doesn't count as a download:
+    # https://docs.docker.com/docker-hub/usage/pulls/
     with {:ok, response, _token} <- request(:head, url, nil) do
       case header(response, "docker-content-digest") do
         nil -> {:error, :unavailable}

@@ -11,6 +11,7 @@ defmodule HostWeb.StoreLive.Index do
   alias Host.Apps.Catalog
   alias Host.Apps.Environment
   alias Host.Apps.ImageUpdates
+  alias Host.Apps.LinuxServer
   alias Host.Containers.Container
   alias Host.Home
   alias Host.Widgets
@@ -302,6 +303,8 @@ defmodule HostWeb.StoreLive.Index do
 
   defp refresh do
     result = Catalog.refresh()
+    # Logs it when this fails
+    LinuxServer.refresh()
     ImageUpdates.check()
     result
   end
@@ -625,7 +628,7 @@ defmodule HostWeb.StoreLive.Index do
             phx-click="refresh-catalog"
             class="min-h-[44px] font-medium underline"
           >
-            Check now
+            Check for updates
           </button>
         </p>
       </div>
