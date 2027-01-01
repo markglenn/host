@@ -19,6 +19,7 @@ defmodule HostWeb.ContainerLive.Index do
   def mount(_params, _session, socket) do
     if connected?(socket) do
       Actions.subscribe()
+      Apps.subscribe()
       Terminals.subscribe()
     end
 
@@ -30,6 +31,9 @@ defmodule HostWeb.ContainerLive.Index do
        terminals: length(Terminals.list()),
        filter: "all",
        collapsed: MapSet.new(),
+       operations: Apps.list_operations(),
+       # Why starting or stopping a whole app failed
+       errors: %{},
        pane: "details",
        stats: %{},
        selected_id: nil,
@@ -73,6 +77,30 @@ defmodule HostWeb.ContainerLive.Index do
     {:noreply, socket}
   end
 
+  def handle_event(action, %{"project" => project}, socket)
+      when action in ["start-project", "stop-project"] do
+    group = Enum.find(socket.assigns.groups, &(&1.project == project))
+
+    cond do
+      # It was removed
+      group == nil ->
+        {:noreply, socket}
+
+      # There would be nothing left to start it again with
+      action == "stop-project" and own?(group) ->
+        {:noreply, socket}
+
+      true ->
+        action = if action == "start-project", do: :start, else: :stop
+        socket = update(socket, :errors, &Map.delete(&1, group.operation_id))
+
+        case Apps.change_project(action, project) do
+          :ok -> {:noreply, socket}
+          {:error, message} -> {:noreply, put_error(socket, group.operation_id, message)}
+        end
+    end
+  end
+
   @impl true
   # Docker was reconnected, so status updates may have been missed
   def handle_info(:containers_refresh, socket),
@@ -83,6 +111,24 @@ defmodule HostWeb.ContainerLive.Index do
 
   def handle_info(:terminals_changed, socket),
     do: {:noreply, assign(socket, :terminals, length(Terminals.list()))}
+
+  def handle_info({:app_progress, id, progress}, socket),
+    do: {:noreply, update(socket, :operations, &Map.put(&1, id, progress))}
+
+  def handle_info({:app_finished, id, action, result}, socket) do
+    socket = socket |> update(:operations, &Map.delete(&1, id)) |> Actions.load() |> select()
+
+    case result do
+      {:error, message} when action in [:start, :stop] ->
+        {:noreply, put_error(socket, id, message)}
+
+      # The store shows what went wrong with the others
+      _ ->
+        {:noreply, socket}
+    end
+  end
+
+  def handle_info(:catalog_changed, socket), do: {:noreply, select(socket)}
 
   def handle_info(:refresh, socket), do: {:noreply, refresh(socket)}
 
@@ -150,7 +196,7 @@ defmodule HostWeb.ContainerLive.Index do
 
   # The containers of a Compose project together, unless it only has one
   defp group(containers) do
-    names = Map.new(Apps.list_installed() ++ Apps.list_adopted(), &{Apps.project(&1), &1.name})
+    apps = Map.new(Apps.list_installed() ++ Apps.list_adopted(), &{Apps.project(&1), &1})
 
     containers
     |> Enum.group_by(&(&1.compose_project || {:none, &1.id}))
@@ -161,7 +207,8 @@ defmodule HostWeb.ContainerLive.Index do
       {project, containers} ->
         %{
           project: project,
-          name: names[project] || project,
+          operation_id: Apps.operation_id(apps[project], project),
+          name: if(app = apps[project], do: app.name, else: project),
           containers: Enum.sort_by(containers, &String.downcase(Container.service_name(&1)))
         }
     end)
@@ -193,6 +240,18 @@ defmodule HostWeb.ContainerLive.Index do
         {:note,
          "Docker can't change the ports of a container. Create it again with other ones to change them."}
     end
+  end
+
+  defp put_error(socket, id, message), do: update(socket, :errors, &Map.put(&1, id, message))
+
+  defp own?(group), do: Enum.any?(group.containers, &Machine.own_container?(&1.id))
+
+  # Some containers are only for a moment, such as to prepare a database. So an app
+  # can be running without all of them.
+  defp project_action(group) do
+    if Enum.all?(group.containers, &(Container.state(&1) == :stopped)),
+      do: "start",
+      else: "stop"
   end
 
   # An icon above its name, like in the dock

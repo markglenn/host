@@ -25,7 +25,9 @@ defmodule Host.Apps.Operation do
             | :access
             | :configure
             | :backup
-            | :restore,
+            | :restore
+            | :start
+            | :stop,
           step:
             :preparing
             | :downloading

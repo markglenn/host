@@ -13,7 +13,7 @@ Install apps from the store:
 
 ![The store, with a list of apps to install](docs/screenshots/store.webp)
 
-Start, stop and restart containers, and read their logs:
+Start, stop and restart containers, and read their logs. An app with several containers, such as one with a database, is started and stopped as a whole, in the right order:
 
 ![The list of apps, with the logs of the selected one](docs/screenshots/manage.webp)
 

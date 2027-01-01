@@ -83,6 +83,39 @@ defmodule Host.Apps do
   defdelegate list_operations, to: Operation, as: :list
 
   @doc """
+  What the operations of a Compose project are listed under, which doesn't have to
+  be of an app that Host manages.
+  """
+  @spec operation_id(App.t() | nil, String.t()) :: String.t()
+  def operation_id(%App{id: id}, _project), do: id
+  # No app can have a colon in its id
+  def operation_id(nil, project), do: "project:" <> project
+
+  @doc """
+  Starts or stops all containers of a Compose project, in the background.
+
+  Compose does this in the right order, such as a database before what needs it. It
+  knows that from the containers, so the files of the project aren't needed.
+  """
+  @spec change_project(:start | :stop, String.t()) :: :ok | {:error, String.t()}
+  def change_project(action, project) when action in [:start, :stop] do
+    app = Enum.find(list_installed() ++ list_adopted(), &(project(&1) == project))
+    step = if action == :start, do: :starting, else: :stopping
+
+    # Compose would use a file that it finds in its folder, or in those above it
+    command = %{cd: "/", options: ["--project-name", project]}
+
+    case Operation.start(
+           operation_id(app, project),
+           %{action: action, step: step, percent: nil},
+           fn _report -> Compose.exec(command, %{}, [to_string(action)]) end
+         ) do
+      :ok -> :ok
+      {:error, :busy} -> {:error, "Something is already being done with this app"}
+    end
+  end
+
+  @doc """
   The name of the app's Compose project, prefixed to stay clear of others.
   """
   @spec project(App.id() | App.t()) :: String.t()

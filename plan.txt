@@ -52,6 +52,9 @@ Update notices for every app
    - Shows newer versions than the one in the file, with a link to what's new.
      Changing the file is left to the user
 
+Start and stop a whole app on Manage
+   - In the order that Compose uses, so an app finds its database
+
 Terminals in containers
    - They keep running without a browser, and any page can go back to them
    - Forgotten ones end after a day
@@ -71,16 +74,12 @@ Backups
 
 NEXT
 
-1. Start and stop a whole app on Manage
-   - A button on the row of a group, such as Grimmory with its database
-   - Start and stop in the order that Compose uses, so an app finds its database
-
-2. Install from a link
+1. Install from a link
    - A link to a Compose file, with the same checks as a pasted one
    - App stores of others, added by link. They can be like host-catalog, which
      is only the default one
 
-3. Alerts
+2. Alerts
    - Send a message when an app crashes or turns unhealthy
    - Through ntfy or a webhook first, and email later
    - Send one when it works again, and don't repeat the same alert
@@ -89,33 +88,33 @@ NEXT
 
 LATER
 
-4. Addresses such as kavita.home.lan, with automatic HTTPS
+3. Addresses such as kavita.home.lan, with automatic HTTPS
    - Open apps without a port number to remember
 
-5. Turn a container without Compose into a Compose app
+4. Turn a container without Compose into a Compose app
    - Write a Compose file from its settings, to check before anything changes
    - Its ports and other settings can then be changed, as Docker can't do that
      for a container that exists
    - Warn about data that is in the container and not in a volume
    - Keep the old container until the new one runs
 
-6. Usage history
+5. Usage history
    - Store CPU and memory use, for the machine and for each app
    - Graphs over a day, a week and a month
    - Delete old measurements, so the database stays small
 
-7. Several users
+6. Several users
    - Separate accounts, and which apps each of them can use
    - Only worth it together with permissions, as access to Host is access to
      the whole server
 
-8. Upkeep
+7. Upkeep
    - Move to Phoenix 1.8, Gettext 1.0 and the latest LiveDashboard
 
 
 LAST
 
-9. More backups, if they stay at all
+8. More backups, if they stay at all
    - Decide first whether Host keeps backups, or leaves them to other tools.
      Updates and edits can't bring data back without them
    - Backups of adopted apps, also before they are changed. Restoring has to
@@ -123,13 +122,13 @@ LAST
    - Choose where backups are stored, and how many to keep
    - Back up on a schedule, and to another disk or machine
 
-10. Login
+9. Login
    - One admin account, with a password that is set on the first visit
    - Cover the pages, the LiveView connections and the terminal socket
    - Limit how often a password can be tried
    - Log out, and log out everywhere
 
-11. Release (v0.1.0)
+10. Release (v0.1.0)
    - Run mix host.catalog, to include the current apps
    - Try the image on a NAS, such as Synology, Unraid or TrueNAS
    - Offer their usual folders by themselves, such as /volume1. For now they
@@ -159,7 +158,7 @@ Apps
    - Move everything to a new server in one go
 
 Monitoring
-   - Predict when the disk is full (see 6)
+   - Predict when the disk is full (see 5)
    - Search the logs of all apps
    - A timeline of what changed, and when
 
@@ -169,7 +168,7 @@ Terminal, which is rarely used
 
 Access and security
    - Access from outside, through Tailscale or WireGuard
-   - Passkeys and two-factor login (see 10)
+   - Passkeys and two-factor login (see 9)
    - Warn about known security holes in the images of apps
 
 Further out

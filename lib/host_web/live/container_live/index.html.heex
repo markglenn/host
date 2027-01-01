@@ -57,7 +57,7 @@
           </tr>
           <%= for group <- @groups, shown = filter(group.containers, @filter), shown != [] do %>
             <tr :if={group.project} id={"project-#{group.project}"} class="bg-ink/[.04]">
-              <th scope="colgroup" colspan="6" class="p-0 font-normal">
+              <th scope="colgroup" colspan="5" class="p-0 font-normal">
                 <button
                   type="button"
                   phx-click="toggle-project"
@@ -79,7 +79,26 @@
                     {problems_text(problems(group))}
                   </span>
                 </button>
+                <p
+                  :if={error = @errors[group.operation_id]}
+                  role="alert"
+                  class="px-5 pb-3 text-sm text-warn [overflow-wrap:anywhere]"
+                >
+                  {error}
+                </p>
               </th>
+              <td class="py-2 pl-2 pr-5 text-right">
+                <% action = project_action(group) %>
+                <% operation = @operations[group.operation_id] %>
+                <.start_stop
+                  action={action}
+                  label={operation && HostWeb.StoreLive.Index.progress_text(operation)}
+                  name={group.name}
+                  phx-click={"#{action}-project"}
+                  phx-value-project={group.project}
+                  disabled={operation != nil or (action == "stop" and own?(group))}
+                />
+              </td>
             </tr>
             <tr
               :for={container <- shown}
@@ -124,24 +143,16 @@
               </td>
               <td class="py-2 pl-2 pr-5 text-right">
                 <% action = if Container.state(container) == :stopped, do: "start", else: "stop" %>
-                <.button
-                  type="button"
-                  variant={if action == "start", do: "primary", else: "secondary"}
-                  class="relative z-10 min-w-[92px] text-sm"
+                <.start_stop
+                  action={action}
+                  name={container.name}
                   phx-click={action}
                   phx-value-id={container.id}
                   disabled={
                     Container.state(container) == :busy or
                       (action == "stop" and Machine.own_container?(container.id))
                   }
-                  aria-label={"#{String.capitalize(action)} #{container.name}"}
-                >
-                  <.icon
-                    name={if action == "start", do: "hero-play-mini", else: "hero-stop-mini"}
-                    class="-ml-1 mr-1 h-4 w-4"
-                  />
-                  {String.capitalize(action)}
-                </.button>
+                />
               </td>
             </tr>
           <% end %>

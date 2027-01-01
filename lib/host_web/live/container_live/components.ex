@@ -1,6 +1,8 @@
 defmodule HostWeb.ContainerLive.Components do
   use Phoenix.Component
 
+  import HostWeb.CoreComponents, only: [button: 1, icon: 1]
+
   alias Host.Containers.Container
 
   attr :container, Container, required: true
@@ -91,4 +93,30 @@ defmodule HostWeb.ContainerLive.Components do
 
   def format_bytes(bytes),
     do: "#{:erlang.float_to_binary(bytes / 1_000_000_000_000, decimals: 1)} TB"
+
+  attr :action, :string, required: true, values: ["start", "stop"]
+  attr :name, :string, required: true, doc: "what it starts or stops"
+  attr :label, :string, default: nil, doc: "instead of the action, while something is done"
+  attr :rest, :global, include: ~w(disabled)
+
+  def start_stop(assigns) do
+    ~H"""
+    <.button
+      type="button"
+      variant={if @action == "start", do: "primary", else: "secondary"}
+      class="relative z-10 min-w-[92px] whitespace-nowrap text-sm"
+      aria-label={
+        if @label, do: "#{@name}: #{@label}", else: "#{String.capitalize(@action)} #{@name}"
+      }
+      {@rest}
+    >
+      <.icon
+        :if={!@label}
+        name={if @action == "start", do: "hero-play-mini", else: "hero-stop-mini"}
+        class="-ml-1 mr-1 h-4 w-4"
+      />
+      {@label || String.capitalize(@action)}
+    </.button>
+    """
+  end
 end

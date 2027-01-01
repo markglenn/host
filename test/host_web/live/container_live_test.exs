@@ -124,11 +124,11 @@ defmodule HostWeb.ContainerLiveTest do
     test "can be collapsed", %{conn: conn} do
       {:ok, view, _html} = live(conn, ~p"/manage")
 
-      view |> element("#project-shop button") |> render_click()
+      view |> element("#project-shop button[aria-expanded]") |> render_click()
       assert has_element?(view, ~s(#project-shop [aria-expanded="false"]), "1 needs attention")
       assert row_ids(view) == ~w(container-alone container-blog project-shop)
 
-      view |> element("#project-shop button") |> render_click()
+      view |> element("#project-shop button[aria-expanded]") |> render_click()
       assert has_element?(view, "#container-web")
     end
 
@@ -146,6 +146,72 @@ defmodule HostWeb.ContainerLiveTest do
 
       {:ok, view, _html} = live(conn, ~p"/manage")
       assert has_element?(view, "#project-shop button", "My Shop")
+    end
+
+    # A Compose that waits for a file, and fails when that has text
+    defp start_compose(dir) do
+      File.mkdir_p!(dir)
+      script = Path.join(dir, "compose.sh")
+
+      File.write!(script, """
+      #!/bin/sh
+      echo "$PWD $*" >> #{dir}/calls
+      while [ ! -e #{dir}/done ]; do sleep 0.02; done
+      cat #{dir}/done
+      [ ! -s #{dir}/done ]
+      """)
+
+      File.chmod!(script, 0o755)
+      config = Application.fetch_env!(:host, Host.Apps)
+      Application.put_env(:host, Host.Apps, Keyword.put(config, :compose, [script]))
+      on_exit(fn -> Application.put_env(:host, Host.Apps, config) end)
+      Host.Apps.subscribe()
+    end
+
+    test "are stopped as a whole", %{conn: conn, dir: dir} do
+      start_compose(dir)
+      {:ok, view, _html} = live(conn, ~p"/manage")
+      refute has_element?(view, "#project-shop button", "Start")
+
+      view |> element("#project-shop button", "Stop") |> render_click()
+      assert_receive {:app_progress, "project:shop", _}
+      assert has_element?(view, "#project-shop button[disabled]", "Stopping…")
+
+      # Another page also shows it
+      {:ok, other, _html} = live(conn, ~p"/manage")
+      assert has_element?(other, "#project-shop button[disabled]", "Stopping…")
+
+      File.write!(Path.join(dir, "done"), "")
+      assert_receive {:app_finished, "project:shop", :stop, :ok}, 5_000
+      assert has_element?(view, "#project-shop button:not([disabled])", "Stop")
+      refute has_element?(view, "#project-shop [role=alert]")
+
+      assert File.read!(Path.join(dir, "calls")) ==
+               "/ --progress json --project-name shop stop\n"
+    end
+
+    test "say why they can't be started", %{conn: conn, dir: dir} do
+      start_compose(dir)
+      adopted = %{project: "shop", dir: "/srv", files: ["/srv/compose.yml"], env_files: []}
+      put_app(dir, "my-shop", %{name: "My Shop", source: "adopted", adopted: adopted})
+      {:ok, view, _html} = live(conn, ~p"/manage")
+
+      for id <- ["web", "db"], do: send(view.pid, {:container_status_update, {id, :exited}})
+      File.write!(Path.join(dir, "done"), "the database is unhealthy\n")
+      view |> element("#project-shop button", "Start") |> render_click()
+      assert_receive {:app_finished, "my-shop", :start, {:error, _}}, 5_000
+      assert has_element?(view, "#project-shop [role=alert]", "the database is unhealthy")
+    end
+
+    test "can't be changed while something else is done with them", %{conn: conn, dir: dir} do
+      start_compose(dir)
+      {:ok, view, _html} = live(conn, ~p"/manage")
+      :ok = Host.Apps.change_project(:stop, "shop")
+      assert {:error, "Something" <> _} = Host.Apps.change_project(:start, "shop")
+      assert_receive {:app_progress, "project:shop", _}
+      assert has_element?(view, "#project-shop button[disabled]")
+      File.write!(Path.join(dir, "done"), "")
+      assert_receive {:app_finished, "project:shop", :stop, :ok}, 5_000
     end
   end
 
