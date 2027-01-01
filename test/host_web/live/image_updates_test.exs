@@ -146,6 +146,10 @@ defmodule HostWeb.ImageUpdatesTest do
     refute has_element?(view, "#updates button")
     assert has_element?(view, "#app-shop", "Update available")
 
+    {:ok, view, _html} = live(conn, ~p"/manage")
+    assert has_element?(view, "#container-abc", "Update available")
+    assert has_element?(view, "#app-update", "A newer image is available")
+
     {:ok, view, _html} = live(conn, ~p"/store/shop")
     assert has_element?(view, "#image-updates", "newer image")
     assert has_element?(view, ~s(#update a[href="https://github.com/me/shop/releases"]))

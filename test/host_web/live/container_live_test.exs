@@ -262,6 +262,36 @@ defmodule HostWeb.ContainerLiveTest do
       assert has_element?(view, ~s(a[href="/store/shop/files"]), "Configure")
     end
 
+    test "shows updates of an app", %{conn: conn, dir: dir} do
+      labels = %{
+        "com.docker.compose.project" => "host-working",
+        "com.docker.compose.service" => "web"
+      }
+
+      start_project(labels)
+      newest = Enum.find(Host.Apps.list_catalog(), &(&1.id == "working")).version
+      put_app(dir, "working", %{name: "Working", version: newest})
+
+      {:ok, view, _html} = live(conn, ~p"/manage")
+      refute has_element?(view, "#containers", "Update available")
+      view |> element("#app-update button", "Check now") |> render_click()
+      assert render_async(view) =~ "Checked just now"
+      assert has_element?(view, "#app-update", "The store has no newer version")
+
+      put_app(dir, "working", %{name: "Working", version: "0.9"})
+      Host.Apps.broadcast(:catalog_changed)
+      assert has_element?(view, "#container-abc", "Update available")
+      assert has_element?(view, "#app-update", "Version #{newest} is available")
+      assert has_element?(view, ~s(#app-update a[href="/store/working"]))
+      refute has_element?(view, "#app-update button")
+    end
+
+    test "has no updates for containers that Host doesn't manage", %{conn: conn} do
+      start_project(%{"com.docker.compose.project" => "theirs"})
+      {:ok, view, _html} = live(conn, ~p"/manage")
+      refute has_element?(view, "#app-update")
+    end
+
     test "is also there for a part of an app, such as its database", %{conn: conn, dir: dir} do
       put_app(dir, "shop", %{})
 

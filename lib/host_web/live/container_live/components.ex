@@ -94,6 +94,14 @@ defmodule HostWeb.ContainerLive.Components do
   def format_bytes(bytes),
     do: "#{:erlang.float_to_binary(bytes / 1_000_000_000_000, decimals: 1)} TB"
 
+  def update_badge(assigns) do
+    ~H"""
+    <span class="inline-block whitespace-nowrap rounded-full bg-accent-light/20 px-2 py-0.5 text-[12px] font-medium">
+      Update available
+    </span>
+    """
+  end
+
   attr :action, :string, required: true, values: ["start", "stop"]
   attr :name, :string, required: true, doc: "what it starts or stops"
   attr :label, :string, default: nil, doc: "instead of the action, while something is done"

@@ -5,6 +5,8 @@ defmodule HostWeb.ContainerLive.Index do
   import HostWeb.ContainerLive.Components
 
   alias Host.Apps
+  alias Host.Apps.Catalog
+  alias Host.Apps.ImageUpdates
   alias Host.Containers
   alias Host.Containers.Container
   alias Host.Machine
@@ -34,6 +36,9 @@ defmodule HostWeb.ContainerLive.Index do
        operations: Apps.list_operations(),
        # Why starting or stopping a whole app failed
        errors: %{},
+       # The app that updates were looked for, and how that went
+       check: nil,
+       app: nil,
        pane: "details",
        stats: %{},
        selected_id: nil,
@@ -42,6 +47,7 @@ defmodule HostWeb.ContainerLive.Index do
        log_topic: nil,
        timer: nil
      )
+     |> load_updates()
      |> Actions.load()
      |> refresh()}
   end
@@ -71,6 +77,17 @@ defmodule HostWeb.ContainerLive.Index do
 
   def handle_event("pane", %{"pane" => pane}, socket),
     do: {:noreply, assign(socket, :pane, pane)}
+
+  def handle_event("check-updates", _params, %{assigns: %{app: app, check: check}} = socket)
+      when app != nil and not (is_tuple(check) and elem(check, 1) == :busy) do
+    {:noreply,
+     socket
+     |> assign(:check, {app.id, :busy})
+     |> start_async(:check, fn -> check_updates(app) end)}
+  end
+
+  # It was clicked twice, or the app is gone
+  def handle_event("check-updates", _params, socket), do: {:noreply, socket}
 
   def handle_event(action, %{"id" => id}, socket) when action in ["start", "stop", "restart"] do
     :ok = Actions.run(action, id)
@@ -116,7 +133,12 @@ defmodule HostWeb.ContainerLive.Index do
     do: {:noreply, update(socket, :operations, &Map.put(&1, id, progress))}
 
   def handle_info({:app_finished, id, action, result}, socket) do
-    socket = socket |> update(:operations, &Map.delete(&1, id)) |> Actions.load() |> select()
+    socket =
+      socket
+      |> update(:operations, &Map.delete(&1, id))
+      |> load_updates()
+      |> Actions.load()
+      |> select()
 
     case result do
       {:error, message} when action in [:start, :stop] ->
@@ -128,7 +150,8 @@ defmodule HostWeb.ContainerLive.Index do
     end
   end
 
-  def handle_info(:catalog_changed, socket), do: {:noreply, select(socket)}
+  def handle_info(:catalog_changed, socket),
+    do: {:noreply, socket |> load_updates() |> select()}
 
   def handle_info(:refresh, socket), do: {:noreply, refresh(socket)}
 
@@ -143,6 +166,23 @@ defmodule HostWeb.ContainerLive.Index do
   end
 
   def handle_async(:refresh, {:exit, _reason}, socket), do: {:noreply, schedule_refresh(socket)}
+
+  def handle_async(:check, result, %{assigns: %{check: {id, _}}} = socket) do
+    status =
+      if match?({:ok, {:error, _}}, result) or match?({:exit, _}, result),
+        do: :failed,
+        else: :done
+
+    {:noreply, socket |> assign(:check, {id, status}) |> load_updates()}
+  end
+
+  # Those of an app from the store are in the catalog, and for others the registry of
+  # its images has them
+  defp check_updates(%{source: :host}), do: Catalog.refresh()
+  defp check_updates(_app), do: ImageUpdates.check()
+
+  defp load_updates(socket),
+    do: assign(socket, updates: Apps.list_updates(), image_updates: ImageUpdates.list())
 
   # A newer refresh replaces one that is still running
   defp refresh(socket) do
@@ -188,6 +228,7 @@ defmodule HostWeb.ContainerLive.Index do
       assign(socket,
         groups: groups,
         selected: selected,
+        app: selected && Apps.find_by_container(selected),
         configure: selected && configure(selected)
       )
 
@@ -202,11 +243,17 @@ defmodule HostWeb.ContainerLive.Index do
     |> Enum.group_by(&(&1.compose_project || {:none, &1.id}))
     |> Enum.map(fn
       {_key, [container]} ->
-        %{project: nil, name: container.name, containers: [container]}
+        %{
+          project: nil,
+          app: apps[container.compose_project],
+          name: container.name,
+          containers: [container]
+        }
 
       {project, containers} ->
         %{
           project: project,
+          app: apps[project],
           operation_id: Apps.operation_id(apps[project], project),
           name: if(app = apps[project], do: app.name, else: project),
           containers: Enum.sort_by(containers, &String.downcase(Container.service_name(&1)))
@@ -241,6 +288,32 @@ defmodule HostWeb.ContainerLive.Index do
          "Docker can't change the ports of a container. Create it again with other ones to change them."}
     end
   end
+
+  # Whether there is a newer version to install, and what to say about it
+  defp update_status(nil, _updates, _image_updates), do: {false, nil}
+
+  defp update_status(%{source: source, id: id}, _updates, image_updates)
+       when source in [:compose, :adopted] do
+    case image_updates[id] do
+      nil -> {false, nil}
+      [%{moved: true, version: nil}] -> {true, "A newer image is available"}
+      [%{version: version}] -> {true, "Version #{version} is available"}
+      updates -> {true, "#{length(updates)} updates are available"}
+    end
+  end
+
+  defp update_status(%{id: id}, updates, _image_updates) do
+    case updates[id] do
+      nil -> {false, nil}
+      # The store says why it can't be installed
+      {status, new} -> {status == :available, "Version #{new.version} is available"}
+    end
+  end
+
+  defp up_to_date_text(%{source: source}) when source in [:compose, :adopted],
+    do: "Host hasn't found a newer image."
+
+  defp up_to_date_text(_app), do: "The store has no newer version."
 
   defp put_error(socket, id, message), do: update(socket, :errors, &Map.put(&1, id, message))
 

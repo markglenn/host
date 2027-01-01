@@ -51,6 +51,7 @@ Update notices for every app
      also for tags that move, such as "latest"
    - Shows newer versions than the one in the file, with a link to what's new.
      Changing the file is left to the user
+   - Manage shows them too, also those of the store
 
 Start and stop a whole app on Manage
    - In the order that Compose uses, so an app finds its database

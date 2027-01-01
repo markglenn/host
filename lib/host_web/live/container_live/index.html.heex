@@ -78,6 +78,7 @@
                   <span :if={problems(group) > 0} class="text-sm text-warn">
                     {problems_text(problems(group))}
                   </span>
+                  <.update_badge :if={elem(update_status(group.app, @updates, @image_updates), 0)} />
                 </button>
                 <p
                   :if={error = @errors[group.operation_id]}
@@ -121,6 +122,10 @@
                 >
                   <span class="text-base font-semibold [overflow-wrap:anywhere]">
                     {row_name(group, container)}
+                    <.update_badge :if={
+                      !group.project &&
+                        elem(update_status(group.app, @updates, @image_updates), 0)
+                    } />
                   </span>
                   <span class="font-mono text-[12.5px] text-soft [overflow-wrap:anywhere]">
                     {container.image}
@@ -277,6 +282,37 @@
           <div>
             <dt class="text-[13px] text-soft">Image</dt>
             <dd class="font-mono text-sm [overflow-wrap:anywhere]">{@selected.image}</dd>
+          </div>
+          <div :if={@app} id="app-update">
+            <dt class="text-[13px] text-soft">Updates</dt>
+            <% {_available, text} = update_status(@app, @updates, @image_updates) %>
+            <% check = if match?({id, _} when id == @app.id, @check), do: elem(@check, 1) %>
+            <dd :if={text}>
+              {text}.
+              <.link navigate={~p"/store/#{@app.id}"} class="underline">
+                See it in the store
+              </.link>
+            </dd>
+            <dd :if={!text} role="status">
+              <%= case check do %>
+                <% :busy -> %>
+                  Looking for updates…
+                <% :failed -> %>
+                  <span class="text-warn">Host couldn't check. The log says why.</span>
+                <% _ -> %>
+                  {up_to_date_text(@app)}
+                  <span :if={check == :done} class="text-soft">Checked just now.</span>
+              <% end %>
+              <%!-- The list of LinuxServer.io is only downloaded once a day --%>
+              <button
+                :if={check != :busy and @app.source != :linuxserver}
+                type="button"
+                phx-click="check-updates"
+                class="underline"
+              >
+                Check now
+              </button>
+            </dd>
           </div>
           <div :if={@selected.compose_project}>
             <dt class="text-[13px] text-soft">Compose project</dt>
