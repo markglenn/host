@@ -19,6 +19,8 @@ defmodule Host.Https.Certificate do
 
   @doc """
   Gets the certificate for a name, unless there is one that doesn't need renewing.
+
+  It is also for the names below it, so each app can have one.
   """
   @spec obtain(String.t(), String.t(), %{String.t() => String.t()}) ::
           :ok | {:error, String.t()}
@@ -39,7 +41,7 @@ defmodule Host.Https.Certificate do
           config(:docker_args, []) ++
           [config(:image, @image)] ++
           ["run", "--accept-tos", "--path", "/data", "--cert.name", "host"] ++
-          ["--domains", name, "--dns", provider] ++
+          ["--domains", name, "--domains", "*." <> name, "--dns", provider] ++
           ["--log.format", "json", "--no-random-sleep"] ++
           config(:lego_args, Enum.flat_map(@resolvers, &["--dns.resolvers", &1]))
 
@@ -51,6 +53,15 @@ defmodule Host.Https.Certificate do
       :error -> {:error, "Docker can't use the folder #{dir}"}
       {:error, reason} when is_atom(reason) -> {:error, "Host can't write to #{dir}"}
     end
+  end
+
+  @doc """
+  Stops getting a certificate. It does nothing when that isn't busy.
+  """
+  @spec cancel() :: :ok
+  def cancel do
+    run(["rm", "--force", @container], [])
+    :ok
   end
 
   # The key is in there

@@ -22,7 +22,7 @@ config :host, Host.Alerts, watch: false
 
 config :host, Host.Https,
   serve: false,
-  docker: Path.expand("../test/support/fake_lego.sh", __DIR__),
+  docker: Path.expand("../test/support/fake_https.sh", __DIR__),
   dir: Path.expand("../tmp/test_certificates#{System.get_env("MIX_TEST_PARTITION")}", __DIR__)
 
 # The app store runs a script in place of Docker

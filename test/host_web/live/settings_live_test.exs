@@ -160,10 +160,10 @@ defmodule HostWeb.SettingsLiveTest do
     |> element("#https-form")
     |> render_change(%{"name" => "host.example.com", "provider" => "porkbun"})
 
-    assert has_element?(view, "#https-record", "host.example.com")
+    assert has_element?(view, "#https-record", "*.host.example.com")
     assert has_element?(view, "label", "Secret API key")
 
-    view |> element("#https-form") |> render_submit(%{"name" => "host.lan", "port" => "443"})
+    view |> element("#https-form") |> render_submit(%{"name" => "host.lan"})
     assert has_element?(view, "main [role=alert]", "no public certificates for .lan")
   end
 

@@ -78,15 +78,16 @@ Alerts
    - Through ntfy or a webhook, with a history in the settings
 
 HTTPS for Host itself
-   - On a name of your own domain, with a certificate of Let's Encrypt
+   - On a name of your own domain, with a certificate of Let's Encrypt. lego gets
+     it through a DNS record, so nothing is open to the internet
+   - Host runs Caddy in front of itself, which only lets visitors from home in
 
 
 NEXT
 
 1. HTTPS for the apps
-   - Each app on its own port of the same name, with the certificate of Host
-   - A small proxy in front of each port, for apps that need HTTPS, such as
-     Vaultwarden
+   - A name for each app, such as immich.host.example.com, through the same Caddy.
+     The certificate is already for those too
    - Tell apps their address, for those that need it, such as Nextcloud
 
 2. App stores of others
@@ -176,7 +177,6 @@ Access and security
      DuckDNS
    - HTTPS with a certificate that you already have
    - An alert when the certificate can't be renewed
-   - A name for each app, such as kavita.home.example.com, without a port
    - Access from outside, through Tailscale or WireGuard
    - Passkeys and two-factor login (see 8)
    - Warn about known security holes in the images of apps

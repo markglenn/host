@@ -186,12 +186,16 @@ Backups are in `backups` next to the database, or in `BACKUPS_PATH`, and in `dat
 
 Under Settings, *HTTPS* opens Host on a name of your own domain, such as `https://host.example.com`, with a certificate of [Let's Encrypt](https://letsencrypt.org) that every browser trusts. You need:
 
-  * A DNS record that leads from the name to the address of the server in your own network. The page shows what to add. An address on the internet is refused, as Host has no login
+  * Two DNS records that lead to the address of the server in your own network: one for the name, and one for `*.` in front of it, which is for your apps later. The page shows what to add
   * A key for the company that manages the DNS of your domain. Host uses it to prove that the domain is yours, so nothing has to be open to the internet. Cloudflare and ten others have a simple form, and [all others of lego](https://go-acme.github.io/lego/dns/) work with their variables
 
-[lego](https://go-acme.github.io/lego) gets the certificate, in a container that only runs for a moment, and Host renews it in time. The key is stored in the database of Host, and the certificate in `certificates` next to it.
+Host does the rest, with two containers. [lego](https://go-acme.github.io/lego) gets the certificate, and only runs for a moment. [Caddy](https://caddyserver.com) uses it, in `host-caddy`, which Host starts again when it is gone. Host renews the certificate in time. The key is stored in the database of Host, and the certificates and the configuration of Caddy in `certificates` next to it. Don't change that configuration by hand, as Host replaces it.
 
-This is next to the address that Host already has, and also works when `BIND` is `127.0.0.1`: everyone in the network that the name leads to can then open Host. The default port is 443, or 5443 when that one is taken. Apps open on the same name with their own port, and without HTTPS for now.
+Caddy needs ports 80 and 443 of the server, and its firewall has to allow them. This doesn't work with Docker Desktop or rootless Docker.
+
+**Only visitors with a private address, or from your Tailscale, can open Host there**, as it has no login. Don't forward these ports in your router, or put a tunnel or proxy in front of Caddy: some of those hide where visitors come from, and then everyone could open Host.
+
+This is next to the address that Host already has, which keeps working without Caddy. It also works when `BIND` is `127.0.0.1`: everyone in your network can then open Host. Apps open on the same name with their own port, and without HTTPS for now.
 
 If the name can't be found at home but exists elsewhere, your router probably hides names that lead to a home address. Look for *DNS rebind protection* in its settings.
 

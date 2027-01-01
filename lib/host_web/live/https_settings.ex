@@ -33,8 +33,7 @@ defmodule HostWeb.HttpsSettings do
      )}
   end
 
-  defp params(nil),
-    do: %{"name" => "", "provider" => "cloudflare", "code" => "", "port" => free_port()}
+  defp params(nil), do: %{"name" => "", "provider" => "cloudflare", "code" => ""}
 
   defp params(https) do
     known? = Provider.get(https.provider) != nil
@@ -42,21 +41,8 @@ defmodule HostWeb.HttpsSettings do
     %{
       "name" => https.name,
       "provider" => if(known?, do: https.provider, else: "other"),
-      "code" => if(known?, do: "", else: https.provider),
-      "port" => to_string(https.port)
+      "code" => if(known?, do: "", else: https.provider)
     }
-  end
-
-  # Without the right to use 443, or when another program has it
-  defp free_port do
-    case :gen_tcp.listen(443, ip: {127, 0, 0, 1}) do
-      {:ok, socket} ->
-        :gen_tcp.close(socket)
-        "443"
-
-      {:error, _reason} ->
-        "5443"
-    end
   end
 
   # Keys aren't kept here, so they are never sent back to a browser
@@ -104,7 +90,7 @@ defmodule HostWeb.HttpsSettings do
       update(
         socket,
         :params,
-        &Map.merge(&1, Map.take(params, ["name", "provider", "code", "port"]))
+        &Map.merge(&1, Map.take(params, ["name", "provider", "code"]))
       )
 
   @impl true
@@ -120,8 +106,8 @@ defmodule HostWeb.HttpsSettings do
         </p>
         <p role="status" class="mt-1">
           <%= cond do %>
-            <% @status.step == :checking -> %>
-              Looking up the name…
+            <% @status.step == :starting -> %>
+              Starting Caddy. The first time, it is downloaded…
             <% @status.step == :certificate -> %>
               Getting a certificate from Let's Encrypt. This can take a few minutes…
             <% @status.running -> %>
@@ -151,7 +137,6 @@ defmodule HostWeb.HttpsSettings do
             variant="secondary"
             phx-click="edit"
             phx-target={@myself}
-            disabled={@status.step != nil}
           >
             Change
           </.button>
@@ -198,13 +183,17 @@ defmodule HostWeb.HttpsSettings do
 
         <div class="card px-5 py-4">
           <h3 class="font-semibold">2. Point it to this machine</h3>
-          <p class="mt-1 text-soft">Add this record where the DNS of your domain is managed:</p>
+          <p class="mt-1 text-soft">Add these two records where the DNS of your domain is managed:</p>
           <dl id="https-record" class="mt-2 grid grid-cols-[auto_1fr] gap-x-5 gap-y-1">
             <dt class="text-soft">Type</dt>
             <dd class="font-mono text-sm leading-6">A</dd>
-            <dt class="text-soft">Name</dt>
+            <dt class="text-soft">Names</dt>
             <dd class="font-mono text-sm leading-6 [overflow-wrap:anywhere]">
-              {if @params["name"] == "", do: "host.example.com", else: @params["name"]}
+              <% name = if @params["name"] == "", do: "host.example.com", else: @params["name"] %>
+              <span class="block">{name}</span>
+              <span class="block">
+                *.{name} <span class="font-sans text-soft">for your apps, later on</span>
+              </span>
             </dd>
             <dt class="text-soft">Address</dt>
             <dd class="text-sm leading-6">
@@ -221,7 +210,7 @@ defmodule HostWeb.HttpsSettings do
           <p class="mt-2 text-sm text-soft">
             Let your router always give this machine the same address.
             <span :if={@params["provider"] == "cloudflare"}>
-              In Cloudflare, set the record to "DNS only".
+              In Cloudflare, set them to "DNS only".
             </span>
           </p>
         </div>
@@ -298,26 +287,9 @@ defmodule HostWeb.HttpsSettings do
           </div>
         </div>
 
-        <div class="card px-5 py-4">
-          <label for="https-port" class="mb-1 block font-semibold">Port</label>
-          <input
-            type="text"
-            inputmode="numeric"
-            id="https-port"
-            name="port"
-            value={@params["port"]}
-            maxlength="5"
-            class={[input_class(), "max-w-[110px]"]}
-          />
-          <p class="mt-1 text-sm text-soft">
-            With 443, the address needs no number behind it. Another program can already use that
-            one.
-          </p>
-        </div>
-
         <p class="text-warn">
-          Everyone in the network that the name leads to can then open Host. It has no login, so they
-          control this machine.
+          Everyone in your home network can then open Host. It has no login, so they control this
+          machine. Nothing has to be open to the internet, so don't forward any ports to it.
         </p>
         <p :if={@error} role="alert" class="text-warn [overflow-wrap:anywhere]">{@error}</p>
         <div class="flex flex-wrap gap-2">

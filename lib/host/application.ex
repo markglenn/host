@@ -32,7 +32,7 @@ defmodule Host.Application do
         {Task.Supervisor, name: Host.Alerts.TaskSupervisor},
         Host.Alerts.Watcher,
         {Host.Docker.EventWatcher, "/var/run/docker.sock"},
-        # Start to serve requests. HTTPS uses it too, when the user turned that on
+        # Start to serve requests
         HostWeb.Endpoint,
         {Task.Supervisor, name: Host.Https.TaskSupervisor}
       ] ++ https()

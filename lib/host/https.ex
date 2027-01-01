@@ -3,7 +3,8 @@ defmodule Host.Https do
   Opens Host on a name of the user's own domain, with HTTPS.
 
   This is next to the address that it always has, so a mistake here locks nobody
-  out. `Host.Https.Server` does the work, and this has what the user chose.
+  out. `Host.Https.Certificate` gets the certificate and `Host.Https.Caddy` uses it.
+  `Host.Https.Server` looks after both, and this has what the user chose.
   """
 
   alias Host.Https.Certificate
@@ -15,20 +16,17 @@ defmodule Host.Https do
   @setting "https"
   @topic "https"
 
-  defstruct [:name, :provider, port: 443, variables: %{}, ip: nil]
+  defstruct [:name, :provider, variables: %{}]
 
   @type t :: %__MODULE__{
           name: String.t(),
           provider: String.t(),
-          port: pos_integer(),
-          variables: %{String.t() => String.t()},
-          # Where the name led to the last time, for when it can't be looked up
-          ip: String.t() | nil
+          variables: %{String.t() => String.t()}
         }
 
   @type status :: %{
           # What is being done now
-          step: :checking | :certificate | nil,
+          step: :certificate | :starting | nil,
           # Whether Host can be opened there
           running: boolean(),
           error: String.t() | nil
@@ -46,15 +44,8 @@ defmodule Host.Https do
   @spec get() :: t() | nil
   def get do
     with json when json not in [nil, ""] <- Settings.get(@setting),
-         {:ok, %{"name" => name, "provider" => provider, "port" => port} = saved} <-
-           Jason.decode(json) do
-      %__MODULE__{
-        name: name,
-        provider: provider,
-        port: port,
-        variables: saved["variables"] || %{},
-        ip: saved["ip"]
-      }
+         {:ok, %{"name" => name, "provider" => provider} = saved} <- Jason.decode(json) do
+      %__MODULE__{name: name, provider: provider, variables: saved["variables"] || %{}}
     else
       _ -> nil
     end
@@ -74,12 +65,8 @@ defmodule Host.Https do
   @spec turn_on(map()) :: :ok | {:error, String.t()}
   def turn_on(params) do
     with {:ok, name} <- check_name(params["name"]),
-         {:ok, port} <- check_port(params["port"]),
-         {:ok, provider, variables} <- check_provider(params) do
-      call(
-        {:turn_on, %__MODULE__{name: name, port: port, provider: provider, variables: variables}}
-      )
-    end
+         {:ok, provider, variables} <- check_provider(params),
+         do: call({:turn_on, %__MODULE__{name: name, provider: provider, variables: variables}})
   end
 
   @spec turn_off() :: :ok | {:error, String.t()}
@@ -110,8 +97,7 @@ defmodule Host.Https do
   The address in the browser.
   """
   @spec url(t()) :: String.t()
-  def url(%{name: name, port: 443}), do: "https://#{name}"
-  def url(%{name: name, port: port}), do: "https://#{name}:#{port}"
+  def url(%{name: name}), do: "https://#{name}"
 
   @doc """
   When the certificate has to be renewed by.
@@ -127,8 +113,7 @@ defmodule Host.Https do
   Apps have the same name and another port, so the port has to be right too.
   """
   @spec origin?(URI.t()) :: boolean()
-  def origin?(%URI{scheme: "https", host: host, port: port}),
-    do: match?(%{name: ^host, port: ^port}, get())
+  def origin?(%URI{scheme: "https", host: host, port: 443}), do: match?(%{name: ^host}, get())
 
   def origin?(_uri), do: false
 
@@ -153,13 +138,6 @@ defmodule Host.Https do
 
       true ->
         {:ok, name}
-    end
-  end
-
-  defp check_port(port) do
-    case Integer.parse(String.trim(port || "")) do
-      {port, ""} when port in 1..65_535 -> {:ok, port}
-      _ -> {:error, "Fill in a port from 1 to 65535"}
     end
   end
 

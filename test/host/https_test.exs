@@ -2,6 +2,7 @@ defmodule Host.HttpsTest do
   use Host.DataCase, async: false
 
   alias Host.Https
+  alias Host.Https.Caddy
   alias Host.Https.Certificate
   alias Host.Https.Network
   alias Host.Https.Provider
@@ -11,20 +12,23 @@ defmodule Host.HttpsTest do
 
   setup do
     config = Application.fetch_env!(:host, Https)
-    File.rm_rf!(config[:dir])
+    dir = config[:dir]
+    # Each test has its own, as a command can still run after its test
+    fake = "#{dir}_docker_#{System.unique_integer([:positive])}"
+    File.rm_rf!(dir)
+    File.mkdir_p!(fake)
+    System.put_env("FAKE_DOCKER_DIR", fake)
+    certificate(Path.join(fake, "new.crt"), 0, 90)
     lookup([{127, 0, 0, 1}])
 
     on_exit(fn ->
       Application.put_env(:host, Https, config)
-      File.rm_rf!(config[:dir])
+      System.delete_env("FAKE_DOCKER_DIR")
+      for path <- [dir, fake], do: File.rm_rf!(path)
     end)
 
-    {:ok, socket} = :gen_tcp.listen(0, ip: {127, 0, 0, 1})
-    {:ok, port} = :inet.port(socket)
-    :gen_tcp.close(socket)
-
     Https.subscribe()
-    %{dir: config[:dir], port: port}
+    %{fake: fake}
   end
 
   defp lookup(ips) do
@@ -32,157 +36,261 @@ defmodule Host.HttpsTest do
     Application.put_env(:host, Https, Keyword.put(config, :lookup, fn _name -> ips end))
   end
 
-  defp params(port, token \\ "right") do
+  defp params(token \\ "right") do
     %{
       "name" => " Host.Example.com ",
-      "port" => to_string(port),
       "provider" => "cloudflare",
       "variables" => %{"CF_DNS_API_TOKEN" => token}
     }
   end
 
-  defp wait do
-    case Https.status() do
-      %{step: nil} = status ->
-        status
+  # From some days ago until some days from now
+  defp certificate(path, from, until) do
+    File.mkdir_p!(Path.dirname(path))
+    day = &(Date.utc_today() |> Date.add(&1) |> Date.to_erl())
 
-      _ ->
-        assert_receive :https_changed, 5_000
-        wait()
+    %{cert: cert} =
+      :public_key.pkix_test_root_cert(~c"test", validity: {day.(from), day.(until)})
+
+    File.write!(path, :public_key.pem_encode([{:Certificate, cert, :not_encrypted}]))
+  end
+
+  defp calls(fake, command) do
+    path = Path.join(fake, "calls")
+    text = if File.exists?(path), do: File.read!(path), else: ""
+    text |> String.split("\n") |> Enum.filter(&String.starts_with?(&1, command))
+  end
+
+  defp lego(fake), do: calls(fake, "run --rm")
+  defp caddy(fake), do: calls(fake, "run --detach")
+
+  defp wait(done?) do
+    status = Https.status()
+
+    if done?.(status) do
+      status
+    else
+      assert_receive :https_changed, 5_000
+      wait(done?)
     end
   end
 
-  # The names in the certificate that Host answers with
-  defp served(port) do
-    with {:ok, socket} <-
-           :ssl.connect({127, 0, 0, 1}, port, [verify: :verify_none, active: false], 2_000) do
-      {:ok, der} = :ssl.peercert(socket)
-      :ok = :ssl.send(socket, "GET /settings/about HTTP/1.1\r\nhost: #{@name}\r\n\r\n")
-      {:ok, answer} = :ssl.recv(socket, 0, 5_000)
-      :ssl.close(socket)
-      {der, to_string(answer)}
+  defp wait_until(done?, tries \\ 100) do
+    cond do
+      done?.() -> :ok
+      tries == 0 -> flunk("It didn't happen")
+      true -> Process.sleep(30) && wait_until(done?, tries - 1)
     end
   end
 
-  test "gets a certificate and opens Host with it", %{port: port, dir: dir} do
+  # What Host would do by itself after a while
+  defp look, do: send(Server, :look)
+
+  defp turn_on do
     start_supervised!(Server)
-    assert :ok = Https.turn_on(params(port))
-    assert %{running: true, error: nil} = wait()
+    assert :ok = Https.turn_on(params())
+    wait(&(&1.step == :starting))
+    look()
+    wait(& &1.running)
+  end
 
-    assert {der, "HTTP/1.1 200" <> _} = served(port)
-    assert :public_key.pkix_verify_hostname(der, dns_id: to_charlist(@name))
-
-    assert %{name: @name, port: ^port, ip: "127.0.0.1"} = Https.get()
+  test "gets a certificate, and starts Caddy with it", %{fake: fake} do
+    assert %{running: true, step: nil, error: nil} = turn_on()
+    assert %{name: @name, provider: "cloudflare"} = Https.get()
     assert DateTime.diff(Https.valid_until(Https.get()), DateTime.utc_now(), :day) in 88..90
 
     # The key isn't in the arguments, and nobody else can read the folder
-    calls = File.read!(Path.join(dir, "calls"))
-    assert calls =~ "--env CF_DNS_API_TOKEN"
-    refute calls =~ "right"
+    assert [lego] = lego(fake)
+    assert lego =~ "--domains #{@name} --domains *.#{@name} --dns cloudflare"
+    assert lego =~ "--env CF_DNS_API_TOKEN"
+    refute lego =~ "right"
+    dir = Application.fetch_env!(:host, Https)[:dir]
     assert Bitwise.band(File.stat!(Path.join(dir, @name)).mode, 0o777) == 0o700
+
+    assert [caddy] = caddy(fake)
+
+    for part <- ["--network host", "--cap-drop ALL", "--read-only", "/certificates,readonly"],
+        do: assert(caddy =~ part)
+
+    refute caddy =~ "CF_DNS"
   end
 
-  test "starts again with the certificate that it has", %{port: port, dir: dir} do
-    start_supervised!(Server)
-    Https.turn_on(params(port))
-    wait()
+  test "starts again with what it has", %{fake: fake} do
+    turn_on()
     stop_supervised!(Server)
-    assert {:error, _} = served(port)
-
-    # Also when the name can't be looked up
-    lookup([])
     start_supervised!(Server)
-    assert %{running: true} = Https.status()
-    assert {_der, "HTTP/1.1 200" <> _} = served(port)
+    assert %{error: nil} = wait(& &1.running)
+    assert [_] = lego(fake)
+    assert [_] = caddy(fake)
 
-    assert dir |> Path.join("calls") |> File.read!() |> String.split("\n", trim: true) |> length() ==
-             1
+    # Someone removed it
+    File.rm!(Path.join(fake, "container"))
+    look()
+    wait(&(&1.step == :starting))
+    assert [_, _] = caddy(fake)
+    assert [_] = lego(fake)
   end
 
-  test "renews a certificate that is halfway", %{port: port, dir: dir} do
-    Https.put(%Https{name: @name, provider: "cloudflare", port: port, variables: %{"A" => "b"}})
-    folder = Path.join([dir, @name, "certificates"])
-    File.mkdir_p!(folder)
+  test "starts Caddy when it stopped", %{fake: fake} do
+    turn_on()
+    File.write!(Path.join(fake, "status"), "exited")
+    look()
+    wait(&(&1.step == :starting))
+    assert [_] = calls(fake, "start")
+    assert [_] = caddy(fake)
+  end
 
-    # From 60 days ago until 30 days from now
-    time = fn days ->
-      DateTime.utc_now() |> DateTime.add(days, :day) |> Calendar.strftime("%Y%m%d%H%M%SZ")
-    end
-
-    {_, 0} =
-      System.cmd(
-        "openssl",
-        ~w(req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -subj /CN=old) ++
-          ["-not_before", time.(-60), "-not_after", time.(30)] ++
-          ["-keyout", Path.join(folder, "host.key"), "-out", Path.join(folder, "host.crt")],
-        stderr_to_stdout: true
-      )
+  test "renews a certificate that is halfway, and gives Caddy the new one", %{fake: fake} do
+    Https.put(%Https{name: @name, provider: "cloudflare", variables: %{"A" => "b"}})
+    certificate(Certificate.files(@name).cert, -60, 30)
+    assert Caddy.ensure(@name) == :starting
 
     start_supervised!(Server)
-    # It works with the old one in the meantime. One message for the listener, and
-    # two for the start and end of renewing.
-    for _ <- 1..3, do: assert_receive(:https_changed, 5_000)
-    assert %{running: true, error: nil} = Https.status()
+    wait(&(&1.step == :starting))
     assert DateTime.diff(Certificate.expires(@name).until, DateTime.utc_now(), :day) > 80
-    {der, _answer} = served(port)
-    assert :public_key.pkix_verify_hostname(der, dns_id: to_charlist(@name))
+    assert [_] = lego(fake)
+    assert [_, _] = caddy(fake)
   end
 
   @tag :capture_log
-  test "says what is wrong, and can try again", %{port: port} do
-    start_supervised!(Server)
-    Https.turn_on(params(port, "wrong"))
-    assert %{running: false, error: "host.example.com: dns01: Invalid access token"} = wait()
-    assert {:error, _} = served(port)
+  test "stays open when renewing fails, and doesn't try that all the time", %{fake: fake} do
+    variables = %{"CF_DNS_API_TOKEN" => "wrong"}
+    Https.put(%Https{name: @name, provider: "cloudflare", variables: variables})
+    certificate(Certificate.files(@name).cert, -60, 30)
+    Caddy.ensure(@name)
 
-    Https.turn_on(params(port))
-    assert %{running: true, error: nil} = wait()
+    start_supervised!(Server)
+    assert %{error: "host.example.com: dns01: Invalid access token"} = wait(& &1.running)
+    look()
+    wait_until(fn -> length(calls(fake, "container inspect")) == 3 end)
+    assert %{running: true, error: "host.example.com" <> _} = Https.status()
+    assert [_] = lego(fake)
   end
 
   @tag :capture_log
-  test "only opens on an address of this machine at home", %{port: port, dir: dir} do
+  test "says what is wrong, and only tries again when asked", %{fake: fake} do
     start_supervised!(Server)
+    Https.turn_on(params("wrong"))
 
-    for {ip, text} <- [{{93, 184, 215, 14}, "on the internet"}, {{10, 99, 98, 97}, "isn't this"}] do
-      lookup([ip])
-      Https.turn_on(params(port))
-      assert %{running: false, error: error} = wait()
-      assert error =~ text
-    end
+    assert %{running: false, step: nil, error: "host.example.com: dns01: Invalid access token"} =
+             wait(& &1.error)
 
-    refute File.exists?(Path.join(dir, "calls"))
+    look()
+    Https.status()
+    assert [_] = lego(fake)
+    assert [] = caddy(fake)
+
+    Https.turn_on(params())
+    assert %{error: nil} = wait(&(&1.step == :starting))
+  end
+
+  test "says what is wrong with the name, but doesn't stop for it" do
+    lookup([{10, 99, 98, 97}])
+    assert %{running: true, error: error} = turn_on()
+    assert error =~ "leads to 10.99.98.97, which isn't this machine"
+
+    # Caddy refuses visitors from there
+    lookup([{93, 184, 215, 14}])
+    look()
+    assert %{running: true} = wait(&(&1.error == nil))
   end
 
   @tag :capture_log
-  test "says when the port is taken", %{port: port} do
-    {:ok, socket} = :gen_tcp.listen(port, ip: {127, 0, 0, 1})
-    start_supervised!(Server)
-    Https.turn_on(params(port))
-    assert %{running: false, error: "Another program already uses port" <> _} = wait()
+  test "says when a port is taken", %{fake: fake} do
+    turn_on()
+
+    error =
+      "loading initial config: loading new config: http app module: start: listening on :443: " <>
+        "listen tcp :443: bind: address already in use"
+
+    File.write!(
+      Path.join(fake, "log"),
+      "no json\n" <> Jason.encode!(%{level: "error", msg: error})
+    )
+
+    File.write!(Path.join(fake, "status"), "restarting")
+    look()
+
+    assert %{running: false, error: "Another program already uses port 443" <> _} =
+             wait(& &1.error)
 
     # By itself, when it is free
-    :gen_tcp.close(socket)
-    send(Server, :look)
-    assert %{running: true, error: nil} = Https.status()
+    File.rm!(Path.join(fake, "status"))
+    look()
+    assert %{error: nil} = wait(& &1.running)
   end
 
-  test "turns off", %{port: port} do
-    start_supervised!(Server)
-    Https.turn_on(params(port))
-    wait()
+  test "only lets visitors from home and Tailscale open Host" do
+    text = Caddy.caddyfile(@name, {100, 64, 1, 2})
+    assert text =~ "@home remote_ip private_ranges\n"
+    assert text =~ "remote_ip 100.64.0.0/10\n\t\tvars {http.request.local.host} 100.64.1.2\n"
+
+    assert text =~ """
+           \troute {
+           \t\treverse_proxy @home 127.0.0.1:4002
+           \t\treverse_proxy @tailscale 127.0.0.1:4002
+           \t\trespond "Host only opens from your home network." 403
+           \t}
+           """
+
+    # Another program on this machine could change the rules with it
+    assert text =~ "admin off"
+    refute Caddy.caddyfile(@name, nil) =~ "tailscale"
+  end
+
+  test "refuses a Docker that hides where visitors come from", %{fake: fake} do
+    certificate(Certificate.files(@name).cert, 0, 90)
+
+    for info <- ["Docker Desktop []", ~s(Debian ["name=seccomp","name=rootless"])] do
+      File.write!(Path.join(fake, "info"), info)
+      assert {:error, "This doesn't work with Docker Desktop" <> _} = Caddy.ensure(@name)
+    end
+
+    assert caddy(fake) == []
+  end
+
+  @tag :capture_log
+  test "turns off, also when Docker can't do that right away", %{fake: fake} do
+    turn_on()
+    File.write!(Path.join(fake, "broken"), "")
     assert :ok = Https.turn_off()
     assert Https.get() == nil
-    assert %{running: false} = Https.status()
-    assert {:error, _} = served(port)
+    assert %{running: false, step: nil} = Https.status()
+    wait_until(fn -> length(calls(fake, "rm --force host-caddy")) == 2 end)
+    assert File.exists?(Path.join(fake, "container"))
+
+    File.rm!(Path.join(fake, "broken"))
+    look()
+    wait_until(fn -> not File.exists?(Path.join(fake, "container")) end)
+  end
+
+  @tag :capture_log
+  test "doesn't wait for lego to turn off", %{fake: fake} do
+    File.write!(Path.join(fake, "slow"), "")
+    start_supervised!(Server)
+    Https.turn_on(params())
+    wait_until(fn -> lego(fake) != [] end)
+    started = System.monotonic_time(:millisecond)
+    Https.turn_off()
+    wait_until(fn -> calls(fake, "rm --force host-caddy") != [] end)
+    assert System.monotonic_time(:millisecond) - started < 2_500
+    assert %{running: false, step: nil, error: nil} = Https.status()
+    assert caddy(fake) == []
+  end
+
+  test "leaves Docker alone when HTTPS is off", %{fake: fake} do
+    start_supervised!(Server)
+    Https.status()
+    refute File.exists?(Path.join(fake, "calls"))
   end
 
   test "checks what was filled in" do
     for {change, text} <- [
           {%{"name" => "host"}, "whole name"},
           {%{"name" => "../../etc.com"}, "whole name"},
+          {%{"name" => "a.com {\n}"}, "whole name"},
           {%{"name" => "host.lan"}, "no public certificates for .lan"},
           {%{"name" => "192.168.1.20"}, "not an IP address"},
-          {%{"port" => "70000"}, "port"},
           {%{"variables" => %{}}, "API token"},
           {%{"provider" => "nope"}, "Choose where"},
           {%{"provider" => "other", "code" => "exec", "variables" => %{"other" => "A=b"}},
@@ -191,26 +299,24 @@ defmodule Host.HttpsTest do
           {%{"provider" => "other", "code" => "vultr", "variables" => %{"other" => "a b"}},
            "NAME="}
         ] do
-      assert {:error, message} = Https.turn_on(Map.merge(params(443), change))
+      assert {:error, message} = Https.turn_on(Map.merge(params(), change))
       assert message =~ text
     end
   end
 
-  test "keeps the key when it isn't filled in again", %{port: port} do
-    start_supervised!(Server)
-    Https.turn_on(params(port))
-    wait()
-    assert :ok = Https.turn_on(params(port, ""))
-    assert %{running: true} = wait()
+  test "keeps the key when it isn't filled in again" do
+    turn_on()
+    assert :ok = Https.turn_on(params(""))
     assert Https.get().variables == %{"CF_DNS_API_TOKEN" => "right"}
+    wait(& &1.running)
   end
 
   test "only allows pages of its own address" do
-    Https.put(%Https{name: @name, provider: "cloudflare", port: 5443})
+    Https.put(%Https{name: @name, provider: "cloudflare"})
     allowed? = &HostWeb.Origin.allowed?(URI.parse(&1), ["localhost"])
 
     assert allowed?.("http://localhost:5000")
-    assert allowed?.("https://host.example.com:5443")
+    assert allowed?.("https://host.example.com")
     # An app on another port
     refute allowed?.("http://host.example.com:8096")
     refute allowed?.("https://host.example.com:8096")

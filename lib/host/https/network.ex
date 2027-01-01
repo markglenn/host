@@ -1,9 +1,8 @@
 defmodule Host.Https.Network do
   @moduledoc """
-  Where the name of Host leads to, and whether that is this machine.
+  The addresses of this machine, and whether the name of Host leads to one of them.
 
-  Host has no login, so it may only be reached from the home network, or from one
-  like Tailscale. An address that is open to the internet is refused.
+  A certificate doesn't need that, so what is wrong with it is only shown.
   """
 
   import Bitwise
@@ -26,27 +25,34 @@ defmodule Host.Https.Network do
   end
 
   @doc """
-  Looks up a name, and checks that it leads to this machine.
+  The address of this machine in Tailscale.
   """
-  @spec find(String.t()) :: {:ok, ip()} | {:error, String.t()}
-  def find(name) do
+  @spec tailscale() :: ip() | nil
+  def tailscale do
+    Enum.find_value(interfaces(), fn {name, options} ->
+      if to_string(name) =~ ~r/\Atailscale/,
+        do: Enum.find_value(options, &match_tailscale/1)
+    end)
+  end
+
+  defp match_tailscale({:addr, {_, _, _, _} = ip}), do: if(tailscale?(ip), do: ip)
+  defp match_tailscale(_option), do: nil
+
+  @doc """
+  Why a name can't be used to open Host at home, or `nil` when it can.
+
+  One that leads to the internet is left to the user, as Caddy refuses visitors from
+  there.
+  """
+  @spec problem(String.t()) :: String.t() | nil
+  def problem(name) do
     case lookup(name) do
       [] ->
-        {:error, not_found(name, public_lookup(name))}
+        not_found(name, public_lookup(name))
 
       ips ->
-        cond do
-          ip = Enum.find(ips, &usable?/1) ->
-            {:ok, ip}
-
-          ip = Enum.find(ips, &(not private?(&1))) ->
-            {:error,
-             "#{name} leads to #{format(ip)}, which is an address on the internet. Anyone could " <>
-               "open Host there, as it has no login. Use the address of this machine in your network"}
-
-          true ->
-            {:error, "#{name} leads to #{format(hd(ips))}, which isn't this machine"}
-        end
+        if Enum.all?(ips, &(private?(&1) and not mine?(&1))),
+          do: "#{name} leads to #{format(hd(ips))}, which isn't this machine"
     end
   end
 
@@ -62,15 +68,9 @@ defmodule Host.Https.Network do
       else: "This machine can't look up #{name}, but others can. Try again in a few minutes"
   end
 
-  @doc """
-  Whether Host may listen on an address, and it is one of this machine.
-  """
-  @spec usable?(ip()) :: boolean()
-  def usable?(ip) do
-    private?(ip) and
-      (loopback?(ip) or
-         Enum.any?(interfaces(), fn {_name, options} -> {:addr, ip} in options end))
-  end
+  defp mine?(ip),
+    do:
+      loopback?(ip) or Enum.any?(interfaces(), fn {_name, options} -> {:addr, ip} in options end)
 
   # Private networks, and the shared addresses that Tailscale uses
   @spec private?(ip()) :: boolean()
