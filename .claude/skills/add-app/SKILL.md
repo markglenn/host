@@ -71,7 +71,7 @@ For `app.yml`:
 - Describe the variables that a user may want to change, and mark the others as `managed` with a short reason. Add optional ones only when many people need them. A long list makes installing look hard.
 - Use `requires_host` only for something that older versions of Host can't do.
 
-Don't copy files, texts or images from other app stores, such as those of Umbrel, CasaOS or Runtipi. They have their own terms, and Host has its own look.
+Don't copy files, texts or images from other app stores. They have their own terms, and Host has its own look.
 
 Then run `../host-catalog/check.py <id>` until it is `ok`, apart from the screenshots. Also have Host itself read it, which shows the variables as its page would:
 
