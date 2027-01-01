@@ -22,62 +22,21 @@
         </span>
       </button>
     </div>
+    <a
+      :if={@terminals > 0}
+      id="open-terminals"
+      href={~p"/terminal"}
+      phx-hook="TerminalWindowHook"
+      class="ml-auto inline-flex min-h-[44px] items-center gap-2 rounded-xl px-3 font-medium text-soft hover:bg-ink/10 hover:text-ink"
+    >
+      <.icon name="hero-command-line" class="h-5 w-5" />
+      {if @terminals == 1, do: "1 terminal", else: "#{@terminals} terminals"}
+    </a>
   </div>
 
   <p :if={@docker_error} role="alert" class="card px-5 py-4 text-warn">
     Can't reach Docker. Check that it is running and that Host may use its socket.
   </p>
-
-  <section :if={@terminals != []} id="terminals" class="card px-5 py-4">
-    <h2 class="font-semibold">Open terminals</h2>
-    <p class="mt-1 text-soft">
-      These keep running when you close their window. One that isn't open anywhere ends after a day.
-    </p>
-    <ul class="mt-2 divide-y divide-ink/10">
-      <li
-        :for={terminal <- @terminals}
-        id={"terminal-#{terminal.id}"}
-        class="flex flex-wrap items-center gap-x-5 gap-y-1 py-2"
-      >
-        <div class="min-w-0 flex-[1_1_240px]">
-          <p class="font-medium [overflow-wrap:anywhere]">
-            {terminal_name(terminal, @containers)}
-          </p>
-          <p class="text-sm text-soft">
-            Started <time
-              id={"terminal-time-#{terminal.id}"}
-              phx-hook="LocalTimeHook"
-              phx-update="ignore"
-              datetime={DateTime.to_iso8601(terminal.started_at)}
-            >
-              {Calendar.strftime(terminal.started_at, "%Y-%m-%d %H:%M UTC")}
-            </time>, {viewers_text(
-              terminal.viewers
-            )}
-          </p>
-        </div>
-        <a
-          id={"terminal-open-#{terminal.id}"}
-          href={~p"/manage/#{terminal.container_id}/shell?#{[session: terminal.id]}"}
-          phx-hook="PopoutHook"
-          data-width="800"
-          data-height="600"
-          class={button_class("secondary")}
-        >
-          Open
-        </a>
-        <.button
-          type="button"
-          variant="secondary"
-          phx-click="end-terminal"
-          phx-value-id={terminal.id}
-          data-confirm="End this shell, and what runs in it?"
-        >
-          End
-        </.button>
-      </li>
-    </ul>
-  </section>
 
   <div class="flex flex-wrap items-start gap-5">
     <section aria-label="App list" class="card min-w-0 flex-[999_1_560px] overflow-x-auto">
@@ -167,8 +126,8 @@
                 <% action = if Container.state(container) == :stopped, do: "start", else: "stop" %>
                 <.button
                   type="button"
-                  variant="secondary"
-                  class="relative z-10 min-w-[76px] text-sm"
+                  variant={if action == "start", do: "primary", else: "secondary"}
+                  class="relative z-10 min-w-[92px] text-sm"
                   phx-click={action}
                   phx-value-id={container.id}
                   disabled={
@@ -177,6 +136,10 @@
                   }
                   aria-label={"#{String.capitalize(action)} #{container.name}"}
                 >
+                  <.icon
+                    name={if action == "start", do: "hero-play-mini", else: "hero-stop-mini"}
+                    class="-ml-1 mr-1 h-4 w-4"
+                  />
                   {String.capitalize(action)}
                 </.button>
               </td>
@@ -235,11 +198,10 @@
           </button>
           <a
             :if={running?(@selected)}
-            id={"terminal-link-#{@selected.id}"}
-            href={~p"/manage/#{@selected.id}/shell"}
-            phx-hook="PopoutHook"
-            data-width="800"
-            data-height="600"
+            id="open-terminal"
+            href={~p"/terminal?#{[container: @selected.id]}"}
+            phx-hook="TerminalWindowHook"
+            data-container={@selected.id}
             class={action_class()}
           >
             <.icon name="hero-command-line" class="h-[22px] w-[22px]" /> Terminal
@@ -260,7 +222,7 @@
       <div class="flex items-center gap-5 px-5">
         <div role="group" aria-label="Details" class="flex gap-5">
           <button
-            :for={{pane, label} <- [{"logs", "Logs"}, {"details", "Details"}]}
+            :for={{pane, label} <- [{"details", "Details"}, {"logs", "Logs"}]}
             type="button"
             phx-click="pane"
             phx-value-pane={pane}

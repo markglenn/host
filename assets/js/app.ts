@@ -3,6 +3,8 @@ import "phoenix_html"
 
 // Import hooks for LiveView components.
 import TerminalHook from "./hooks/terminal"
+import { SplitterHook, TerminalPageHook } from "./hooks/terminal_page"
+import TerminalWindowHook from "./hooks/terminal_window"
 import PopoutHook from "./hooks/popout"
 import ClockHook from "./hooks/clock"
 import HomeAreaHook from "./hooks/home_area"
@@ -29,6 +31,9 @@ let liveSocket = new LiveSocket("/live", Socket, {
   params: { _csrf_token: csrfToken },
   hooks: {
     TerminalHook,
+    TerminalPageHook,
+    TerminalWindowHook,
+    SplitterHook,
     PopoutHook,
     ClockHook,
     HomeAreaHook,

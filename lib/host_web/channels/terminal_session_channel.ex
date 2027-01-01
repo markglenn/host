@@ -8,7 +8,9 @@ defmodule HostWeb.TerminalSessionChannel do
   # Handle joining the shell session topic. After a lost connection, the browser asks
   # for the shell that it had with `resume`, and doesn't want another one instead.
   def join("terminal:shell:" <> id, %{"container_id" => container_id} = payload, socket) do
-    case Terminals.open(id, container_id, size(payload), resume: payload["resume"] == true) do
+    opts = [resume: payload["resume"] == true, place: place(payload)]
+
+    case Terminals.open(id, container_id, size(payload), opts) do
       {:ok, session} -> {:ok, assign(socket, session: session)}
       {:error, reason} -> {:error, %{reason: reason}}
     end
@@ -58,4 +60,10 @@ defmodule HostWeb.TerminalSessionChannel do
        do: {cols, rows}
 
   defp size(_payload), do: nil
+
+  defp place(%{"tab" => tab, "direction" => direction})
+       when is_binary(tab) and byte_size(tab) in 1..64 and direction in ["row", "column"],
+       do: %{tab: tab, direction: String.to_existing_atom(direction)}
+
+  defp place(_payload), do: nil
 end

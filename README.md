@@ -17,11 +17,18 @@ Start, stop and restart containers, and read their logs:
 
 ![The list of apps, with the logs of the selected one](docs/screenshots/manage.webp)
 
-Open a terminal in a container:
+Open terminals in your containers, in one window with tabs and split view:
 
-![A shell in a container](docs/screenshots/terminal.webp)
+![Two containers next to each other in one tab](docs/screenshots/terminal.webp)
 
-It keeps running when you reload or close its window, or lose the connection. Go back to it under Manage, also on another device. One that isn't open anywhere ends after a day, or after a minute when nothing was typed in it. Restarting Host ends them all.
+They keep running when you reload or close the window, or lose the connection, and are there on your other devices too. One that isn't open anywhere ends after a day, or after a minute when nothing was typed in it. Restarting Host ends them all.
+
+| Keys in this window | |
+|---|---|
+| Alt + Shift + K | Go to any container |
+| Alt + Shift + D | Split, with another shell in the same container |
+| Alt + Shift + ← or → | Previous or next tab |
+| Alt + Shift + ↑ or ↓ | Previous or next terminal in a tab |
 
 Pick a theme:
 

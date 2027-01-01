@@ -24,8 +24,16 @@ defmodule Host.Terminals do
           id: id(),
           container_id: Container.id(),
           started_at: DateTime.t(),
-          viewers: non_neg_integer()
+          viewers: non_neg_integer(),
+          used: boolean(),
+          place: place()
         }
+
+  @typedoc """
+  Where the terminal window shows a shell. Those with the same tab share it, next to
+  each other in a `:row` or below each other in a `:column`.
+  """
+  @type place :: %{tab: String.t(), direction: :row | :column}
 
   def child_spec(_opts) do
     children = [
@@ -57,8 +65,19 @@ defmodule Host.Terminals do
   end
 
   @doc """
+  A place in a tab of its own, after the existing ones, as tabs are sorted by this.
+  """
+  @spec new_place() :: place()
+  def new_place do
+    time = System.os_time(:nanosecond) |> to_string() |> String.pad_leading(21, "0")
+    random = Base.encode16(:crypto.strong_rand_bytes(3), case: :lower)
+    %{tab: "#{time}-#{random}", direction: :row}
+  end
+
+  @doc """
   Lets the caller watch a shell, which is started when there is none with this id.
-  With `resume: true` it has to be there already.
+  With `resume: true` it has to be there already. A new one gets the given `place`,
+  or a tab of its own.
 
   The caller receives `{:terminal_replay, data}` with what was shown before, then
   `{:terminal_read, data}` for new output, and `:terminal_closed` at the end. It
@@ -68,7 +87,7 @@ defmodule Host.Terminals do
   def open(id, container_id, size, opts \\ []) do
     case Registry.lookup(Host.Terminals.Registry, id) do
       [{pid, _info}] -> attach(pid, container_id, size)
-      [] -> if opts[:resume], do: {:error, @ended}, else: start(id, container_id, size)
+      [] -> if opts[:resume], do: {:error, @ended}, else: start(id, container_id, size, opts)
     end
   end
 
@@ -81,8 +100,14 @@ defmodule Host.Terminals do
     :exit, _reason -> {:error, @ended}
   end
 
-  defp start(id, container_id, size) do
-    args = %{id: id, container_id: container_id, size: size, viewer: self()}
+  defp start(id, container_id, size, opts) do
+    args = %{
+      id: id,
+      container_id: container_id,
+      size: size,
+      viewer: self(),
+      place: opts[:place] || new_place()
+    }
 
     case DynamicSupervisor.start_child(Host.Terminals.Supervisor, {Session, args}) do
       {:ok, pid} -> {:ok, pid}
@@ -102,12 +127,20 @@ defmodule Host.Terminals do
   def resize(pid, size), do: GenServer.cast(pid, {:resize, self(), size})
 
   @doc """
+  Moves a shell to another place in the terminal window.
+  """
+  @spec place(id(), place()) :: :ok
+  def place(id, place), do: cast(id, {:place, place})
+
+  @doc """
   Ends a shell and what runs in it.
   """
   @spec stop(id()) :: :ok
-  def stop(id) do
+  def stop(id), do: cast(id, :stop)
+
+  defp cast(id, message) do
     with [{pid, _info}] <- Registry.lookup(Host.Terminals.Registry, id),
-         do: GenServer.cast(pid, :stop)
+         do: GenServer.cast(pid, message)
 
     :ok
   end

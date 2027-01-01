@@ -27,16 +27,16 @@ defmodule HostWeb.ContainerLive.Index do
      |> assign(
        active_tab: :manage,
        page_title: "Manage",
+       terminals: length(Terminals.list()),
        filter: "all",
        collapsed: MapSet.new(),
-       pane: "logs",
+       pane: "details",
        stats: %{},
        selected_id: nil,
        selected: nil,
        configure: nil,
        log_topic: nil,
-       timer: nil,
-       terminals: Terminals.list()
+       timer: nil
      )
      |> Actions.load()
      |> refresh()}
@@ -68,11 +68,6 @@ defmodule HostWeb.ContainerLive.Index do
   def handle_event("pane", %{"pane" => pane}, socket),
     do: {:noreply, assign(socket, :pane, pane)}
 
-  def handle_event("end-terminal", %{"id" => id}, socket) do
-    :ok = Terminals.stop(id)
-    {:noreply, socket}
-  end
-
   def handle_event(action, %{"id" => id}, socket) when action in ["start", "stop", "restart"] do
     :ok = Actions.run(action, id)
     {:noreply, socket}
@@ -87,7 +82,7 @@ defmodule HostWeb.ContainerLive.Index do
     do: {:noreply, socket |> Actions.put_status(id, status) |> select() |> refresh()}
 
   def handle_info(:terminals_changed, socket),
-    do: {:noreply, assign(socket, :terminals, Terminals.list())}
+    do: {:noreply, assign(socket, :terminals, length(Terminals.list()))}
 
   def handle_info(:refresh, socket), do: {:noreply, refresh(socket)}
 
@@ -200,17 +195,6 @@ defmodule HostWeb.ContainerLive.Index do
     end
   end
 
-  defp terminal_name(terminal, containers) do
-    case Enum.find(containers, &(&1.id == terminal.container_id)) do
-      nil -> String.slice(terminal.container_id, 0, 12)
-      container -> container.name
-    end
-  end
-
-  defp viewers_text(0), do: "not open anywhere"
-  defp viewers_text(1), do: "open in a window"
-  defp viewers_text(count), do: "open in #{count} windows"
-
   # An icon above its name, like in the dock
   defp action_class do
     "flex min-h-[64px] flex-col items-center justify-center gap-1 px-2 text-[13px] font-medium " <>
@@ -247,8 +231,8 @@ defmodule HostWeb.ContainerLive.Index do
 
   defp summary(container) do
     case {Container.state(container), Container.problem(container)} do
-      {:crashing, _} -> "Keeps restarting. Check the logs below."
-      {_, :failed} -> "Stopped with an error. Check the logs below."
+      {:crashing, _} -> "Keeps restarting. Check its logs."
+      {_, :failed} -> "Stopped with an error. Check its logs."
       {_, :unhealthy} -> "Running, but its health check is failing."
       {:running, _} -> running_summary(port_text(container))
       {:stopped, _} -> "Stopped"

@@ -31,8 +31,8 @@ defmodule HostWeb.Router do
 
       live "/manage", ContainerLive.Index, :index
       live "/manage/:id", ContainerLive.Index, :show
-      live "/manage/:id/shell", ContainerLive.Shell, :show
       live "/manage/:id/logs", ContainerLive.Logs, :show
+      live "/terminal", TerminalLive, :index
 
       live "/settings", SettingsLive, :index
       live "/settings/:section", SettingsLive, :show

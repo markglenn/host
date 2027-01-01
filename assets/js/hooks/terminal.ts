@@ -10,6 +10,7 @@ class TerminalHook extends Hook {
   ended = false;
   replaying = 0;
   joined = false;
+  wasActive = false;
 
   mounted() {
     // An embedded terminal is part of a page, instead of having its own window
@@ -51,9 +52,11 @@ class TerminalHook extends Hook {
     // This is asked again for each time that it reconnects
     const params = () => ({
       container_id: this.el.dataset.containerId,
-      cols: terminal.cols,
-      rows: terminal.rows,
-      resume: this.joined === true
+      tab: this.el.dataset.tab,
+      direction: this.el.dataset.direction,
+      resume: this.joined === true,
+      // One in another tab leaves the size to those who look at the shell
+      ...(this.isActive() && { cols: terminal.cols, rows: terminal.rows })
     });
     const channel = this.channel = window.userSocket.channel(`terminal:${this.el.dataset.type}:${this.el.dataset.topic}`, params);
 
@@ -66,7 +69,14 @@ class TerminalHook extends Hook {
       this.startShell(terminal, channel);
     }
 
-    if (!embedded) terminal.focus();
+    if (this.isPane()) {
+      terminal.textarea?.addEventListener("focus", () => this.pushEvent("focus-pane", { id: this.el.dataset.topic }));
+      this.handleEvent("focus-terminal", ({ id }) => {
+        if (id === this.el.dataset.topic) terminal.focus();
+      });
+    } else if (!embedded) {
+      terminal.focus();
+    }
 
     // On cmd + k clear the terminal
     terminal.attachCustomKeyEventHandler(e => {
@@ -81,9 +91,29 @@ class TerminalHook extends Hook {
     this.observer.observe(this.el);
   }
 
+  // The terminal window has several, and only shows those of one tab
+  isPane() {
+    return "pane" in this.el.dataset;
+  }
+
+  isActive() {
+    return this.el.dataset.active !== "false";
+  }
+
+  updated() {
+    const active = this.isActive();
+    if (active && !this.wasActive) this.sendSize();
+    this.wasActive = active;
+  }
+
+  sendSize() {
+    if (!this.terminal || this.ended || !this.isActive() || this.channel?.state !== "joined") return;
+    this.channel.push("resize", { cols: this.terminal.cols, rows: this.terminal.rows });
+  }
+
   startShell(terminal: Terminal, channel: Channel) {
+    this.wasActive = this.isActive();
     const status = this.el.querySelector<HTMLElement>("[data-status]");
-    let used = false;
     this.replaying = 0;
 
     terminal.onData(data => {
@@ -93,16 +123,13 @@ class TerminalHook extends Hook {
       if (!this.ended) {
         // Phoenix would send it later, when it may not be expected anymore
         if (channel.state !== "joined") return;
-        used = true;
         channel.push("write", { data });
       } else if (data === "\r") {
-        window.location.reload();
+        this.pushEvent("restart-pane", { id: this.el.dataset.topic });
       }
     });
 
-    terminal.onResize(({ cols, rows }) => {
-      if (!this.ended && channel.state === "joined") channel.push("resize", { cols, rows });
-    });
+    terminal.onResize(() => this.sendSize());
 
     // All that the shell showed until now. The start clears the terminal, in line
     // with what is still being written to it.
@@ -112,12 +139,7 @@ class TerminalHook extends Hook {
       terminal.write(new Uint8Array(content), () => this.replaying--);
     });
 
-    channel.on("closed", () => {
-      this.endShell("The shell has ended.");
-
-      // A shell that ends by itself failed to start, so leave its output to read
-      if (used) window.close();
-    });
+    channel.on("closed", () => this.endShell("The shell has ended."));
 
     // The shell keeps running, and the channel joins again by itself
     channel.onError(() => {

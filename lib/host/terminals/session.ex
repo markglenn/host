@@ -32,6 +32,7 @@ defmodule Host.Terminals.Session do
           viewers: %{},
           history: struct!(History, Keyword.take(config(), [:max])),
           used: false,
+          place: args.place,
           expiry: nil
         }
 
@@ -58,7 +59,8 @@ defmodule Host.Terminals.Session do
   @impl true
   def handle_cast({:write, viewer, data}, state) do
     TtyClient.write(state.tty, data)
-    {:noreply, put_size(%{state | used: true}, state.viewers[viewer])}
+    state = if state.used, do: state, else: put_info(%{state | used: true})
+    {:noreply, put_size(state, state.viewers[viewer])}
   end
 
   def handle_cast({:resize, viewer, size}, state) do
@@ -67,6 +69,7 @@ defmodule Host.Terminals.Session do
       else: {:noreply, state}
   end
 
+  def handle_cast({:place, place}, state), do: {:noreply, put_info(%{state | place: place})}
   def handle_cast(:stop, state), do: close(state)
 
   @impl true
@@ -115,7 +118,9 @@ defmodule Host.Terminals.Session do
       id: state.id,
       container_id: state.container_id,
       started_at: state.started_at,
-      viewers: map_size(state.viewers)
+      viewers: map_size(state.viewers),
+      used: state.used,
+      place: state.place
     }
 
     Registry.update_value(@registry, state.id, fn _previous -> info end)

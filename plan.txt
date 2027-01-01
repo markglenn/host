@@ -49,6 +49,9 @@ Adopted Compose projects, which stay where they are
 Terminals in containers
    - They keep running without a browser, and any page can go back to them
    - Forgotten ones end after a day
+   - A window of their own with all of them in tabs, the same on every device. A tab
+     can be split
+   - Search for any container and go to its terminal, also with the keyboard
 
 Backups
    - "Back up now" and "Restore" buttons. The app is stopped while it is copied
@@ -63,7 +66,6 @@ Backups
 NEXT
 
 1. A terminal that is a reason to use Host
-   - Its own page, with tabs, split view, and a quick way to any container
    - Pick the user, also those that have "nologin" as their shell, such as www-data
    - A helper container with common tools, for images without a shell
    - Search the output, open links, copy and paste, change the size of the text,

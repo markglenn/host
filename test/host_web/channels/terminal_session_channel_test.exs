@@ -10,7 +10,12 @@ defmodule HostWeb.TerminalSessionChannelTest do
 
   # Runs a Docker that sends each request to the test, which then responds to it
   setup do
-    path = Path.join(System.tmp_dir!(), "host-#{System.unique_integer([:positive])}.sock")
+    path =
+      Path.join(
+        System.tmp_dir!(),
+        "host-#{System.pid()}-#{System.unique_integer([:positive])}.sock"
+      )
+
     {:ok, listener} = :gen_tcp.listen(0, [:binary, active: false, ifaddr: {:local, path}])
     test = self()
     start_supervised!({Task, fn -> accept(listener, test) end})
@@ -101,8 +106,8 @@ defmodule HostWeb.TerminalSessionChannelTest do
     end
   end
 
-  defp open_shell(output \\ "") do
-    task = join_shell()
+  defp open_shell(output \\ "", params \\ %{}) do
+    task = join_shell(params)
     assert_receive {:docker, "/containers/gitea/exec", create, conn}, 2_000
     respond(conn, 201, %{"Id" => "shell"})
     assert_receive {:docker, "/exec/shell/start", %{"Tty" => true}, shell}, 2_000
@@ -116,6 +121,22 @@ defmodule HostWeb.TerminalSessionChannelTest do
     %{create: create} = open_shell()
 
     assert %{"Tty" => true, "ConsoleSize" => [30, 100]} = create
+  end
+
+  test "knows its tab, and whether it was used" do
+    %{socket: socket} = open_shell("", %{"tab" => "7", "direction" => "column"})
+    assert [%{place: %{tab: "7", direction: :column}, used: false}] = Terminals.list()
+
+    push(socket, "write", %{"data" => "ls"})
+    Terminals.place("1", %{tab: "8", direction: :row})
+    wait_until(fn -> match?([%{place: %{tab: "8"}, used: true}], Terminals.list()) end)
+  end
+
+  test "gets a tab of its own, after the others, when it has none" do
+    earlier = Terminals.new_place().tab
+    open_shell("", %{"tab" => "", "direction" => "up"})
+    assert [%{place: %{tab: tab, direction: :row}}] = Terminals.list()
+    assert tab > earlier
   end
 
   test "sends output, including what arrives with the headers" do

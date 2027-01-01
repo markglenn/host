@@ -234,51 +234,36 @@ defmodule HostWeb.ContainerLiveTest do
 
       assert_patch(view, ~p"/manage/abc")
       assert has_element?(view, "h2", "web")
-      assert has_element?(view, ~s([data-type="logs"][data-container-id="abc"]))
-
-      view |> element("button", "Details") |> render_click()
       assert has_element?(view, "dd", "8080 → 80/tcp")
+
+      view |> element("button", "Logs") |> render_click()
+      assert has_element?(view, ~s([data-type="logs"][data-container-id="abc"]))
     end
 
     test "only has a terminal for containers that are running", %{conn: conn} do
       {:ok, view, _html} = live(conn, ~p"/manage/abc")
-      assert has_element?(view, ~s(a[href="/manage/abc/shell"]))
+      assert has_element?(view, ~s(#open-terminal[href="/terminal?container=abc"]))
 
       {:ok, view, _html} = live(conn, ~p"/manage/def")
       assert has_element?(view, "h2", "database")
-      refute has_element?(view, ~s(a[href="/manage/def/shell"]))
+      refute has_element?(view, "#open-terminal")
     end
 
-    test "keeps the shell in the address of its page", %{conn: conn} do
-      assert {:error, {_, %{to: "/manage/abc/shell?session=" <> session = path}}} =
-               live(conn, ~p"/manage/abc/shell")
-
-      {:ok, view, _html} = live(conn, path)
-      assert has_element?(view, ~s([data-type="shell"][data-topic="#{session}"]))
-    end
-
-    test "lists the open terminals", %{conn: conn} do
+    test "has a link to the terminals that are open", %{conn: conn} do
       {:ok, view, _html} = live(conn, ~p"/manage")
-      refute has_element?(view, "#terminals")
+      refute has_element?(view, "#open-terminals")
 
       # In place of a shell, as this Docker has none
-      info = %{id: "one", container_id: "abc", started_at: DateTime.utc_now(), viewers: 0}
-      {:ok, _} = Registry.register(Host.Terminals.Registry, "one", info)
+      {:ok, _} =
+        Registry.register(Host.Terminals.Registry, "one", %{started_at: DateTime.utc_now()})
+
       Host.Terminals.broadcast_change()
-
-      assert has_element?(view, "#terminal-one", "web")
-      assert has_element?(view, "#terminal-one", "not open anywhere")
-      assert has_element?(view, ~s(#terminal-one a[href="/manage/abc/shell?session=one"]))
-
-      view |> element("#terminal-one button", "End") |> render_click()
-      assert_receive {:"$gen_cast", :stop}
+      assert has_element?(view, "#open-terminals", "1 terminal")
     end
 
-    test "opens the terminal and logs in their own window", %{conn: conn} do
-      for type <- ["shell", "logs"] do
-        {:ok, view, _html} = live(conn, "/manage/abc/#{type}?session=one")
-        assert has_element?(view, ~s([data-type="#{type}"][data-container-id="abc"]))
-      end
+    test "opens the logs in their own window", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/manage/abc/logs")
+      assert has_element?(view, ~s([data-type="logs"][data-container-id="abc"]))
     end
   end
 
