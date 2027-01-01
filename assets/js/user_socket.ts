@@ -58,8 +58,8 @@ socket.onClose((event: CloseEvent) => {
   if (event?.code === 1000) setTimeout(() => socket.disconnect(() => socket.connect()), 1000);
 });
 
-// Finally, connect to the socket:
-socket.connect()
+// Finally, connect to the socket. The login page has no token:
+if (token) socket.connect()
 
 // Now that you are connected, you can join channels with a topic.
 // Let's assume you have a channel with a topic named `room` and the

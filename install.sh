@@ -77,9 +77,9 @@ write_config() {
   cat >"$CONFIG" <<EOF
 # The settings of Host. Restart it after a change: sudo systemctl restart host
 
-# Host has no login: anyone who can open it controls this machine. Other machines
-# can open it when BIND is 0.0.0.0, and PHX_HOST has the name or address of this
-# machine as you type it in the browser. Separate more than one with commas.
+# Other machines can open Host when BIND is 0.0.0.0, and PHX_HOST has the name or
+# address of this machine as you type it in the browser. Separate more than one with
+# commas. Choose the password of Host before you change this.
 BIND=127.0.0.1
 PHX_HOST=localhost
 PORT=5000

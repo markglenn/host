@@ -1,0 +1,54 @@
+defmodule HostWeb.LoginHTML do
+  use HostWeb, :html
+
+  def show(assigns) do
+    ~H"""
+    <div class="wall flex min-h-screen flex-col items-center justify-center px-4 py-7 text-[15px] leading-[1.4]">
+      <main class="panel flex w-full max-w-[420px] flex-col gap-5 px-6 py-8 sm:px-8">
+        <HostWeb.Logo.logo class="h-12 self-start" />
+        <div>
+          <h1 class="text-2xl font-semibold">{@page_title}</h1>
+          <p :if={@set_up} class="mt-1 text-soft">
+            Everyone who knows it controls this machine, so pick one that you don't use elsewhere.
+          </p>
+        </div>
+        <.form for={%{}} action={~p"/login"} class="flex flex-col gap-4">
+          <%!-- Password managers want a name to save the password with --%>
+          <input type="text" name="username" value="admin" autocomplete="username" hidden />
+          <div>
+            <label for="password" class="mb-1 block font-medium">Password</label>
+            <input
+              type="password"
+              id="password"
+              name="password"
+              required
+              autofocus
+              minlength={@set_up && "8"}
+              autocomplete={if @set_up, do: "new-password", else: "current-password"}
+              class={input_class()}
+            />
+          </div>
+          <div :if={@set_up}>
+            <label for="password-confirmation" class="mb-1 block font-medium">
+              The same password again
+            </label>
+            <input
+              type="password"
+              id="password-confirmation"
+              name="password_confirmation"
+              required
+              autocomplete="new-password"
+              class={input_class()}
+            />
+          </div>
+          <p :if={@error} role="alert" class="text-warn">{@error}</p>
+          <.button type="submit">{if @set_up, do: "Save and log in", else: "Log in"}</.button>
+        </.form>
+      </main>
+    </div>
+    """
+  end
+
+  defp input_class,
+    do: "min-h-[44px] w-full rounded-xl border-ink/30 bg-field text-ink placeholder:text-soft"
+end

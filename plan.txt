@@ -82,6 +82,14 @@ HTTPS for Host itself
      it through a DNS record, so nothing is open to the internet
    - Host runs Caddy in front of itself, which only lets visitors from home in
 
+Login
+   - One password, which is set on the first visit. A file next to the database
+     removes it when it is forgotten
+   - Covers the pages, the LiveView connections and the terminal socket
+   - Browsers stay logged in when Host restarts, until 90 days without a visit
+   - Limits how often a visitor can try a password
+   - Log out, and log out everywhere
+
 
 NEXT
 
@@ -127,13 +135,7 @@ LAST
    - Choose where backups are stored, and how many to keep
    - Back up on a schedule, and to another disk or machine
 
-8. Login
-   - One admin account, with a password that is set on the first visit
-   - Cover the pages, the LiveView connections and the terminal socket
-   - Limit how often a password can be tried
-   - Log out, and log out everywhere
-
-9. Release (v0.1.0)
+8. Release (v0.1.0)
    - Run mix host.catalog, to include the current apps
    - Try the image on a NAS, such as Synology, Unraid or TrueNAS
    - Offer their usual folders by themselves, such as /volume1. For now they
@@ -178,7 +180,7 @@ Access and security
    - HTTPS with a certificate that you already have
    - An alert when the certificate can't be renewed
    - Access from outside, through Tailscale or WireGuard
-   - Passkeys and two-factor login (see 8)
+   - Passkeys and two-factor login
    - Warn about known security holes in the images of apps
 
 Further out

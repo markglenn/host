@@ -308,9 +308,20 @@ defmodule HostWeb.TerminalSessionChannelTest do
 
   describe "connecting" do
     test "needs a token from a page" do
-      token = Phoenix.Token.sign(HostWeb.Endpoint, "user socket", nil)
+      {:ok, login} = Host.Login.set_up("correct horse", "correct horse")
+      id = Host.Login.visit(login)
+      token = Phoenix.Token.sign(HostWeb.Endpoint, "user socket", id)
 
-      assert {:ok, _} = connect(UserSocket, %{"token" => token})
+      assert {:ok, socket} = connect(UserSocket, %{"token" => token})
+
+      HostWeb.Endpoint.subscribe(UserSocket.id(socket))
+      Host.Login.log_out(id)
+      assert_receive %{event: "disconnect"}
+      assert :error = connect(UserSocket, %{"token" => token})
+
+      # Pages from before there was a login
+      old = Phoenix.Token.sign(HostWeb.Endpoint, "user socket", nil)
+      assert :error = connect(UserSocket, %{"token" => old})
       assert :error = connect(UserSocket, %{"token" => "made up"})
       assert :error = connect(UserSocket, %{})
     end

@@ -35,7 +35,16 @@ defmodule HostWeb.SettingsLiveTest do
   test "has a section for everything in the side bar", %{conn: conn} do
     {:ok, view, _html} = live(conn, ~p"/settings")
 
-    for section <- ["Clock", "Folders", "HTTPS", "App access", "Alerts", "About", "Theme"] do
+    for section <- [
+          "Clock",
+          "Folders",
+          "HTTPS",
+          "App access",
+          "Alerts",
+          "Login",
+          "About",
+          "Theme"
+        ] do
       view |> element("main nav a", section) |> render_click()
       assert has_element?(view, ~s(main nav a[aria-current="page"]), section)
       assert has_element?(view, "main h2", section)

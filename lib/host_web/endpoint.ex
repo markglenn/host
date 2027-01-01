@@ -8,7 +8,10 @@ defmodule HostWeb.Endpoint do
     store: :cookie,
     key: "_host_key",
     signing_salt: "lsO80iDh",
-    same_site: "Lax"
+    same_site: "Lax",
+    # Stays when the browser is closed. Browsers allow no more than 400 days, and
+    # `Host.Login` decides when a login ends
+    max_age: 400 * 24 * 60 * 60
   ]
 
   socket "/live", Phoenix.LiveView.Socket,
@@ -48,6 +51,10 @@ defmodule HostWeb.Endpoint do
     parsers: [:urlencoded, :multipart, :json],
     pass: ["*/*"],
     json_decoder: Phoenix.json_library()
+
+  # Caddy tells when it was opened with HTTPS. The cookie is then only sent with HTTPS,
+  # and so not to apps on the same name
+  plug Plug.RewriteOn, [:x_forwarded_proto]
 
   plug Plug.MethodOverride
   plug Plug.Head

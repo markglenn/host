@@ -21,29 +21,21 @@ defmodule HostWeb.UserSocket do
 
   channel "terminal:*", HostWeb.TerminalSessionChannel
 
-  # Only pages of this app have a token, so other websites can't connect. It is
-  # not a login: anyone who can open a page gets one. It doesn't expire, as a page
-  # that stays open must be able to reconnect.
+  # Only pages have a token, and only those who are logged in can open them. It lasts as
+  # long as the login, as a page that stays open must be able to reconnect.
   @impl true
   def connect(%{"token" => token}, socket, _connect_info) do
-    case Phoenix.Token.verify(socket, "user socket", token, max_age: :infinity) do
-      {:ok, _user_id} -> {:ok, socket}
-      {:error, _reason} -> :error
+    with {:ok, login_id} <- Phoenix.Token.verify(socket, "user socket", token, max_age: :infinity),
+         true <- Host.Login.active?(login_id) do
+      {:ok, assign(socket, :login_id, login_id)}
+    else
+      _ -> :error
     end
   end
 
   def connect(_params, _socket, _connect_info), do: :error
 
-  # Socket IDs are topics that allow you to identify all sockets for a given user:
-  #
-  #     def id(socket), do: "user_socket:#{socket.assigns.user_id}"
-  #
-  # Would allow you to broadcast a "disconnect" event and terminate
-  # all active sockets and channels for a given user:
-  #
-  #     Elixir.HostWeb.Endpoint.broadcast("user_socket:#{user.id}", "disconnect", %{})
-  #
-  # Returning `nil` makes this socket anonymous.
+  # Closes the connection when the login ends
   @impl true
-  def id(_socket), do: nil
+  def id(socket), do: Host.Login.topic(socket.assigns.login_id)
 end

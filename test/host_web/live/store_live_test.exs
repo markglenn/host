@@ -158,7 +158,7 @@ defmodule HostWeb.StoreLiveTest do
           "gone/home.webp",
           "working/..%2Fapp.yml"
         ],
-        do: assert(build_conn() |> get("/catalog/" <> path) |> response(404))
+        do: assert(conn |> get("/catalog/" <> path) |> response(404))
   end
 
   test "installs an app of LinuxServer.io", %{conn: conn} do

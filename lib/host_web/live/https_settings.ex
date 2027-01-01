@@ -288,8 +288,8 @@ defmodule HostWeb.HttpsSettings do
         </div>
 
         <p class="text-warn">
-          Everyone in your home network can then open Host. It has no login, so they control this
-          machine. Nothing has to be open to the internet, so don't forward any ports to it.
+          Everyone in your home network can then open the login page of Host. Nothing has to be
+          open to the internet, so don't forward any ports to it.
         </p>
         <p :if={@error} role="alert" class="text-warn [overflow-wrap:anywhere]">{@error}</p>
         <div class="flex flex-wrap gap-2">

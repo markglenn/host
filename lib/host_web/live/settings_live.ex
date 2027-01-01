@@ -7,6 +7,7 @@ defmodule HostWeb.SettingsLive do
   alias Host.Clock
   alias Host.Docker.Client
   alias Host.Folders
+  alias Host.Login
   alias Host.Machine
   alias Host.Themes
 
@@ -17,6 +18,7 @@ defmodule HostWeb.SettingsLive do
     {"https", "HTTPS", "hero-lock-closed"},
     {"apps", "App access", "hero-globe-alt"},
     {"alerts", "Alerts", "hero-bell"},
+    {"login", "Login", "hero-key"},
     {"about", "About", "hero-information-circle"}
   ]
 
@@ -63,6 +65,9 @@ defmodule HostWeb.SettingsLive do
 
   # Its component has everything
   defp load(socket, "https"), do: socket
+
+  # The number gives an empty form after a change
+  defp load(socket, "login"), do: assign(socket, :password_changes, 0)
 
   defp load(socket, "alerts") do
     channel = Alerts.channel()
@@ -168,6 +173,17 @@ defmodule HostWeb.SettingsLive do
     case Alerts.put_channel(channel) do
       :ok -> {:noreply, socket |> assign(:error, nil) |> load("alerts") |> send_test()}
       {:error, message} -> {:noreply, assign(socket, error: message, address: url)}
+    end
+  end
+
+  def handle_event(
+        "change-password",
+        %{"password" => current, "new_password" => new, "password_confirmation" => confirmation},
+        socket
+      ) do
+    case Login.change_password(socket.assigns.login_id, current, new, confirmation) do
+      :ok -> {:noreply, socket |> assign(:error, nil) |> update(:password_changes, &(&1 + 1))}
+      {:error, message} -> {:noreply, assign(socket, :error, message)}
     end
   end
 
@@ -389,6 +405,57 @@ defmodule HostWeb.SettingsLive do
       internet.
     </.intro>
     <.live_component module={HostWeb.HttpsSettings} id="https" />
+    """
+  end
+
+  defp section(%{id: "login"} = assigns) do
+    ~H"""
+    <.intro title="Login">
+      This browser stays logged in, also when Host restarts. It only has to log in again when you
+      don't open Host for 90 days.
+    </.intro>
+    <form
+      id={"password-form-#{@password_changes}"}
+      phx-submit="change-password"
+      class="card flex max-w-[640px] flex-col gap-4 px-5 py-4"
+    >
+      <h3 class="text-lg font-semibold">Change the password</h3>
+      <input type="text" name="username" value="admin" autocomplete="username" hidden />
+      <div :for={
+        {name, label, autocomplete} <- [
+          {"password", "Current password", "current-password"},
+          {"new_password", "New password", "new-password"},
+          {"password_confirmation", "New password again", "new-password"}
+        ]
+      }>
+        <label for={name} class="mb-1 block font-medium">{label}</label>
+        <input
+          type="password"
+          id={name}
+          name={name}
+          required
+          autocomplete={autocomplete}
+          class="min-h-[44px] w-full rounded-xl border-ink/30 bg-field text-ink"
+        />
+      </div>
+      <p :if={@error} role="alert" class="text-warn">{@error}</p>
+      <p :if={!@error && @password_changes > 0} role="status">
+        The password is changed, and your other browsers are logged out.
+      </p>
+      <.button type="submit" class="self-start">Change password</.button>
+    </form>
+    <div class="mt-5 flex flex-wrap gap-x-6 gap-y-2">
+      <.link href={~p"/login"} method="delete" class="inline-flex min-h-[44px] items-center underline">
+        Log out
+      </.link>
+      <.link
+        href={~p"/login?everywhere=true"}
+        method="delete"
+        class="inline-flex min-h-[44px] items-center underline"
+      >
+        Log out everywhere
+      </.link>
+    </div>
     """
   end
 

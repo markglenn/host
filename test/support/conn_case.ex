@@ -33,6 +33,29 @@ defmodule HostWeb.ConnCase do
 
   setup tags do
     Host.DataCase.setup_sandbox(tags)
-    {:ok, conn: Phoenix.ConnTest.build_conn()}
+    conn = Phoenix.ConnTest.build_conn()
+
+    # Tests of the login itself have the tag `logged_out`. Async ones don't open pages
+    if tags[:async] || tags[:logged_out], do: {:ok, conn: conn}, else: {:ok, conn: log_in(conn)}
+  end
+
+  @password "correct horse"
+
+  @doc """
+  Logs a browser in, with the password `"correct horse"`.
+  """
+  def log_in(conn) do
+    # Writes first, as SQLite doesn't wait for others once a test has read something
+    token =
+      with {:error, _message} <- Host.Login.set_up(@password, @password),
+           {:ok, token} <- Host.Login.log_in(@password, :test) do
+        token
+      else
+        {:ok, token} -> token
+      end
+
+    conn
+    |> Phoenix.ConnTest.init_test_session(%{})
+    |> HostWeb.Auth.log_in(token)
   end
 end

@@ -48,7 +48,7 @@ sudo docker compose up --detach --build
 
 [`compose.yaml`](compose.yaml) has the settings. Host is then at [`localhost:5000`](http://localhost:5000).
 
-**Host has no login yet.** Anyone who can open it controls the server, so it can only be opened from the server itself. To use it from another machine, make a tunnel with `ssh -L 5000:localhost:5000 your-server`. On a network that you trust, you can change `BIND` and `PHX_HOST` instead.
+The first visit chooses [the password](#login). Who has it controls the server, so choose it before you let other machines in. Until you change that, Host can only be opened from the server itself. To use it from another machine, make a tunnel with `ssh -L 5000:localhost:5000 your-server`, or change `BIND` and `PHX_HOST`. Without [HTTPS](#https), others on the network could read the password when you log in.
 
 Host uses the Docker of the server, so your apps run next to it, and keep running without it. The Docker socket gives it full control of the server. It also gets all folders, to let you pick those that an app can use. To give it less, replace `/:/host` in `compose.yaml` by the folders that you want to share, at any path:
 
@@ -156,7 +156,7 @@ Installed apps are updated from the store, to the version in the catalog. Host m
 
 Containers are named by their `host.name` label. Add `host.helper: "true"` to those that shouldn't be on the home screen, such as a database. The images of an app are removed when it is uninstalled, unless another container uses them.
 
-Installed apps are in `apps_dev` in development. In production they are in `apps` next to the database, or in `APPS_PATH`. Apps can only be opened from the machine itself, unless that is changed in the settings. `APPS_BIND` is what is used until then. Host has no login yet, so don't expose it to a network you don't trust.
+Installed apps are in `apps_dev` in development. In production they are in `apps` next to the database, or in `APPS_PATH`. Apps can only be opened from the machine itself, unless that is changed in the settings. `APPS_BIND` is what is used until then.
 
 ### Other apps
 
@@ -182,6 +182,21 @@ Restoring first makes a backup of how the app is now, and goes back to that when
 
 Backups are in `backups` next to the database, or in `BACKUPS_PATH`, and in `data/backups` in development. Each is a folder that you can copy to another disk or machine, with the volumes as `.tar.gz` files. They also have the app's passwords, so keep them private. A backup on the same disk doesn't help when that disk breaks.
 
+## Login
+
+There is one password, which the first visit chooses. A browser stays logged in when it is closed, and when Host restarts or is updated. It only has to log in again after 90 days without opening Host. Under Settings, *Login* changes the password, which logs out all other browsers, and logs out this browser or all of them. That also closes their open pages and terminals.
+
+After 10 wrong passwords, a visitor has to wait for up to 15 minutes.
+
+If you forgot the password, make a file `reset-password` next to the database, and restart Host. The next visit then chooses a new one, so do this when nobody else can get there first:
+
+```sh
+sudo touch /var/lib/host/reset-password
+sudo docker restart host         # or: sudo systemctl restart host
+```
+
+Without HTTPS, browsers send the cookie of Host to everything on the same name, also to apps on another port. So only install apps that you trust, or open Host with HTTPS.
+
 ## HTTPS
 
 Under Settings, *HTTPS* opens Host on a name of your own domain, such as `https://host.example.com`, with a certificate of [Let's Encrypt](https://letsencrypt.org) that every browser trusts. You need:
@@ -193,9 +208,9 @@ Host does the rest, with two containers. [lego](https://go-acme.github.io/lego) 
 
 Caddy needs ports 80 and 443 of the server, and its firewall has to allow them. This doesn't work with Docker Desktop or rootless Docker.
 
-**Only visitors with a private address, or from your Tailscale, can open Host there**, as it has no login. Don't forward these ports in your router, or put a tunnel or proxy in front of Caddy: some of those hide where visitors come from, and then everyone could open Host.
+**Only visitors with a private address, or from your Tailscale, can open Host there**, and they still need the password. Don't forward these ports in your router, or put a tunnel or proxy in front of Caddy: some of those hide where visitors come from, and then the whole internet could try to log in.
 
-This is next to the address that Host already has, which keeps working without Caddy. It also works when `BIND` is `127.0.0.1`: everyone in your network can then open Host. Apps open on the same name with their own port, and without HTTPS for now.
+This is next to the address that Host already has, which keeps working without Caddy. It also works when `BIND` is `127.0.0.1`: everyone in your network can then open its login page. Apps open on the same name with their own port, and without HTTPS for now. Once you logged in with HTTPS, you can't log in without it on the same name, such as `http://host.example.com:5000`. Use HTTPS, or the IP address.
 
 If the name can't be found at home but exists elsewhere, your router probably hides names that lead to a home address. Look for *DNS rebind protection* in its settings.
 

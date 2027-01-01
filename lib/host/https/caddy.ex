@@ -74,7 +74,8 @@ defmodule Host.Https.Caddy do
   @doc """
   The configuration of Caddy for a name, and the address of this machine in Tailscale.
 
-  Host has no login, so only visitors with a private address get to it. Those of
+  Host controls the machine, so only visitors with a private address get to it, also
+  with the password. Those of
   Tailscale have one that an internet provider can also use for its customers, so they
   only count when they come in through Tailscale.
   """

@@ -70,7 +70,7 @@ if config_env() == :prod do
   # the main one. Others can't connect, as a website could otherwise pose as Host.
   hosts = String.split(System.get_env("PHX_HOST") || "localhost", ",", trim: true)
 
-  # There is no login, so other machines only get access when this is changed
+  # Other machines only get access when this is changed
   {:ok, ip} =
     (System.get_env("BIND") || "127.0.0.1") |> String.to_charlist() |> :inet.parse_address()
 
