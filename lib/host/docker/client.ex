@@ -228,6 +228,17 @@ defmodule Host.Docker.Client do
   end
 
   @doc """
+  An image that is on this machine.
+  """
+  @spec get_image(String.t()) :: {:ok, map()} | {:error, String.t()}
+  def get_image(id) do
+    case Tesla.get(client(), "/images/#{id}/json") do
+      {:ok, %{status: 200, body: %{} = image}} -> {:ok, image}
+      response -> failure(response)
+    end
+  end
+
+  @doc """
   Gives an image a name, which another image may have now.
   """
   @spec tag_image(String.t(), String.t()) :: :ok | {:error, String.t()}

@@ -24,6 +24,7 @@ defmodule Host.Application do
       Host.Apps.Catalog,
       Host.Apps.LinuxServer,
       {Task, &Host.Apps.resume_interrupted/0},
+      Host.Apps.ImageUpdates,
       {Task.Supervisor, name: Host.Widgets.TaskSupervisor},
       Host.Widgets.Poller,
       Host.Terminals,

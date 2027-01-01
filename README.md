@@ -170,6 +170,8 @@ Host runs a copy of the file with the variables filled in. You can pick another 
 
 Updating or saving a file downloads the newest images and restarts what changed. Host goes back to the old files and images when a container stops within a few seconds. Images that you build yourself aren't updated, and Host can't make backups of adopted apps yet. When Host runs in a container, it needs access to the folder of the app, and may write there to edit its files.
 
+Host looks once a day for newer images of these apps and of those from your own Compose file, and the store says when there is one. For that it asks the registry of each image, such as Docker Hub, without downloading anything. A tag such as `latest` or `18` can be for a newer image now, which *Update* downloads. For a tag of one version, such as `1.2.3`, Host tells you which newer one there is, and you change the file yourself. Databases are only compared within their major version, as a newer one often can't read the old data. Images of a registry that needs an account are left out.
+
 ### Backups
 
 An app's page in the store can back it up, and go back to a backup. A backup has the app's volumes, what it keeps in its own folder, its settings and its version. It doesn't have the folders that you connected, so if an update fails, the database of an app goes back but the files in your folder don't. The app is stopped while its volumes are copied, as a copy of a database that is in use may not work.

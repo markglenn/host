@@ -10,6 +10,7 @@ defmodule HostWeb.StoreLive.Index do
   alias Host.Apps.Backup
   alias Host.Apps.Catalog
   alias Host.Apps.Environment
+  alias Host.Apps.ImageUpdates
   alias Host.Containers.Container
   alias Host.Home
   alias Host.Widgets
@@ -79,7 +80,7 @@ defmodule HostWeb.StoreLive.Index do
   end
 
   def handle_event("refresh-catalog", _params, socket) do
-    {:noreply, socket |> assign(:refresh, :busy) |> start_async(:refresh, &Catalog.refresh/0)}
+    {:noreply, socket |> assign(:refresh, :busy) |> start_async(:refresh, &refresh/0)}
   end
 
   def handle_event("install", %{"id" => id}, socket) do
@@ -114,6 +115,11 @@ defmodule HostWeb.StoreLive.Index do
 
   def handle_event("update", %{"id" => id} = params, socket) do
     result = Apps.update(id, backup: params["backup"] != "false")
+    {:noreply, socket |> clear_error(id) |> put_result(id, result)}
+  end
+
+  def handle_event("update-images", %{"id" => id} = params, socket) do
+    result = Apps.update_images(id, backup: params["backup"] != "false")
     {:noreply, socket |> clear_error(id) |> put_result(id, result)}
   end
 
@@ -289,14 +295,30 @@ defmodule HostWeb.StoreLive.Index do
     assign(socket,
       apps: apps,
       installed: Map.new(installed, &{&1.id, &1}),
-      updates: Apps.list_updates()
+      updates: Apps.list_updates(),
+      image_updates: ImageUpdates.list()
     )
+  end
+
+  defp refresh do
+    result = Catalog.refresh()
+    ImageUpdates.check()
+    result
   end
 
   # The apps that can be updated and aren't being changed already
   defp updatable(%{apps: apps, updates: updates, operations: operations}) do
     Enum.filter(apps, fn app ->
       match?({:available, _}, updates[app.id]) and not is_map_key(operations, app.id)
+    end)
+  end
+
+  # Those that aren't from the store, and have a newer image. They are updated one by
+  # one, as that can need a change to their file.
+  defp outdated(%{apps: apps, image_updates: updates, operations: operations}) do
+    Enum.filter(apps, fn app ->
+      app.source in [:compose, :adopted] and is_map_key(updates, app.id) and
+        not is_map_key(operations, app.id)
     end)
   end
 
@@ -317,6 +339,9 @@ defmodule HostWeb.StoreLive.Index do
     [app.name, app.tagline | app.categories]
     |> Enum.any?(&(&1 |> String.downcase() |> String.contains?(search)))
   end
+
+  defp updates_text(1), do: "1 update"
+  defp updates_text(count), do: "#{count} updates"
 
   defp refresh_text(nil), do: "Host looks for new apps and versions once a day."
   defp refresh_text(:busy), do: "Looking for new apps and versions…"
@@ -422,6 +447,7 @@ defmodule HostWeb.StoreLive.Index do
         selected: selected(assigns),
         visible: visible(assigns),
         updatable: updatable(assigns),
+        outdated: outdated(assigns),
         projects: if(assigns.selected_id, do: [], else: Adopted.list_projects(assigns.containers))
       )
 
@@ -437,6 +463,7 @@ defmodule HostWeb.StoreLive.Index do
         operation={@operations[@selected.id]}
         error={@errors[@selected.id]}
         changed={@changed}
+        image_updates={@image_updates[@selected.id] || []}
         container={container(@containers, @selected)}
         host={@host}
         widgets={@widgets}
@@ -449,6 +476,7 @@ defmodule HostWeb.StoreLive.Index do
         installed={@installed[@selected.id]}
         operation={@operations[@selected.id]}
         update={@updates[@selected.id]}
+        image_updates={@image_updates[@selected.id] || []}
         error={@errors[@selected.id]}
         container={container(@containers, @selected)}
         host={@host}
@@ -521,17 +549,17 @@ defmodule HostWeb.StoreLive.Index do
           </form>
         </div>
         <section
-          :if={@updatable != []}
+          :if={@updatable != [] or @outdated != []}
           id="updates"
           class="card mt-5 flex flex-wrap items-center gap-x-5 gap-y-3 px-5 py-4"
         >
           <div class="min-w-0 flex-[1_1_300px]">
             <h2 class="font-semibold">
-              {if length(@updatable) == 1, do: "1 update", else: "#{length(@updatable)} updates"} available
+              {updates_text(length(@updatable) + length(@outdated))} available
             </h2>
             <p class="mt-1">
               <.link
-                :for={app <- @updatable}
+                :for={app <- @updatable ++ @outdated}
                 patch={~p"/store/#{app.id}"}
                 class="mr-4 inline-flex min-h-[32px] items-center underline"
               >
@@ -539,7 +567,9 @@ defmodule HostWeb.StoreLive.Index do
               </.link>
             </p>
           </div>
-          <.button type="button" phx-click="update-all">Update all</.button>
+          <.button :if={@updatable != []} type="button" phx-click="update-all">
+            {if @outdated == [], do: "Update all", else: "Update those from the store"}
+          </.button>
         </section>
         <section
           :if={@projects != []}
@@ -574,7 +604,8 @@ defmodule HostWeb.StoreLive.Index do
                     {progress_text(operation)}
                   <% @errors[app.id] -> %>
                     <span class="text-warn">Something went wrong</span>
-                  <% match?({:available, _}, @updates[app.id]) -> %>
+                  <% match?({:available, _}, @updates[app.id]) or
+                       (app.source in [:compose, :adopted] and @image_updates[app.id]) -> %>
                     <span class="text-warn">Update available</span>
                   <% app.source == :adopted -> %>
                     <span class="text-ok">Adopted</span>
@@ -606,6 +637,7 @@ defmodule HostWeb.StoreLive.Index do
   attr :operation, :any, required: true
   attr :error, :any, required: true
   attr :changed, :any, required: true, doc: "the result of `Adopted.list_changed/1`"
+  attr :image_updates, :list, required: true
   attr :container, :any, required: true
   attr :host, :string, required: true
   attr :widgets, :list, required: true, doc: "those that can be offered"
@@ -655,7 +687,10 @@ defmodule HostWeb.StoreLive.Index do
       class="card flex flex-wrap items-center gap-x-5 gap-y-3 px-5 py-4"
     >
       <div class="min-w-0 flex-[1_1_300px]">
-        <h2 class="font-semibold">Update</h2>
+        <h2 class="font-semibold">
+          {if @image_updates == [], do: "Update", else: "Update available"}
+        </h2>
+        <.image_updates updates={@image_updates} edit={~p"/store/#{@app.id}/files"} />
         <p class="mt-1 max-w-[70ch] text-soft">
           Downloads the newest images for the versions in the Compose file, and restarts what changed.
         </p>
@@ -728,6 +763,34 @@ defmodule HostWeb.StoreLive.Index do
     """
   end
 
+  attr :updates, :list, required: true, doc: "those of `ImageUpdates.list/0`"
+  attr :edit, :string, required: true, doc: "where the Compose file can be changed"
+
+  defp image_updates(assigns) do
+    ~H"""
+    <ul :if={@updates != []} id="image-updates" class="my-2 max-w-[70ch] space-y-2">
+      <li :for={update <- @updates} class="[overflow-wrap:anywhere]">
+        <span class="block font-mono text-sm">{update.image}</span>
+        <span :if={update.moved}>There is a newer image of this.</span>
+        <span :if={update.version}>
+          Version {update.version} is out.
+          <span :if={update.major}>It is a big step, so read what changed first.</span>
+          <.link navigate={@edit} class="whitespace-nowrap underline">Change the file</.link>
+        </span>
+        <a
+          :if={update.changes_url}
+          href={update.changes_url}
+          target="_blank"
+          rel="noopener"
+          class="ml-1 whitespace-nowrap underline"
+        >
+          What's new
+        </a>
+      </li>
+    </ul>
+    """
+  end
+
   attr :operation, :map, required: true
 
   defp progress(assigns) do
@@ -759,6 +822,7 @@ defmodule HostWeb.StoreLive.Index do
   attr :installed, :any, required: true
   attr :operation, :any, required: true
   attr :update, :any, required: true
+  attr :image_updates, :list, required: true
   attr :error, :any, required: true
   attr :container, :any, required: true
   attr :host, :string, required: true
@@ -904,6 +968,33 @@ defmodule HostWeb.StoreLive.Index do
         <button
           type="button"
           phx-click="update"
+          phx-value-id={@app.id}
+          phx-value-backup="false"
+          data-confirm={"Update without a backup? If the new version doesn't work, #{@app.name} may not be able to read its data anymore."}
+          class="min-h-[32px] text-sm text-soft underline underline-offset-4"
+        >
+          Skip the backup
+        </button>
+      </div>
+    </section>
+
+    <section
+      :if={@installed && @installed.source == :compose && @image_updates != [] && !@operation}
+      id="update"
+      class="card flex flex-wrap items-center gap-x-5 gap-y-3 px-5 py-4"
+    >
+      <div class="min-w-0 flex-[1_1_300px]">
+        <h2 class="font-semibold">Update available</h2>
+        <.image_updates updates={@image_updates} edit={~p"/store/#{@app.id}/edit"} />
+        <p :if={Enum.any?(@image_updates, & &1.moved)} class="mt-1 max-w-[70ch] text-soft">
+          Updating downloads the newest images for the versions in the Compose file. {@app.name} stops while Host makes a backup first, and goes back to that if it doesn't start.
+        </p>
+      </div>
+      <div :if={Enum.any?(@image_updates, & &1.moved)} class="flex flex-col items-center gap-1">
+        <.button type="button" phx-click="update-images" phx-value-id={@app.id}>Update</.button>
+        <button
+          type="button"
+          phx-click="update-images"
           phx-value-id={@app.id}
           phx-value-backup="false"
           data-confirm={"Update without a backup? If the new version doesn't work, #{@app.name} may not be able to read its data anymore."}

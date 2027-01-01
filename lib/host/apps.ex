@@ -314,6 +314,28 @@ defmodule Host.Apps do
     end
   end
 
+  @doc """
+  Downloads the newest images for an installed app of a Compose file, and restarts
+  what changed. The file stays as it is. This works like `edit_compose/2`.
+  """
+  @spec update_images(App.id(), keyword()) :: :ok | {:error, :not_found | String.t()}
+  def update_images(id, opts \\ []) do
+    with {:ok, app, text, variables} <- compose_source(id) do
+      edit_compose(
+        %{
+          id: id,
+          name: app.name,
+          logo: app.logo,
+          text: text,
+          variables: variables,
+          folders: app.chosen_folders,
+          ports: app.chosen_ports
+        },
+        opts
+      )
+    end
+  end
+
   defp read_compose(%{text: text, variables: values} = attrs) do
     name = String.trim(attrs.name)
     installed = attrs[:id] && find(list_installed(), attrs.id)
