@@ -1,6 +1,8 @@
 defmodule HostWeb.SettingsLive do
   use HostWeb, :live_view
 
+  alias Host.Alerts
+  alias Host.Alerts.Alert
   alias Host.Apps
   alias Host.Clock
   alias Host.Docker.Client
@@ -13,28 +15,36 @@ defmodule HostWeb.SettingsLive do
     {"clock", "Clock", "hero-clock"},
     {"folders", "Folders", "hero-folder"},
     {"apps", "App access", "hero-globe-alt"},
+    {"alerts", "Alerts", "hero-bell"},
     {"about", "About", "hero-information-circle"}
   ]
 
   @impl true
   def mount(_params, _session, socket) do
-    if connected?(socket), do: Apps.subscribe()
+    if connected?(socket) do
+      Apps.subscribe()
+      Alerts.subscribe()
+    end
+
     {:ok, assign(socket, active_tab: :settings, sections: @sections)}
   end
 
   @impl true
-  def handle_params(params, _uri, socket) do
+  def handle_params(params, uri, socket) do
     case List.keyfind(@sections, params["section"] || "theme", 0) do
       {id, name, _icon} ->
         {:noreply,
          socket
-         |> assign(section: id, page_title: "#{name} · Settings", error: nil)
+         |> assign(section: id, page_title: "#{name} · Settings", error: nil, origin: origin(uri))
          |> load(id)}
 
       nil ->
         {:noreply, push_patch(socket, to: ~p"/settings")}
     end
   end
+
+  # Where this is opened, for the links in messages
+  defp origin(uri), do: URI.to_string(%{URI.parse(uri) | path: nil, query: nil, fragment: nil})
 
   defp load(socket, "theme"), do: assign(socket, :themes, Themes.list())
   defp load(socket, "clock"), do: assign(socket, :clock, Clock.format())
@@ -47,6 +57,21 @@ defmodule HostWeb.SettingsLive do
       others: Apps.list_other_access(),
       operations: Apps.list_operations()
     )
+  end
+
+  defp load(socket, "alerts") do
+    channel = Alerts.channel()
+
+    socket
+    |> assign(
+      channel: channel,
+      # The one that is being filled in
+      kind: (channel && channel.kind) || :off,
+      # Nobody else may guess it, as that is enough to read the messages
+      address: (channel && channel.url) || suggested_topic(),
+      test: nil
+    )
+    |> load_alerts()
   end
 
   defp load(socket, "about") do
@@ -66,6 +91,12 @@ defmodule HostWeb.SettingsLive do
       ]
     )
   end
+
+  defp load_alerts(socket),
+    do: assign(socket, alerts: Alerts.list(), not_sent: Alerts.error())
+
+  defp suggested_topic,
+    do: "https://ntfy.sh/host-" <> Base.encode16(:crypto.strong_rand_bytes(8), case: :lower)
 
   # Every page gets the new theme from `HostWeb.Theme`, and so does this one
   @impl true
@@ -101,7 +132,55 @@ defmodule HostWeb.SettingsLive do
     {:noreply, socket |> assign(:error, nil) |> load("apps")}
   end
 
+  def handle_event("choose-alerts", %{"id" => "off"}, socket) do
+    Alerts.put_channel(nil)
+    {:noreply, socket |> assign(:error, nil) |> load("alerts")}
+  end
+
+  def handle_event("choose-alerts", %{"id" => id}, socket) when id in ["ntfy", "webhook"] do
+    kind = if id == "ntfy", do: :ntfy, else: :webhook
+    channel = socket.assigns.channel
+
+    address =
+      cond do
+        channel && channel.kind == kind -> channel.url
+        kind == :ntfy -> suggested_topic()
+        true -> ""
+      end
+
+    {:noreply, assign(socket, kind: kind, address: address, error: nil, test: nil)}
+  end
+
+  # These names keep both out of the log
+  def handle_event("save-alerts", %{"secret_url" => url, "token" => token}, socket) do
+    channel = %Alerts.Channel{
+      kind: socket.assigns.kind,
+      url: url,
+      token: token,
+      page: socket.assigns.origin
+    }
+
+    case Alerts.put_channel(channel) do
+      :ok -> {:noreply, socket |> assign(:error, nil) |> load("alerts") |> send_test()}
+      {:error, message} -> {:noreply, assign(socket, error: message, address: url)}
+    end
+  end
+
+  def handle_event("test-alerts", _params, socket), do: {:noreply, send_test(socket)}
+
+  defp send_test(socket),
+    do: socket |> assign(:test, :busy) |> start_async(:test, &Alerts.test/0)
+
   @impl true
+  def handle_async(:test, {:ok, result}, socket), do: {:noreply, assign(socket, :test, result)}
+
+  def handle_async(:test, {:exit, _reason}, socket),
+    do: {:noreply, assign(socket, :test, {:error, "The log says what went wrong"})}
+
+  @impl true
+  def handle_info(:alerts_changed, %{assigns: %{section: "alerts"}} = socket),
+    do: {:noreply, load_alerts(socket)}
+
   def handle_info({:app_finished, id, :access, {:error, message}}, socket),
     do: {:noreply, socket |> assign(:error, "#{id}: #{message}") |> reload_apps()}
 
@@ -208,7 +287,7 @@ defmodule HostWeb.SettingsLive do
     ~H"""
     <.intro title="Folders">
       The places on this machine where you can pick folders for your apps. An app only gets the
-      folders that you connect to it in the store.
+      folders that you connect to it.
     </.intro>
     <ul id="places" class="card max-w-[640px] divide-y divide-ink/10 px-5">
       <li :if={@places == []} class="py-4 text-soft">There are none yet.</li>
@@ -289,6 +368,133 @@ defmodule HostWeb.SettingsLive do
     <p :if={@error} role="alert" class="mt-4 max-w-[640px] text-warn [overflow-wrap:anywhere]">
       {@error}
     </p>
+    """
+  end
+
+  defp section(%{id: "alerts"} = assigns) do
+    ~H"""
+    <.intro title="Alerts">
+      A message when an app keeps crashing, stops with an error or fails its health check, and
+      another when it works again. There is none when you stop or update an app yourself.
+    </.intro>
+    <div class="flex max-w-[640px] flex-col gap-3">
+      <.choice
+        :for={
+          {id, name, text} <- [
+            {:off, "No messages", "Problems are still listed below"},
+            {:ntfy, "ntfy", "A notification on your phone or computer, with the free app ntfy"},
+            {:webhook, "Webhook", "Sends JSON to an address, such as one of Home Assistant"}
+          ]
+        }
+        event="choose-alerts"
+        id={to_string(id)}
+        chosen={id == @kind}
+        name={name}
+      >
+        {text}
+      </.choice>
+    </div>
+
+    <form
+      :if={@kind != :off}
+      id={"alerts-#{@kind}"}
+      phx-submit="save-alerts"
+      autocomplete="off"
+      class="card mt-5 flex max-w-[640px] flex-col gap-4 px-5 py-4"
+    >
+      <div>
+        <label for="alerts-url" class="mb-1 block font-medium">
+          {if @kind == :ntfy, do: "Address of the topic", else: "Address"}
+        </label>
+        <input
+          type="text"
+          inputmode="url"
+          id="alerts-url"
+          name="secret_url"
+          value={@address}
+          required
+          placeholder="https://"
+          autocapitalize="off"
+          spellcheck="false"
+          class="min-h-[44px] w-full rounded-xl border-ink/30 bg-field font-mono text-sm text-ink placeholder:text-soft"
+        />
+        <p :if={@kind == :ntfy} class="mt-1 text-sm text-soft">
+          Subscribe to this address in the ntfy app. Anyone who knows it can read the messages, so
+          keep a name that is hard to guess. The messages go through ntfy.sh, unless you fill in a
+          server of your own.
+        </p>
+      </div>
+      <div>
+        <label for="alerts-token" class="mb-1 block font-medium">
+          Access token <span class="font-normal text-soft">(only if it needs one)</span>
+        </label>
+        <input
+          type="password"
+          id="alerts-token"
+          name="token"
+          placeholder={if @channel && @channel.token != "", do: "Saved", else: ""}
+          autocomplete="new-password"
+          class="min-h-[44px] w-full rounded-xl border-ink/30 bg-field text-ink placeholder:text-soft"
+        />
+      </div>
+      <p :if={@error} role="alert" class="text-warn">{@error}</p>
+      <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <.button type="submit" disabled={@test == :busy}>Save and send a test</.button>
+        <.button
+          :if={@channel && @channel.kind == @kind}
+          type="button"
+          variant="secondary"
+          phx-click="test-alerts"
+          disabled={@test == :busy}
+        >
+          Send a test
+        </.button>
+        <p role="status" class="min-w-0 [overflow-wrap:anywhere]">
+          <%= case @test do %>
+            <% nil -> %>
+            <% :busy -> %>
+              Sending…
+            <% :ok -> %>
+              <span class="text-ok">The test was sent</span>
+            <% {:error, message} -> %>
+              <span class="text-warn">The test failed. {message}.</span>
+          <% end %>
+        </p>
+      </div>
+    </form>
+    <p :if={@not_sent && @test == nil} id="not-sent" class="mt-4 max-w-[640px] text-warn">
+      The last message wasn't sent. {@not_sent}.
+    </p>
+
+    <h3 class="mb-2 mt-8 text-lg font-semibold">Last problems</h3>
+    <ul id="alerts" class="card max-w-[640px] divide-y divide-ink/10 px-5">
+      <li :if={@alerts == []} class="py-4 text-soft">There were none since Host looks for them.</li>
+      <li :for={alert <- @alerts} id={"alert-#{alert.id}"} class="py-3">
+        <p class="flex flex-wrap justify-between gap-x-4">
+          <span class="font-medium [overflow-wrap:anywhere]">{Alert.title(alert)}</span>
+          <time
+            id={"alert-time-#{alert.id}"}
+            phx-hook="LocalTimeHook"
+            phx-update="ignore"
+            datetime={DateTime.to_iso8601(alert.started_at)}
+            class="text-soft"
+          >
+            {Calendar.strftime(alert.started_at, "%Y-%m-%d %H:%M UTC")}
+          </time>
+        </p>
+        <p class="text-sm text-soft">{Alert.text(alert)}</p>
+        <p class="text-sm">
+          <%= cond do %>
+            <% alert.ended_at == nil -> %>
+              <span class="text-warn">Not solved yet</span>
+            <% alert.works -> %>
+              <span class="text-ok">Works again after {Alert.duration(alert)}</span>
+            <% true -> %>
+              <span class="text-soft">Stopped or removed after {Alert.duration(alert)}</span>
+          <% end %>
+        </p>
+      </li>
+    </ul>
     """
   end
 

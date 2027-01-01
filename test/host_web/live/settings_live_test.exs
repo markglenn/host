@@ -35,13 +35,68 @@ defmodule HostWeb.SettingsLiveTest do
   test "has a section for everything in the side bar", %{conn: conn} do
     {:ok, view, _html} = live(conn, ~p"/settings")
 
-    for section <- ["Clock", "Folders", "App access", "About", "Theme"] do
+    for section <- ["Clock", "Folders", "App access", "Alerts", "About", "Theme"] do
       view |> element("main nav a", section) |> render_click()
       assert has_element?(view, ~s(main nav a[aria-current="page"]), section)
       assert has_element?(view, "main h2", section)
     end
 
     assert {:error, {:live_redirect, %{to: "/settings"}}} = live(conn, ~p"/settings/unknown")
+  end
+
+  test "sets where alerts are sent to", %{conn: conn} do
+    test = self()
+
+    url =
+      Host.FakeService.start(fn conn ->
+        {:ok, body, conn} = Plug.Conn.read_body(conn)
+        send(test, {:sent, Plug.Conn.get_req_header(conn, "authorization"), Jason.decode!(body)})
+        {200, %{}}
+      end)
+
+    {:ok, view, _html} = live(conn, ~p"/settings/alerts")
+    refute has_element?(view, "form")
+    view |> element("button", "ntfy") |> render_click()
+    assert has_element?(view, ~s(#alerts-url[value^="https://ntfy.sh/host-"]))
+
+    view |> form("#alerts-ntfy", %{secret_url: "ntfy.sh/topic"}) |> render_submit()
+    assert has_element?(view, "#alerts-ntfy [role=alert]", "a whole address")
+    refute Host.Alerts.channel()
+
+    form = %{secret_url: url <> "/topic", token: "tk_1"}
+    view |> form("#alerts-ntfy", form) |> render_submit()
+    assert render_async(view) =~ "The test was sent"
+    assert_receive {:sent, ["Bearer tk_1"], %{"topic" => "topic"}}
+
+    # The token isn't shown again, but it is kept
+    refute render(view) =~ "tk_1"
+    view |> form("#alerts-ntfy", %{secret_url: url <> "/other"}) |> render_submit()
+    render_async(view)
+    assert_receive {:sent, ["Bearer tk_1"], %{"topic" => "other"}}
+
+    view |> element("button", "No messages") |> render_click()
+    refute Host.Alerts.channel()
+  end
+
+  test "lists problems", %{conn: conn} do
+    {:ok, view, _html} = live(conn, ~p"/settings/alerts")
+    assert has_element?(view, "#alerts", "There were none")
+
+    alert = %Host.Alerts.Alert{
+      id: "one",
+      key: "web",
+      container_id: "abc",
+      name: "Web",
+      problem: :failed,
+      exit_code: 3,
+      started_at: ~U[2027-01-01 10:00:00Z]
+    }
+
+    Host.Alerts.save(alert)
+    assert has_element?(view, "#alert-one", "Web stopped with an error")
+    assert has_element?(view, "#alert-one", "Not solved yet")
+    Host.Alerts.save(%{alert | ended_at: ~U[2027-01-01 10:05:00Z], works: true})
+    assert has_element?(view, "#alert-one", "Works again after 5 minutes")
   end
 
   test "changes the clock", %{conn: conn} do

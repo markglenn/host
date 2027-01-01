@@ -28,6 +28,8 @@ defmodule Host.Application do
       {Task.Supervisor, name: Host.Widgets.TaskSupervisor},
       Host.Widgets.Poller,
       Host.Terminals,
+      {Task.Supervisor, name: Host.Alerts.TaskSupervisor},
+      Host.Alerts.Watcher,
       {Host.Docker.EventWatcher, "/var/run/docker.sock"},
       # Start to serve requests, typically the last entry
       HostWeb.Endpoint

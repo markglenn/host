@@ -182,6 +182,18 @@ Restoring first makes a backup of how the app is now, and goes back to that when
 
 Backups are in `backups` next to the database, or in `BACKUPS_PATH`, and in `data/backups` in development. Each is a folder that you can copy to another disk or machine, with the volumes as `.tar.gz` files. They also have the app's passwords, so keep them private. A backup on the same disk doesn't help when that disk breaks.
 
+## Alerts
+
+Under Settings, *Alerts* sends a message when an app has a problem, and another when it works again:
+
+  * It keeps crashing. Once isn't enough when Docker restarts it
+  * It stopped with an error, and stays down
+  * Its health check is failing
+
+What you stop yourself isn't a problem, and neither is what Host stops for an update or a backup. A problem is only over when it is gone for a minute, so one that comes and goes is one alert. Host looks at all containers every 15 seconds, also those that it doesn't manage. It can't tell you that the server itself is down, or Host.
+
+Messages go to a topic of [ntfy](https://ntfy.sh), on their server or your own, or to a webhook. A webhook gets a `POST` with JSON, which has the `event` (`problem`, `works` or `test`), `app`, `problem` (`crashing`, `failed` or `unhealthy`), `title`, `message`, `time` and a `link` to the app. It also has `text` and `content`, with the title and message in one line. Host tries again for a while when a message can't be sent. The settings list the last 50 problems, also without messages.
+
 ## Learn more
 
   * Official website: https://www.phoenixframework.org/
