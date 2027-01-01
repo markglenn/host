@@ -191,6 +191,7 @@ defmodule HostWeb.ImageUpdatesTest do
 
     {:ok, view, _html} = live(conn, ~p"/manage")
     assert has_element?(view, "#container-abc", "Update available")
+    {:ok, view, _html} = live(conn, ~p"/manage/abc")
     assert has_element?(view, "#app-update", "A newer image is available")
 
     {:ok, view, _html} = live(conn, ~p"/store/shop")

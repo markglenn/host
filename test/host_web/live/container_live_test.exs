@@ -117,8 +117,16 @@ defmodule HostWeb.ContainerLiveTest do
       assert has_element?(view, "#project-shop", "1 needs attention")
       assert view |> element("#container-db th") |> render() =~ ~r/>\s*db\s*</
       assert has_element?(view, "#container-blog", "blog-app-1")
-      # The first row is the one that is selected
-      assert has_element?(view, "h2", "alone")
+      refute has_element?(view, "#selected")
+    end
+
+    test "can be switched between", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/manage/web")
+      assert has_element?(view, ~s(#siblings a[aria-current="page"]), "web")
+      view |> element("#siblings a", "db") |> render_click()
+      assert_patch(view, ~p"/manage/db")
+      assert has_element?(view, "h1", "a-database")
+      assert has_element?(view, "#selected button", "Start")
     end
 
     test "can be collapsed", %{conn: conn} do
@@ -249,17 +257,97 @@ defmodule HostWeb.ContainerLiveTest do
         "com.docker.compose.service" => "web"
       })
 
-      {:ok, view, _html} = live(conn, ~p"/manage")
-      assert has_element?(view, ~s(a[href="/store/shop"]), "Configure")
+      {:ok, view, _html} = live(conn, ~p"/manage/abc")
+      view |> element("button", "Configure") |> render_click()
+      assert has_element?(view, "#configure #port-input")
 
       put_app(dir, "shop", %{source: "compose"})
-      {:ok, view, _html} = live(conn, ~p"/manage")
-      assert has_element?(view, ~s(a[href="/store/shop/edit"]), "Configure")
+      {:ok, view, _html} = live(conn, ~p"/manage/abc")
+      view |> element("button", "Configure") |> render_click()
+      assert has_element?(view, ~s(#configure a[href="/store/shop/edit"]))
 
       adopted = %{project: "host-shop", dir: "/srv", files: ["/srv/compose.yml"], env_files: []}
       put_app(dir, "shop", %{source: "adopted", adopted: adopted})
-      {:ok, view, _html} = live(conn, ~p"/manage")
-      assert has_element?(view, ~s(a[href="/store/shop/files"]), "Configure")
+      {:ok, view, _html} = live(conn, ~p"/manage/abc")
+      view |> element("button", "Configure") |> render_click()
+      assert has_element?(view, ~s(#configure a[href="/store/shop/files"]))
+    end
+
+    test "changes the port of an app, and shows how that goes", %{conn: conn} do
+      Host.Apps.subscribe()
+      :ok = Host.Apps.install("working", %{}, "41070", %{})
+      assert_receive {:app_finished, "working", :install, :ok}, 5_000
+
+      labels = %{
+        "com.docker.compose.project" => "host-working",
+        "com.docker.compose.service" => "web"
+      }
+
+      {:ok, there?} = Agent.start_link(fn -> true end)
+
+      FakeDocker.start(fn
+        "GET", "/containers/json" <> _ ->
+          {200,
+           if(Agent.get(there?, & &1), do: [listed_container(%{"Labels" => labels})], else: [])}
+
+        _, _ ->
+          {404, %{"message" => "Not found"}}
+      end)
+
+      {:ok, view, _html} = live(conn, ~p"/manage/abc?pane=configure")
+      assert has_element?(view, ~s(#port-input[value="41070"]))
+      refute has_element?(view, "#port-form button")
+
+      # What is filled in stays while the list is refreshed
+      view |> form("#port-form", %{port: "99999999"}) |> render_change()
+      send(view.pid, :containers_refresh)
+      assert has_element?(view, ~s(#port-input[value="99999999"]))
+      view |> form("#port-form", %{port: "99999999"}) |> render_submit()
+      assert has_element?(view, "main [role=alert]", "Something went wrong")
+
+      # Compose makes a new container, so there is none for a moment
+      Agent.update(there?, fn _ -> false end)
+      send(view.pid, {:app_progress, "working", %{step: :restarting, percent: nil}})
+      send(view.pid, :containers_refresh)
+      assert has_element?(view, "[role=status]", "Restarting")
+      refute has_element?(view, "#gone")
+
+      Agent.update(there?, fn _ -> true end)
+      send(view.pid, {:app_finished, "working", :port, :ok})
+      view |> form("#port-form", %{port: "41071"}) |> render_submit()
+      assert_receive {:app_finished, "working", :port, :ok}, 5_000
+      assert has_element?(view, ~s(#port-input[value="41071"]))
+      refute has_element?(view, "#port-form button")
+      refute has_element?(view, "main [role=alert]")
+
+      # The store leads here, in place of having the same settings
+      {:ok, view, _html} = live(conn, ~p"/store/working")
+      assert has_element?(view, ~s(#configure a[href="/manage/abc?pane=configure"]))
+      refute has_element?(view, "#port-form")
+    end
+
+    test "picks the folders of an app", %{conn: conn, dir: dir} do
+      [root] = Application.fetch_env!(:host, Host.Folders)[:roots]
+      File.mkdir_p!(Path.join(root, "Music"))
+      on_exit(fn -> File.rm_rf!(root) end)
+      put_app(dir, "shop", %{folders: [%{path: "/music"}, %{path: "/data", data: true}]})
+
+      start_project(%{
+        "com.docker.compose.project" => "host-shop",
+        "com.docker.compose.service" => "web"
+      })
+
+      {:ok, view, _html} = live(conn, ~p"/manage/abc?pane=configure")
+      view |> element(~s(button[aria-label="Pick a folder for /music"])) |> render_click()
+      view |> element("#folder-picker button", root) |> render_click()
+      view |> element("#folder-picker button", "Music") |> render_click()
+      view |> element("#folder-picker button", "Use this folder") |> render_click()
+      refute has_element?(view, "#folder-picker")
+      assert has_element?(view, "#folders", Path.join(root, "Music"))
+      assert has_element?(view, "#folders button", "Save and restart")
+
+      send(view.pid, {:folder_picked, "/data", Path.join(root, "Music")})
+      assert has_element?(view, "#confirm-move", "Move the files of Shop")
     end
 
     test "shows updates of an app", %{conn: conn, dir: dir} do
@@ -272,15 +360,16 @@ defmodule HostWeb.ContainerLiveTest do
       newest = Enum.find(Host.Apps.list_catalog(), &(&1.id == "working")).version
       put_app(dir, "working", %{name: "Working", version: newest})
 
-      {:ok, view, _html} = live(conn, ~p"/manage")
-      refute has_element?(view, "#containers", "Update available")
+      {:ok, view, _html} = live(conn, ~p"/manage/abc")
+      {:ok, list, _html} = live(conn, ~p"/manage")
+      refute has_element?(list, "#containers", "Update available")
       view |> element("#app-update button", "Check for updates") |> render_click()
       assert render_async(view) =~ "Checked just now"
       assert has_element?(view, "#app-update", "The store has no newer version")
 
       put_app(dir, "working", %{name: "Working", version: "0.9"})
       Host.Apps.broadcast(:catalog_changed)
-      assert has_element?(view, "#container-abc", "Update available")
+      assert has_element?(list, "#container-abc", "Update available")
       assert has_element?(view, "#app-update", "Version #{newest} is available")
       assert has_element?(view, ~s(#app-update a[href="/store/working"]))
       assert has_element?(view, "#app-update button", "Check for updates")
@@ -288,7 +377,7 @@ defmodule HostWeb.ContainerLiveTest do
 
     test "has no updates for containers that Host doesn't manage", %{conn: conn} do
       start_project(%{"com.docker.compose.project" => "theirs"})
-      {:ok, view, _html} = live(conn, ~p"/manage")
+      {:ok, view, _html} = live(conn, ~p"/manage/abc")
       refute has_element?(view, "#app-update")
     end
 
@@ -300,22 +389,23 @@ defmodule HostWeb.ContainerLiveTest do
         "com.docker.compose.service" => "db"
       })
 
-      {:ok, view, _html} = live(conn, ~p"/manage")
-      assert has_element?(view, ~s(a[href="/store/shop"]), "Configure")
+      {:ok, view, _html} = live(conn, ~p"/manage/abc")
+      view |> element("button", "Configure") |> render_click()
+      assert has_element?(view, "#configure #port-input")
     end
 
     test "says what to do for other containers", %{conn: conn} do
       start_project(%{"com.docker.compose.project" => "theirs"})
-      {:ok, view, _html} = live(conn, ~p"/manage")
-      refute has_element?(view, "a", "Configure")
+      {:ok, view, _html} = live(conn, ~p"/manage/abc")
+      refute has_element?(view, "button", "Configure")
       view |> element("button", "Details") |> render_click()
       assert has_element?(view, ~s(a[href="/store/adopt"]), "adopt this app")
     end
 
     test "explains why a container without Compose has none", %{conn: conn} do
       start_project(%{})
-      {:ok, view, _html} = live(conn, ~p"/manage")
-      refute has_element?(view, "a", "Configure")
+      {:ok, view, _html} = live(conn, ~p"/manage/abc")
+      refute has_element?(view, "button", "Configure")
       view |> element("button", "Details") |> render_click()
       assert has_element?(view, "dd", "Docker can't change the ports")
     end
@@ -326,14 +416,33 @@ defmodule HostWeb.ContainerLiveTest do
 
     test "displays the selected container", %{conn: conn} do
       {:ok, view, _html} = live(conn, ~p"/manage")
-      view |> element("#container-abc a") |> render_click()
+      view |> element(~s(#container-abc a[href="/manage/abc"])) |> render_click()
 
       assert_patch(view, ~p"/manage/abc")
-      assert has_element?(view, "h2", "web")
+      assert has_element?(view, "h1", "web")
+      refute has_element?(view, "#containers")
+      # A container without others has nothing to switch to
+      refute has_element?(view, "#siblings")
       assert has_element?(view, "dd", "8080 → 80/tcp")
 
       view |> element("button", "Logs") |> render_click()
       assert has_element?(view, ~s([data-type="logs"][data-container-id="abc"]))
+    end
+
+    test "goes back to the list as it was", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/manage")
+      view |> element("button", "Not running") |> render_click()
+      view |> element("#container-def a", "database") |> render_click()
+      view |> element("main a", "Manage") |> render_click()
+      assert_patch(view, ~p"/manage")
+      assert has_element?(view, "#container-def")
+      refute has_element?(view, "#container-abc")
+    end
+
+    test "opens an app from the list", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/manage")
+      assert has_element?(view, ~s(#container-abc a[target="_blank"][href*=":8080"]), "Open")
+      refute has_element?(view, ~s(#container-def a[target="_blank"]))
     end
 
     test "only has a terminal for containers that are running", %{conn: conn} do
@@ -341,7 +450,7 @@ defmodule HostWeb.ContainerLiveTest do
       assert has_element?(view, ~s(#open-terminal[href="/terminal?container=abc"]))
 
       {:ok, view, _html} = live(conn, ~p"/manage/def")
-      assert has_element?(view, "h2", "database")
+      assert has_element?(view, "h1", "database")
       refute has_element?(view, "#open-terminal")
     end
 
@@ -361,6 +470,32 @@ defmodule HostWeb.ContainerLiveTest do
       {:ok, view, _html} = live(conn, ~p"/manage/abc/logs")
       assert has_element?(view, ~s([data-type="logs"][data-container-id="abc"]))
     end
+  end
+
+  test "follows a container that is replaced", %{conn: conn} do
+    labels = %{"com.docker.compose.project" => "shop", "com.docker.compose.service" => "web"}
+    {:ok, id} = Agent.start_link(fn -> "abc" end)
+
+    FakeDocker.start(fn
+      "GET", "/containers/json" <> _ ->
+        case Agent.get(id, & &1) do
+          nil -> {200, []}
+          id -> {200, [listed_container(%{"Id" => id, "Labels" => labels})]}
+        end
+
+      _, _ ->
+        {404, %{"message" => "Not found"}}
+    end)
+
+    {:ok, view, _html} = live(conn, ~p"/manage/abc")
+    Agent.update(id, fn _ -> nil end)
+    send(view.pid, :containers_refresh)
+    assert has_element?(view, "#gone")
+
+    Agent.update(id, fn _ -> "new" end)
+    send(view.pid, :containers_refresh)
+    assert_patch(view, ~p"/manage/new")
+    assert has_element?(view, "h1", "web")
   end
 
   test "says when Docker can't be reached", %{conn: conn} do

@@ -15,7 +15,9 @@ Install apps from the store:
 
 Start, stop and restart containers, and read their logs. An app with several containers, such as one with a database, is started and stopped as a whole, in the right order:
 
-![The list of apps, with the logs of the selected one](docs/screenshots/manage.webp)
+![The list of apps, with their status and what they use](docs/screenshots/manage.webp)
+
+![The page of an app, with its logs](docs/screenshots/app.webp)
 
 Open terminals in your containers, in one window with tabs and split view:
 
@@ -148,7 +150,7 @@ The store also has the images of [LinuxServer.io](https://www.linuxserver.io) th
 
 Folders can be picked inside the home folder of the user that runs Host, `/mnt`, `/media`, `/run/media` and `/srv`. In a container, that is the home folder of every user, and the folders that were shared one by one. More places can be added in the settings. In production, `FOLDER_ROOTS` replaces the ones that are always there, separated by colons. Hidden folders can't be picked. Most apps run as the same user as Host, so they can use the same files.
 
-Some apps in the catalog, such as Immich, can keep their own files in a folder that you pick, instead of in a Docker volume. You can pick it when installing them, or move the files there later with "Move". Host then stops the app and copies them to an empty folder. The old files stay until you delete them. When you uninstall such an app and keep its data, Host remembers the folder for the next time. Folders that you connected are never deleted, and aren't in backups.
+Some apps in the catalog, such as Immich, can keep their own files in a folder that you pick, instead of in a Docker volume. You can pick it when installing them, or move the files there later with "Move", under "Configure" on the app's page in Manage. Host then stops the app and copies them to an empty folder. The old files stay until you delete them. When you uninstall such an app and keep its data, Host remembers the folder for the next time. Folders that you connected are never deleted, and aren't in backups.
 
 Installed apps are updated from the store, to the version in the catalog. Host makes a [backup](#backups) first, and doesn't update when that fails. It goes back to that backup when a container stops within a few seconds. After that you can restore it yourself. "Skip the backup" updates without one.
 

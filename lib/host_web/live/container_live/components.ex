@@ -4,6 +4,7 @@ defmodule HostWeb.ContainerLive.Components do
   import HostWeb.CoreComponents, only: [button: 1, icon: 1]
 
   alias Host.Containers.Container
+  alias Host.Machine
 
   attr :container, Container, required: true
 
@@ -99,6 +100,29 @@ defmodule HostWeb.ContainerLive.Components do
     <span class="inline-block whitespace-nowrap rounded-full bg-accent-light/20 px-2 py-0.5 text-[12px] font-medium">
       Update available
     </span>
+    """
+  end
+
+  attr :container, Container, required: true
+
+  @doc """
+  Starts or stops one container.
+  """
+  def container_button(assigns) do
+    action = if Container.state(assigns.container) == :stopped, do: "start", else: "stop"
+    assigns = assign(assigns, :action, action)
+
+    ~H"""
+    <.start_stop
+      action={@action}
+      name={@container.name}
+      phx-click={@action}
+      phx-value-id={@container.id}
+      disabled={
+        Container.state(@container) == :busy or
+          (@action == "stop" and Machine.own_container?(@container.id))
+      }
+    />
     """
   end
 

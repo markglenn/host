@@ -2,6 +2,7 @@ defmodule HostWeb.ContainerLive.Index do
   use HostWeb, :live_view
 
   import HostWeb.AppIcon
+  import HostWeb.AppSettings, only: [progress: 1, failure: 1]
   import HostWeb.ContainerLive.Components
 
   alias Host.Apps
@@ -12,6 +13,7 @@ defmodule HostWeb.ContainerLive.Index do
   alias Host.Containers.Container
   alias Host.Machine
   alias Host.Terminals
+  alias HostWeb.AppSettings
   alias HostWeb.ContainerLive.Actions
 
   @refresh_after :timer.seconds(4)
@@ -35,7 +37,7 @@ defmodule HostWeb.ContainerLive.Index do
        filter: "all",
        collapsed: MapSet.new(),
        operations: Apps.list_operations(),
-       # Why starting or stopping a whole app failed
+       # Why something that was done with an app failed
        errors: %{},
        # The app that updates were looked for, and how that went
        check: nil,
@@ -44,10 +46,13 @@ defmodule HostWeb.ContainerLive.Index do
        stats: %{},
        selected_id: nil,
        selected: nil,
+       # The service of the selected container, to find the one that replaces it
+       service: nil,
        configure: nil,
        log_topic: nil,
        timer: nil
      )
+     |> AppSettings.mount()
      |> load_updates()
      |> Actions.load()
      |> refresh()}
@@ -57,7 +62,8 @@ defmodule HostWeb.ContainerLive.Index do
   def handle_params(params, uri, socket) do
     {:noreply,
      socket
-     |> assign(host: URI.parse(uri).host, selected_id: params["id"])
+     |> assign(host: URI.parse(uri).host, selected_id: params["id"], service: nil)
+     |> update(:pane, &if(params["pane"] == "configure", do: "configure", else: &1))
      |> select()}
   end
 
@@ -133,7 +139,7 @@ defmodule HostWeb.ContainerLive.Index do
   def handle_info({:app_progress, id, progress}, socket),
     do: {:noreply, update(socket, :operations, &Map.put(&1, id, progress))}
 
-  def handle_info({:app_finished, id, action, result}, socket) do
+  def handle_info({:app_finished, id, _action, result}, socket) do
     socket =
       socket
       |> update(:operations, &Map.delete(&1, id))
@@ -142,12 +148,11 @@ defmodule HostWeb.ContainerLive.Index do
       |> select()
 
     case result do
-      {:error, message} when action in [:start, :stop] ->
+      {:error, message} ->
         {:noreply, put_error(socket, id, message)}
 
-      # The store shows what went wrong with the others
-      _ ->
-        {:noreply, socket}
+      :ok ->
+        {:noreply, if(id == socket.assigns.settings.id, do: load_settings(socket), else: socket)}
     end
   end
 
@@ -213,12 +218,11 @@ defmodule HostWeb.ContainerLive.Index do
     assign(socket, :timer, nil)
   end
 
-  # Without a container in the URL, or when it was removed, the first is shown
   defp select(socket) do
-    %{containers: containers, selected_id: id, selected: previous} = socket.assigns
-    groups = group(containers)
-    first = List.first(Enum.flat_map(groups, & &1.containers))
-    selected = Enum.find(containers, first, &(&1.id == id))
+    %{containers: containers, selected_id: id, selected: previous, service: service} =
+      socket.assigns
+
+    selected = id && Enum.find(containers, &(&1.id == id))
 
     # The logs end when the container stops, so read them again once it started
     new_logs? =
@@ -228,13 +232,50 @@ defmodule HostWeb.ContainerLive.Index do
 
     socket =
       assign(socket,
-        groups: groups,
+        groups: group(containers),
         selected: selected,
+        service: if(selected, do: Container.compose_service(selected), else: service),
+        page_title: if(selected, do: selected.name, else: "Manage"),
         app: selected && Apps.find_by_container(selected),
         configure: selected && configure(selected)
       )
+      |> select_settings()
 
-    if new_logs?, do: assign(socket, :log_topic, Ecto.UUID.generate()), else: socket
+    socket = if new_logs?, do: assign(socket, :log_topic, Ecto.UUID.generate()), else: socket
+
+    # Compose makes a new container for an update or other settings
+    replacement =
+      if id && !selected && service,
+        do: Enum.find(containers, &(Container.compose_service(&1) == service))
+
+    if replacement,
+      do: push_patch(socket, to: ~p"/manage/#{replacement.id}", replace: true),
+      else: socket
+  end
+
+  # What is filled in stays there while the list is refreshed, and while the
+  # containers are replaced to save it
+  defp select_settings(%{assigns: %{selected_id: id, app: app, settings: settings}} = socket) do
+    cond do
+      id == nil and settings.id != nil ->
+        AppSettings.load(socket, nil, nil)
+
+      app != nil and app.id != settings.id ->
+        AppSettings.load(socket, app.id, app)
+
+      socket.assigns.selected != nil and app == nil and settings.id != nil ->
+        AppSettings.load(socket, nil, nil)
+
+      true ->
+        socket
+    end
+  end
+
+  defp load_settings(%{assigns: %{settings: %{id: id}}} = socket) do
+    case Enum.find(Apps.list_installed() ++ Apps.list_adopted(), &(&1.id == id)) do
+      nil -> AppSettings.load(socket, nil, nil)
+      app -> AppSettings.load(socket, id, app)
+    end
   end
 
   # The containers of a Compose project together, unless it only has one
@@ -280,7 +321,7 @@ defmodule HostWeb.ContainerLive.Index do
         {:link, ~p"/store/#{app.id}/edit"}
 
       app ->
-        {:link, ~p"/store/#{app.id}"}
+        :settings
 
       container.compose_project ->
         :adopt
@@ -290,6 +331,19 @@ defmodule HostWeb.ContainerLive.Index do
          "Docker can't change the ports of a container. Create it again with other ones to change them."}
     end
   end
+
+  defp panes(configure) do
+    [{"details", "Details"}, {"logs", "Logs"}] ++
+      if(configurable?(configure), do: [{"configure", "Configure"}], else: [])
+  end
+
+  defp configurable?(configure), do: configure == :settings or match?({:link, _}, configure)
+
+  # Another container may have nothing to configure
+  defp pane("configure", configure),
+    do: if(configurable?(configure), do: "configure", else: "details")
+
+  defp pane(pane, _configure), do: pane
 
   # Whether there is a newer version to install, and what to say about it
   defp update_status(nil, _updates, _image_updates), do: {false, nil}
@@ -329,11 +383,9 @@ defmodule HostWeb.ContainerLive.Index do
       else: "stop"
   end
 
-  # An icon above its name, like in the dock
-  defp action_class do
-    "flex min-h-[64px] flex-col items-center justify-center gap-1 px-2 text-[13px] font-medium " <>
-      "hover:bg-ink/[.12] focus-visible:-outline-offset-2 " <>
-      "disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:bg-transparent"
+  # The other containers of the same app, to switch between them
+  defp siblings(groups, selected) do
+    Enum.find(groups, &(&1.project != nil and &1.project == selected.compose_project))
   end
 
   defp filters, do: @filters

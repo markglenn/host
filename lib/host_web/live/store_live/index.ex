@@ -2,6 +2,7 @@ defmodule HostWeb.StoreLive.Index do
   use HostWeb, :live_view
 
   import HostWeb.AppIcon
+  import HostWeb.AppSettings, only: [progress: 1, failure: 1]
   import HostWeb.ContainerLive.Components, only: [app_url: 2, format_bytes: 1]
 
   alias Host.Apps
@@ -9,12 +10,12 @@ defmodule HostWeb.StoreLive.Index do
   alias Host.Apps.App
   alias Host.Apps.Backup
   alias Host.Apps.Catalog
-  alias Host.Apps.Environment
   alias Host.Apps.ImageUpdates
   alias Host.Apps.LinuxServer
   alias Host.Containers.Container
   alias Host.Home
   alias Host.Widgets
+  alias HostWeb.AppSettings
   alias HostWeb.ContainerLive.Actions
   alias HostWeb.HomeLive.WidgetForm
 
@@ -37,12 +38,6 @@ defmodule HostWeb.StoreLive.Index do
        backups: [],
        changed: nil,
        show_password: false,
-       mounts: %{},
-       port: "",
-       env: %{},
-       picking: nil,
-       moving: nil,
-       old_volumes: %{},
        widgets: [],
        widget: nil,
        widget_added: nil,
@@ -51,6 +46,7 @@ defmodule HostWeb.StoreLive.Index do
        source: "all",
        refresh: nil
      )
+     |> AppSettings.mount()
      |> load_apps()
      |> Actions.load()}
   end
@@ -71,7 +67,8 @@ defmodule HostWeb.StoreLive.Index do
     if params["id"] && is_nil(selected(socket.assigns)),
       do: {:noreply, push_patch(socket, to: ~p"/store")},
       else:
-        {:noreply, socket |> load_mounts() |> load_backups() |> load_changed() |> load_widgets()}
+        {:noreply,
+         socket |> load_settings() |> load_backups() |> load_changed() |> load_widgets()}
   end
 
   @impl true
@@ -90,28 +87,13 @@ defmodule HostWeb.StoreLive.Index do
      |> clear_error(id)
      |> put_result(
        id,
-       Apps.install(id, socket.assigns.mounts, socket.assigns.port, socket.assigns.env)
+       Apps.install(
+         id,
+         socket.assigns.settings.mounts,
+         socket.assigns.settings.port,
+         socket.assigns.settings.env
+       )
      )}
-  end
-
-  def handle_event("set-port", %{"port" => port}, socket),
-    do: {:noreply, assign(socket, :port, port)}
-
-  def handle_event("set-env", %{"env" => env}, socket) when is_map(env),
-    do: {:noreply, assign(socket, :env, env)}
-
-  def handle_event("save-env", %{"env" => env}, %{assigns: %{selected_id: id}} = socket)
-      when is_map(env) do
-    {:noreply,
-     socket |> assign(:env, env) |> clear_error(id) |> put_result(id, Apps.change_values(id, env))}
-  end
-
-  def handle_event("save-port", %{"port" => port}, %{assigns: %{selected_id: id}} = socket) do
-    socket = assign(socket, :port, port)
-
-    if is_map_key(socket.assigns.installed, id),
-      do: {:noreply, socket |> clear_error(id) |> put_result(id, Apps.change_port(id, port))},
-      else: {:noreply, socket}
   end
 
   def handle_event("update", %{"id" => id} = params, socket) do
@@ -129,38 +111,6 @@ defmodule HostWeb.StoreLive.Index do
      Enum.reduce(updatable(socket.assigns), socket, fn app, socket ->
        socket |> clear_error(app.id) |> put_result(app.id, Apps.update(app.id))
      end)}
-  end
-
-  def handle_event("pick-folder", %{"target" => target}, socket),
-    do: {:noreply, assign(socket, :picking, target)}
-
-  def handle_event("close-picker", _params, socket),
-    do: {:noreply, assign(socket, :picking, nil)}
-
-  def handle_event("remove-folder", %{"target" => target}, socket),
-    do: {:noreply, update(socket, :mounts, &Map.delete(&1, target))}
-
-  def handle_event("connect-folders", %{"id" => id}, socket) do
-    {:noreply,
-     socket |> clear_error(id) |> put_result(id, Apps.connect_folders(id, socket.assigns.mounts))}
-  end
-
-  def handle_event("cancel-move", _params, socket), do: {:noreply, assign(socket, :moving, nil)}
-
-  def handle_event("move-folder", %{"id" => id}, %{assigns: %{moving: {target, path}}} = socket) do
-    {:noreply,
-     socket
-     |> clear_error(id)
-     |> assign(:moving, nil)
-     |> put_result(id, Apps.move_folder(id, target, path))}
-  end
-
-  # It was clicked twice
-  def handle_event("move-folder", _params, socket), do: {:noreply, socket}
-
-  def handle_event("delete-old-volume", %{"id" => id, "target" => target}, socket) do
-    result = Apps.delete_old_volume(id, target)
-    {:noreply, socket |> clear_error(id) |> put_result(id, result) |> load_old_volumes()}
   end
 
   def handle_event("add-widget", %{"kind" => kind}, socket),
@@ -248,7 +198,7 @@ defmodule HostWeb.StoreLive.Index do
 
     case result do
       :ok ->
-        {:noreply, if(id == socket.assigns.selected_id, do: load_mounts(socket), else: socket)}
+        {:noreply, if(id == socket.assigns.selected_id, do: load_settings(socket), else: socket)}
 
       {:error, message} ->
         {:noreply, update(socket, :errors, &Map.put(&1, id, message))}
@@ -260,24 +210,12 @@ defmodule HostWeb.StoreLive.Index do
     {:noreply, socket |> assign(widget: nil, widget_added: Widgets.get(id)) |> load_widgets()}
   end
 
-  # The app's own files have to go along, which is only done after asking
-  def handle_info({:folder_picked, target, path}, socket) do
-    app = socket.assigns.installed[socket.assigns.selected_id]
-
-    if app && Enum.any?(app.folders, &(&1.path == target and &1.data)),
-      do: {:noreply, assign(socket, picking: nil, moving: {target, path})},
-      else: pick_folder(socket, target, path)
-  end
-
   def handle_info(:catalog_changed, socket), do: {:noreply, load_apps(socket)}
 
   def handle_info(:containers_refresh, socket), do: {:noreply, Actions.load(socket)}
 
   def handle_info({:container_status_update, {id, status}}, socket),
     do: {:noreply, Actions.put_status(socket, id, status)}
-
-  defp pick_folder(socket, target, path),
-    do: {:noreply, socket |> assign(:picking, nil) |> update(:mounts, &Map.put(&1, target, path))}
 
   defp load_apps(socket) do
     installed = Apps.list_installed()
@@ -363,25 +301,8 @@ defmodule HostWeb.StoreLive.Index do
 
   defp clear_error(socket, id), do: update(socket, :errors, &Map.delete(&1, id))
 
-  # Until the user changes them, the folders are those that are connected
-  defp load_mounts(socket) do
-    app = socket.assigns.installed[socket.assigns.selected_id]
-
-    assign(socket,
-      mounts: connected(socket.assigns),
-      port: (app && Apps.port(app)) || "",
-      env: if(app, do: Apps.values(app), else: %{}),
-      picking: nil,
-      moving: nil
-    )
-    |> load_old_volumes()
-  end
-
-  # Only for a page that is open, as Docker is asked for them
-  defp load_old_volumes(socket) do
-    app = connected?(socket) && socket.assigns.installed[socket.assigns.selected_id]
-    assign(socket, :old_volumes, if(app, do: Apps.old_volumes(app), else: %{}))
-  end
+  defp load_settings(%{assigns: %{selected_id: id, installed: installed}} = socket),
+    do: AppSettings.load(socket, id, installed[id])
 
   defp load_widgets(socket) do
     app = selected(socket.assigns)
@@ -389,24 +310,14 @@ defmodule HostWeb.StoreLive.Index do
     assign(socket, :widgets, if(there?, do: Widgets.for_app(app.id), else: []))
   end
 
-  defp connected(%{installed: installed, selected_id: id}) do
-    if app = installed[id],
-      do: Apps.connected_folders(app),
-      # Data that was kept is only of use with the files that belong to it
-      else: Map.filter(Apps.kept_folders(id || ""), fn {_target, path} -> path end)
-  end
+  defp configure_text(%{source: :compose}),
+    do: "Its Compose file is on its page in Manage, now that it is installed."
+
+  defp configure_text(_app),
+    do: "Its port, settings and folders are on its page in Manage, now that it is installed."
 
   # Where Host can reach an app, as far as it is known
   defp app_address(container, host), do: container && app_url(container, host)
-
-  defp moving_to({target, path}, target), do: path
-  defp moving_to(_moving, _target), do: nil
-
-  defp kept_message(nil),
-    do: "Docker still has its files from before. With a folder, the app would start without them."
-
-  defp kept_message(path),
-    do: "Its files from before are in #{path}. Only pick another folder if you moved them there."
 
   defp load_backups(%{assigns: %{selected_id: nil}} = socket), do: assign(socket, :backups, [])
 
@@ -489,11 +400,7 @@ defmodule HostWeb.StoreLive.Index do
         confirm_restore={@confirm_restore}
         backups={@backups}
         show_password={@show_password}
-        mounts={@mounts}
-        moving={@moving}
-        old_volumes={@old_volumes}
-        port={@port}
-        env={@env}
+        settings={@settings}
       />
 
       <.live_component
@@ -505,13 +412,7 @@ defmodule HostWeb.StoreLive.Index do
         url={app_address(container(@containers, @selected), @host)}
       />
 
-      <.live_component
-        :if={@selected && @picking}
-        module={HostWeb.StoreLive.FolderPicker}
-        id="folder-picker"
-        target={@picking}
-        path={@mounts[@picking]}
-      />
+      <AppSettings.picker :if={@selected} settings={@settings} />
 
       <div :if={!@selected}>
         <div class="flex flex-wrap items-center gap-x-6 gap-y-3">
@@ -794,33 +695,6 @@ defmodule HostWeb.StoreLive.Index do
     """
   end
 
-  attr :operation, :map, required: true
-
-  defp progress(assigns) do
-    ~H"""
-    <div role="status" class="card px-5 py-4">
-      <p class="font-medium">{progress_text(@operation)}</p>
-      <div class="mt-3 h-2 overflow-hidden rounded-full bg-ink/20">
-        <div
-          class={["h-full rounded-full bg-ok", !@operation.percent && "animate-pulse"]}
-          style={"width: #{@operation.percent || 100}%"}
-        />
-      </div>
-    </div>
-    """
-  end
-
-  attr :error, :string, required: true
-
-  defp failure(assigns) do
-    ~H"""
-    <div role="alert" class="card px-5 py-4">
-      <p class="font-medium text-warn">Something went wrong</p>
-      <p class="mt-1 whitespace-pre-line font-mono text-sm [overflow-wrap:anywhere]">{@error}</p>
-    </div>
-    """
-  end
-
   attr :app, Apps.App, required: true
   attr :installed, :any, required: true
   attr :operation, :any, required: true
@@ -835,25 +709,11 @@ defmodule HostWeb.StoreLive.Index do
   attr :confirm_restore, :string, required: true
   attr :backups, :list, required: true
   attr :show_password, :boolean, required: true
-  attr :mounts, :map, required: true
-  attr :moving, :any, required: true, doc: "the folder in the app, and where its files will go"
-  attr :old_volumes, :map, required: true
-  attr :port, :string, required: true, doc: "as it is filled in"
-  attr :env, :map, required: true, doc: "as it is filled in"
+  attr :settings, :map, required: true
 
   defp details(assigns) do
     assigns =
-      assign(
-        assigns,
-        :mounts_changed,
-        assigns.installed && assigns.mounts != Apps.connected_folders(assigns.installed)
-      )
-
-    assigns =
-      assign(assigns,
-        usable?: assigns.installed != nil or App.supported?(assigns.app),
-        kept_folders: if(assigns.installed, do: %{}, else: Apps.kept_folders(assigns.app.id))
-      )
+      assign(assigns, :usable?, assigns.installed != nil or App.supported?(assigns.app))
 
     ~H"""
     <.link patch={~p"/store"} class="inline-flex min-h-[44px] items-center gap-1 self-start text-soft">
@@ -892,7 +752,7 @@ defmodule HostWeb.StoreLive.Index do
           Manage
         </.link>
         <.link
-          :if={@installed && @installed.source == :compose}
+          :if={@installed && @installed.source == :compose && !@container}
           navigate={~p"/store/#{@app.id}/edit"}
           class={button_class("secondary")}
         >
@@ -1059,165 +919,29 @@ defmodule HostWeb.StoreLive.Index do
     <p :if={@app.note} class="card px-5 py-4">{@app.note}</p>
     <.widget_offer :if={!@operation} app={@app} widgets={@widgets} added={@widget_added} />
     <section
-      :if={@usable? && (@installed || @app).source != :compose}
-      id="port"
+      :if={@installed && @container}
+      id="configure"
       class="card flex flex-wrap items-center gap-x-5 gap-y-3 px-5 py-4"
     >
       <div class="min-w-0 flex-[1_1_300px]">
-        <h2 class="font-semibold"><label for="port-input">Port</label></h2>
-        <p class="mt-1 text-soft">
-          The one on this machine that you open {@app.name} on.
-          <span :if={!@installed}>
-            Leave it empty for {@app.port}, or the next one that is free.
-          </span>
-        </p>
+        <h2 class="font-semibold">Configure {@app.name}</h2>
+        <p class="mt-1 text-soft">{configure_text(@installed)}</p>
       </div>
-      <form
-        id="port-form"
-        phx-change="set-port"
-        phx-submit="save-port"
-        autocomplete="off"
-        class="flex flex-wrap gap-2"
+      <.link
+        navigate={~p"/manage/#{@container.id}?#{[pane: "configure"]}"}
+        class={button_class("secondary")}
       >
-        <input
-          type="text"
-          inputmode="numeric"
-          id="port-input"
-          name="port"
-          value={@port}
-          placeholder={@app.port}
-          maxlength="5"
-          disabled={@operation != nil}
-          class="min-h-[44px] w-[110px] rounded-xl border-ink/30 bg-field font-mono text-sm text-ink placeholder:text-soft"
-        />
-        <.button
-          :if={@installed && !@operation && String.trim(@port) != Apps.port(@installed)}
-          type="submit"
-        >
-          Save and restart
-        </.button>
-      </form>
+        Configure
+      </.link>
     </section>
-    <.environment
-      :if={@usable? && (@installed || @app).source != :compose}
-      app={@installed || @app}
-      installed?={@installed != nil}
-      env={@env}
-      disabled={@operation != nil}
+    <%!-- Without a container, it has no page on Manage --%>
+    <AppSettings.settings
+      :if={@usable? && !(@installed && @container)}
+      app={@app}
+      installed={@installed}
+      operation={@operation}
+      settings={@settings}
     />
-    <section :if={(@installed || @app).folders != []} id="folders" class="card px-5 py-4">
-      <% folders = (@installed || @app).folders %>
-      <h2 class="font-semibold">Folders</h2>
-      <p :if={Enum.all?(folders, & &1.data)} class="mt-1 text-soft">
-        Where {@app.name} keeps its files on this machine.
-      </p>
-      <p :if={!Enum.all?(folders, & &1.data)} class="mt-1 text-soft">
-        Connect folders on this machine to the ones {@app.name} uses. Give apps that work together,
-        such as one that downloads and one that sorts, the same folder.
-      </p>
-      <ul class="mt-2 divide-y divide-ink/10">
-        <li
-          :for={%{path: target} = folder <- folders}
-          class="flex flex-wrap items-center gap-x-5 gap-y-1 py-2"
-        >
-          <span class="w-[190px] font-mono text-sm [overflow-wrap:anywhere]">
-            {target}
-            <span :if={folder.read_only} class="font-sans text-soft">(only read)</span>
-          </span>
-          <span class={[
-            "min-w-0 flex-[1_1_200px] [overflow-wrap:anywhere]",
-            !@mounts[target] && "text-soft"
-          ]}>
-            {@mounts[target] || if folder.data, do: "Kept by Docker", else: "Not connected"}
-          </span>
-          <span :if={!@operation} class="flex gap-2">
-            <.button
-              :if={@mounts[target] && !(folder.data && @installed)}
-              type="button"
-              variant="secondary"
-              phx-click="remove-folder"
-              phx-value-target={target}
-              aria-label={"Disconnect #{target}"}
-            >
-              Disconnect
-            </.button>
-            <.button
-              type="button"
-              variant="secondary"
-              phx-click="pick-folder"
-              phx-value-target={target}
-              aria-label={
-                if folder.data && @installed,
-                  do: "Move the files of #{target}",
-                  else: "Pick a folder for #{target}"
-              }
-            >
-              {cond do
-                folder.data && @installed -> "Move"
-                @mounts[target] -> "Change"
-                true -> "Pick"
-              end}
-            </.button>
-          </span>
-          <div class="w-full max-w-[70ch] text-sm text-soft">
-            <p :if={folder.description}>{folder.description}</p>
-            <p :if={folder.data && !@installed}>
-              Leave it to Docker, or pick a folder. You can still move the files to a folder later.
-            </p>
-            <div
-              :if={path = !@operation && moving_to(@moving, target)}
-              id="confirm-move"
-              class="my-2 rounded-xl border border-ink/20 px-4 py-3 text-base text-ink"
-            >
-              <p class="font-medium [overflow-wrap:anywhere]">
-                Move the files of {@app.name} to {path}?
-              </p>
-              <p class="mt-1 text-soft">
-                Host copies them, so there must be enough space for both. {@app.name} is stopped in the
-                meantime, which can take long for many files. The old ones stay in {@mounts[target] ||
-                  "Docker"} until you delete them. The new folder gets the same owner as the old one.
-              </p>
-              <div class="mt-3 flex flex-wrap gap-2">
-                <.button type="button" phx-click="move-folder" phx-value-id={@app.id}>
-                  Stop and move
-                </.button>
-                <.button type="button" variant="secondary" phx-click="cancel-move">Cancel</.button>
-              </div>
-            </div>
-            <div
-              :if={@old_volumes[target] && !@operation}
-              class="mt-1 flex flex-wrap items-center gap-x-5 gap-y-1 text-ink"
-            >
-              <p class="min-w-0 flex-[1_1_300px]">
-                Docker still has the files from before this folder was used. They take up space, also in backups.
-              </p>
-              <.button
-                type="button"
-                variant="secondary"
-                phx-click="delete-old-volume"
-                phx-value-id={@app.id}
-                phx-value-target={target}
-                data-confirm={"Delete the old files in Docker? Check first that #{@app.name} has everything in #{@mounts[target]}."}
-              >
-                Delete old files
-              </.button>
-            </div>
-            <p :if={!@installed && folder.data && is_map_key(@kept_folders, target)} class="text-ink">
-              {kept_message(@kept_folders[target])}
-            </p>
-          </div>
-        </li>
-      </ul>
-      <.button
-        :if={@mounts_changed && !@operation}
-        type="button"
-        class="mt-3"
-        phx-click="connect-folders"
-        phx-value-id={@app.id}
-      >
-        Save and restart {@app.name}
-      </.button>
-    </section>
 
     <section :if={@installed || @backups != []} id="backups" class="card px-5 py-4">
       <div class="flex flex-wrap items-center gap-x-5 gap-y-3">
@@ -1329,147 +1053,6 @@ defmodule HostWeb.StoreLive.Index do
     </p>
     """
   end
-
-  attr :app, Apps.App, required: true
-  attr :installed?, :boolean, required: true
-  attr :env, :map, required: true
-  attr :disabled, :boolean, required: true
-
-  defp environment(assigns) do
-    {managed, entries} = assigns.app |> Environment.list() |> Enum.split_with(& &1.managed)
-    groups = Enum.group_by(entries, & &1.group)
-
-    assigns =
-      assign(assigns,
-        main: groups[:main] || [],
-        more: [
-          {"optional", "Not set by default", groups[:optional] || []},
-          {"common", "User and timezone", groups[:common] || []}
-        ],
-        managed: managed,
-        any?: managed != [] or entries != [],
-        password?: Enum.any?(entries, &(&1.variable == "APP_PASSWORD")),
-        kept?: !assigns.installed? && Apps.kept_values?(assigns.app.id),
-        changed?: assigns.installed? && filled_in(assigns.env) != Apps.values(assigns.app),
-        # Another one has other values, also when it is of the same app
-        key: "#{assigns.app.id}-#{if assigns.installed?, do: "installed", else: "new"}"
-      )
-
-    ~H"""
-    <section :if={@any?} id="environment" class="card px-5 py-4">
-      <h2 class="font-semibold">Settings</h2>
-      <p class="mt-1 max-w-[70ch] text-soft">
-        The environment variables of {@app.name}. What you leave empty keeps its default.
-        <span :if={@password? && !@installed?}>
-          For the password, Host then makes a strong one, which you can see here once it is installed.
-        </span>
-      </p>
-      <p :if={@kept?} class="mt-1 max-w-[70ch] text-soft">
-        The data from before is still there, so what you leave empty is what it was then. {@app.name} may ignore a new password.
-      </p>
-      <p :if={@password? && @installed?} class="mt-1 max-w-[70ch] text-soft">
-        Many apps only read their username and password the first time they start. If the new ones don't work, change them in {@app.name} itself.
-      </p>
-      <form
-        id="environment-form"
-        phx-change="set-env"
-        phx-submit={if @installed?, do: "save-env", else: "set-env"}
-        autocomplete="off"
-      >
-        <fieldset disabled={@disabled} class="contents">
-          <div :if={@main != []} class="mt-3 grid gap-4 sm:grid-cols-2">
-            <.env_field :for={entry <- @main} entry={entry} value={@env[entry.name]} />
-          </div>
-          <details
-            :for={{id, title, entries} <- @more}
-            :if={entries != []}
-            id={"environment-#{id}-#{@key}"}
-            class="mt-3"
-            phx-update="ignore"
-          >
-            <summary class="min-h-[44px] cursor-pointer py-2.5 font-medium">
-              {title} ({length(entries)})
-            </summary>
-            <div class="mt-1 grid gap-4 sm:grid-cols-2">
-              <.env_field :for={entry <- entries} entry={entry} value={@env[entry.name]} />
-            </div>
-          </details>
-          <.button :if={@changed? && !@disabled} type="submit" class="mt-3">
-            Save and restart {@app.name}
-          </.button>
-        </fieldset>
-      </form>
-      <details
-        :if={@managed != []}
-        id={"environment-managed-#{@key}"}
-        class="mt-3"
-        phx-update="ignore"
-      >
-        <summary class="min-h-[44px] cursor-pointer py-2.5 font-medium">
-          Managed by Host ({length(@managed)})
-        </summary>
-        <dl class="mt-1 grid gap-x-5 gap-y-2 sm:grid-cols-[auto_1fr]">
-          <%= for entry <- @managed do %>
-            <dt class="font-mono text-sm [overflow-wrap:anywhere]">{entry.name}</dt>
-            <dd class="text-sm text-soft">{entry.managed}</dd>
-          <% end %>
-        </dl>
-      </details>
-    </section>
-    """
-  end
-
-  defp filled_in(env), do: Map.reject(env, fn {_name, value} -> String.trim(value) == "" end)
-
-  attr :entry, :map, required: true
-  attr :value, :string, required: true
-
-  defp env_field(assigns) do
-    ~H"""
-    <div class="min-w-0">
-      <label
-        for={"env-#{@entry.name}"}
-        class="mb-1 block font-mono text-sm [overflow-wrap:anywhere]"
-      >
-        {@entry.name}
-      </label>
-      <input
-        type={if @entry.secret?, do: "password", else: "text"}
-        id={"env-#{@entry.name}"}
-        name={"env[#{@entry.name}]"}
-        value={@value}
-        placeholder={env_placeholder(@entry)}
-        aria-describedby={env_help(@entry) && "env-help-#{@entry.name}"}
-        autocomplete={if @entry.secret?, do: "new-password", else: "off"}
-        maxlength="1000"
-        phx-debounce="200"
-        class="min-h-[44px] w-full rounded-xl border-ink/30 bg-field text-ink placeholder:text-soft"
-      />
-      <p
-        :if={help = env_help(@entry)}
-        id={"env-help-#{@entry.name}"}
-        class="mt-1 text-sm text-soft [overflow-wrap:anywhere]"
-      >
-        {help}
-      </p>
-    </div>
-    """
-  end
-
-  defp env_placeholder(%{variable: "APP_PASSWORD"}), do: "Made by Host"
-  defp env_placeholder(%{group: :optional}), do: "Not set"
-  defp env_placeholder(%{group: :common, name: name}), do: Apps.suggested_variables()[name]
-  defp env_placeholder(%{default: default}), do: default
-
-  # The default is already shown for those that have one
-  defp env_help(%{group: :optional, example: example, description: description})
-       when is_binary(example),
-       do:
-         String.trim(
-           "#{String.replace(description || "", ~r/[^.]\z/, "\\0.")} Example: #{example}"
-         )
-
-  defp env_help(%{description: description}), do: if(description != "", do: description)
 
   attr :app, Apps.App, required: true
 
