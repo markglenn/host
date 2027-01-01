@@ -31,5 +31,12 @@ if [ -z "${SECRET_KEY_BASE:-}" ]; then
   export SECRET_KEY_BASE
 fi
 
+set -- --reuid "$PUID" --regid "$PGID" --groups "$PGID,$(stat -c %g "$socket")" "$@"
+
+# To open Host on port 443. The container may not have this right itself.
+if setpriv --inh-caps +net_bind_service --ambient-caps +net_bind_service true 2>/dev/null; then
+  set -- --inh-caps +net_bind_service --ambient-caps +net_bind_service "$@"
+fi
+
 # The group of the socket gives access to Docker
-exec setpriv --reuid "$PUID" --regid "$PGID" --groups "$PGID,$(stat -c %g "$socket")" "$@"
+exec setpriv "$@"

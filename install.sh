@@ -103,6 +103,8 @@ Wants=network-online.target docker.service
 [Service]
 User=$RUN_AS
 SupplementaryGroups=docker
+# To open Host on port 443
+AmbientCapabilities=CAP_NET_BIND_SERVICE
 EnvironmentFile=$CONFIG
 Environment=PHX_SERVER=true
 Environment=DATABASE_PATH=$DATA_DIR/host.db

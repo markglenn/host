@@ -35,7 +35,7 @@ defmodule HostWeb.SettingsLiveTest do
   test "has a section for everything in the side bar", %{conn: conn} do
     {:ok, view, _html} = live(conn, ~p"/settings")
 
-    for section <- ["Clock", "Folders", "App access", "Alerts", "About", "Theme"] do
+    for section <- ["Clock", "Folders", "HTTPS", "App access", "Alerts", "About", "Theme"] do
       view |> element("main nav a", section) |> render_click()
       assert has_element?(view, ~s(main nav a[aria-current="page"]), section)
       assert has_element?(view, "main h2", section)
@@ -151,5 +151,35 @@ defmodule HostWeb.SettingsLiveTest do
     Host.FakeDocker.start(fn "GET", _path -> {200, %{"Version" => "29.10.2"}} end)
     {:ok, _view, html} = live(conn, ~p"/settings/about")
     assert html =~ "29.10.2"
+  end
+
+  test "HTTPS shows the record to add, and what is missing", %{conn: conn} do
+    {:ok, view, _html} = live(conn, ~p"/settings/https")
+
+    view
+    |> element("#https-form")
+    |> render_change(%{"name" => "host.example.com", "provider" => "porkbun"})
+
+    assert has_element?(view, "#https-record", "host.example.com")
+    assert has_element?(view, "label", "Secret API key")
+
+    view |> element("#https-form") |> render_submit(%{"name" => "host.lan", "port" => "443"})
+    assert has_element?(view, "main [role=alert]", "no public certificates for .lan")
+  end
+
+  test "HTTPS never sends the keys back", %{conn: conn} do
+    Host.Https.put(%Host.Https{
+      name: "host.example.com",
+      provider: "cloudflare",
+      variables: %{"CF_DNS_API_TOKEN" => "very-private"}
+    })
+
+    {:ok, view, html} = live(conn, ~p"/settings/https")
+    assert html =~ "https://host.example.com"
+    refute html =~ "very-private"
+
+    html = view |> element("button", "Change") |> render_click()
+    assert html =~ "Saved"
+    refute html =~ "very-private"
   end
 end

@@ -11,6 +11,8 @@ config :host, Host.Apps,
   data_dir: Path.expand("../apps_dev", __DIR__),
   backups_dir: Path.expand("../data/backups", __DIR__)
 
+config :host, Host.Https, dir: Path.expand("../data/certificates", __DIR__)
+
 # For development, we disable any cache and enable
 # debugging and code reloading.
 #
@@ -22,7 +24,7 @@ config :host, HostWeb.Endpoint,
   # Change to `ip: {0, 0, 0, 0}` to allow access from other machines.
   http: [ip: {127, 0, 0, 1}, port: 5000],
   # Other websites must not be able to connect, as the terminal is a shell
-  check_origin: ["//localhost", "//127.0.0.1"],
+  check_origin: {HostWeb.Origin, :allowed?, [["localhost", "127.0.0.1"]]},
   code_reloader: true,
   debug_errors: true,
   secret_key_base: "+JZf9wfJXuH/KUVB4WbT/wYmU3QJ9Gd23DA2QDG9LYd7Mym34LE7yxuV+XNPmRki",

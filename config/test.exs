@@ -20,6 +20,11 @@ config :host, :proc, Path.expand("../test/support/proc", __DIR__)
 # Tests start it themselves
 config :host, Host.Alerts, watch: false
 
+config :host, Host.Https,
+  serve: false,
+  docker: Path.expand("../test/support/fake_lego.sh", __DIR__),
+  dir: Path.expand("../tmp/test_certificates#{System.get_env("MIX_TEST_PARTITION")}", __DIR__)
+
 # The app store runs a script in place of Docker
 config :host, Host.Apps,
   docker: Path.expand("../test/support/fake_compose.sh", __DIR__),

@@ -77,17 +77,23 @@ Alerts
      works again. Not when it is stopped or updated
    - Through ntfy or a webhook, with a history in the settings
 
+HTTPS for Host itself
+   - On a name of your own domain, with a certificate of Let's Encrypt
+
 
 NEXT
 
-1. App stores of others
+1. HTTPS for the apps
+   - Each app on its own port of the same name, with the certificate of Host
+   - A small proxy in front of each port, for apps that need HTTPS, such as
+     Vaultwarden
+   - Tell apps their address, for those that need it, such as Nextcloud
+
+2. App stores of others
    - Added by link. They can be like host-catalog, which is only the default one
 
 
 LATER
-
-2. Addresses such as kavita.home.lan, with automatic HTTPS
-   - Open apps without a port number to remember
 
 3. Turn a container without Compose into a Compose app
    - Write a Compose file from its settings, to check before anything changes
@@ -166,6 +172,11 @@ Terminal, which is rarely used
    - Search the output, and keys such as Ctrl, Tab and Esc on a phone
 
 Access and security
+   - HTTPS without a domain of your own: through Tailscale, or a free name of
+     DuckDNS
+   - HTTPS with a certificate that you already have
+   - An alert when the certificate can't be renewed
+   - A name for each app, such as kavita.home.example.com, without a port
    - Access from outside, through Tailscale or WireGuard
    - Passkeys and two-factor login (see 8)
    - Warn about known security holes in the images of apps

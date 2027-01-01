@@ -43,6 +43,8 @@ if config_env() == :prod do
       System.get_env("BACKUPS_PATH") || Path.join(Path.dirname(database_path), "backups"),
     bind: System.get_env("APPS_BIND") || "127.0.0.1"
 
+  config :host, Host.Https, dir: Path.join(Path.dirname(database_path), "certificates")
+
   # Set in the image
   config :host, Host.Machine, container: System.get_env("HOST_CONTAINER") == "true"
 
@@ -76,7 +78,7 @@ if config_env() == :prod do
 
   config :host, HostWeb.Endpoint,
     url: [host: hd(hosts), port: port],
-    check_origin: Enum.map(Enum.uniq(hosts ++ ["localhost", "127.0.0.1"]), &"//#{&1}"),
+    check_origin: {HostWeb.Origin, :allowed?, [Enum.uniq(hosts ++ ["localhost", "127.0.0.1"])]},
     http: [ip: ip, port: port],
     secret_key_base: secret_key_base
 

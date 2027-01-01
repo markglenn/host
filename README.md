@@ -182,6 +182,19 @@ Restoring first makes a backup of how the app is now, and goes back to that when
 
 Backups are in `backups` next to the database, or in `BACKUPS_PATH`, and in `data/backups` in development. Each is a folder that you can copy to another disk or machine, with the volumes as `.tar.gz` files. They also have the app's passwords, so keep them private. A backup on the same disk doesn't help when that disk breaks.
 
+## HTTPS
+
+Under Settings, *HTTPS* opens Host on a name of your own domain, such as `https://host.example.com`, with a certificate of [Let's Encrypt](https://letsencrypt.org) that every browser trusts. You need:
+
+  * A DNS record that leads from the name to the address of the server in your own network. The page shows what to add. An address on the internet is refused, as Host has no login
+  * A key for the company that manages the DNS of your domain. Host uses it to prove that the domain is yours, so nothing has to be open to the internet. Cloudflare and ten others have a simple form, and [all others of lego](https://go-acme.github.io/lego/dns/) work with their variables
+
+[lego](https://go-acme.github.io/lego) gets the certificate, in a container that only runs for a moment, and Host renews it in time. The key is stored in the database of Host, and the certificate in `certificates` next to it.
+
+This is next to the address that Host already has, and also works when `BIND` is `127.0.0.1`: everyone in the network that the name leads to can then open Host. The default port is 443, or 5443 when that one is taken. Apps open on the same name with their own port, and without HTTPS for now.
+
+If the name can't be found at home but exists elsewhere, your router probably hides names that lead to a home address. Look for *DNS rebind protection* in its settings.
+
 ## Alerts
 
 Under Settings, *Alerts* sends a message when an app has a problem, and another when it works again:

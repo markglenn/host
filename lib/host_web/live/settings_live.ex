@@ -14,6 +14,7 @@ defmodule HostWeb.SettingsLive do
     {"theme", "Theme", "hero-swatch"},
     {"clock", "Clock", "hero-clock"},
     {"folders", "Folders", "hero-folder"},
+    {"https", "HTTPS", "hero-lock-closed"},
     {"apps", "App access", "hero-globe-alt"},
     {"alerts", "Alerts", "hero-bell"},
     {"about", "About", "hero-information-circle"}
@@ -24,6 +25,7 @@ defmodule HostWeb.SettingsLive do
     if connected?(socket) do
       Apps.subscribe()
       Alerts.subscribe()
+      Host.Https.subscribe()
     end
 
     {:ok, assign(socket, active_tab: :settings, sections: @sections)}
@@ -58,6 +60,9 @@ defmodule HostWeb.SettingsLive do
       operations: Apps.list_operations()
     )
   end
+
+  # Its component has everything
+  defp load(socket, "https"), do: socket
 
   defp load(socket, "alerts") do
     channel = Alerts.channel()
@@ -178,6 +183,11 @@ defmodule HostWeb.SettingsLive do
     do: {:noreply, assign(socket, :test, {:error, "The log says what went wrong"})}
 
   @impl true
+  def handle_info(:https_changed, %{assigns: %{section: "https"}} = socket) do
+    send_update(HostWeb.HttpsSettings, id: "https")
+    {:noreply, socket}
+  end
+
   def handle_info(:alerts_changed, %{assigns: %{section: "alerts"}} = socket),
     do: {:noreply, load_alerts(socket)}
 
@@ -368,6 +378,17 @@ defmodule HostWeb.SettingsLive do
     <p :if={@error} role="alert" class="mt-4 max-w-[640px] text-warn [overflow-wrap:anywhere]">
       {@error}
     </p>
+    """
+  end
+
+  defp section(%{id: "https"} = assigns) do
+    ~H"""
+    <.intro title="HTTPS">
+      Open Host on a name of your own domain, with a certificate that every browser trusts. Your
+      domain only leads to this machine in your own network, so nothing has to be open to the
+      internet.
+    </.intro>
+    <.live_component module={HostWeb.HttpsSettings} id="https" />
     """
   end
 
