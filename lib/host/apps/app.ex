@@ -29,6 +29,7 @@ defmodule Host.Apps.App do
     :logo,
     :note,
     :login,
+    :gpu,
     :changes_url,
     :requires_host,
     major_steps: false,
@@ -71,6 +72,8 @@ defmodule Host.Apps.App do
           host_network: boolean(),
           logo: String.t() | nil,
           note: String.t() | nil,
+          # What it uses a graphics card for, when it can
+          gpu: String.t() | nil,
           description: String.t() | nil,
           website: String.t() | nil,
           login: %{username: String.t() | nil, password: String.t()} | nil
@@ -256,6 +259,7 @@ defmodule Host.Apps.App do
          :ok <- validate_port(manifest["port"], manifest["source"]),
          :ok <- validate_adopted(manifest["source"], manifest["adopted"]),
          :ok <- validate_environment(manifest["environment"]),
+         :ok <- validate_gpu(manifest["gpu"]),
          {:ok, screenshots} <- screenshots(manifest["screenshots"]),
          {:ok, folders} <- folders(manifest["folders"]),
          {:ok, login} <- login(manifest["login"]) do
@@ -276,6 +280,7 @@ defmodule Host.Apps.App do
          host_network: manifest["host_network"] == true,
          logo: manifest["logo"],
          note: manifest["note"],
+         gpu: manifest["gpu"],
          source: source(manifest["source"]),
          categories: manifest["categories"] || [],
          folders: folders,
@@ -345,6 +350,9 @@ defmodule Host.Apps.App do
   end
 
   defp validate_environment(_environment), do: {:error, "environment must be a map"}
+
+  defp validate_gpu(gpu) when is_nil(gpu) or (is_binary(gpu) and gpu != ""), do: :ok
+  defp validate_gpu(_gpu), do: {:error, "gpu must be a text that says what it is used for"}
 
   defp screenshots(nil), do: {:ok, []}
 

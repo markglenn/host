@@ -1,6 +1,6 @@
 defmodule HostWeb.AppSettings do
   @moduledoc """
-  The port, variables and folders of an app.
+  The port, variables, folders and graphics card of an app.
 
   The store asks for them when an app is installed, and Manage changes them after
   that. Both call `mount/1`, which also handles the events, and `load/3` for the app
@@ -22,6 +22,9 @@ defmodule HostWeb.AppSettings do
     port: "",
     env: %{},
     mounts: %{},
+    gpu?: false,
+    # Those of this machine, or nil while they aren't known
+    gpus: nil,
     # The folder in the app that one is picked for
     picking: nil,
     # The folder in the app, and where its files will go
@@ -40,10 +43,12 @@ defmodule HostWeb.AppSettings do
   @doc """
   Starts with what an app has now, without the changes that weren't saved.
 
-  The app is `nil` when it isn't installed.
+  The app is `nil` when it isn't installed. The store then also gives the one that it
+  offers.
   """
-  @spec load(Socket.t(), Apps.App.id() | nil, Apps.App.t() | nil) :: Socket.t()
-  def load(socket, id, app) do
+  @spec load(Socket.t(), Apps.App.id() | nil, Apps.App.t() | nil, Apps.App.t() | nil) ::
+          Socket.t()
+  def load(socket, id, app, offered \\ nil) do
     socket
     |> assign(:settings, %{
       @empty
@@ -51,9 +56,19 @@ defmodule HostWeb.AppSettings do
         app: app,
         port: (app && Apps.port(app)) || "",
         env: if(app, do: Apps.values(app), else: %{}),
-        mounts: connected(id, app)
+        mounts: connected(id, app),
+        gpu?: app != nil and Apps.gpu?(app)
     })
     |> load_old_volumes()
+    |> load_gpus(app || offered)
+  end
+
+  defp handle_event("set-gpu", params, socket),
+    do: {:halt, put(socket, gpu?: params["gpu"] == "true")}
+
+  defp handle_event("save-gpu", params, socket) do
+    on? = params["gpu"] == "true"
+    {:halt, socket |> put(gpu?: on?) |> run(&Apps.change_gpu(&1, on?))}
   end
 
   defp handle_event("set-port", %{"port" => port}, socket),
@@ -136,6 +151,12 @@ defmodule HostWeb.AppSettings do
     volumes = if app && connected?(socket), do: Apps.old_volumes(app), else: %{}
     put(socket, old_volumes: volumes)
   end
+
+  defp load_gpus(socket, %{gpu: gpu}) when gpu != nil do
+    if connected?(socket), do: put(socket, gpus: Host.Gpu.list()), else: socket
+  end
+
+  defp load_gpus(socket, _app), do: socket
 
   defp connected(nil, nil), do: %{}
   # Data that was kept is only of use with the files that belong to it
@@ -341,6 +362,80 @@ defmodule HostWeb.AppSettings do
       >
         Save and restart {@app.name}
       </.button>
+    </section>
+    <.gpu
+      :if={(@installed || @app).gpu}
+      app={@installed || @app}
+      installed?={@installed != nil}
+      settings={@settings}
+      class={@class}
+      disabled={@operation != nil}
+    />
+    """
+  end
+
+  attr :app, Apps.App, required: true
+  attr :installed?, :boolean, required: true
+  attr :settings, :map, required: true
+  attr :disabled, :boolean, required: true
+  attr :class, :string, required: true
+
+  defp gpu(assigns) do
+    {ready, others} = Enum.split_with(assigns.settings.gpus || [], & &1.ready?)
+
+    assigns =
+      assign(assigns,
+        known?: assigns.settings.gpus != nil,
+        ready: ready,
+        toolkit?: Enum.any?(others, &(&1.kind == :nvidia)),
+        # Also when the card is gone, to turn it off
+        on?: assigns.installed? && Apps.gpu?(assigns.app)
+      )
+
+    ~H"""
+    <section id="gpu" class={@class}>
+      <h2 class="font-semibold">Graphics card</h2>
+      <p class="mt-1 max-w-[70ch] text-soft">{@app.gpu}</p>
+      <form
+        :if={@known? && (@ready != [] || @on?)}
+        id="gpu-form"
+        phx-change="set-gpu"
+        phx-submit={if @installed?, do: "save-gpu", else: "set-gpu"}
+        class="mt-2"
+      >
+        <%!-- For when the box isn't checked --%>
+        <input type="hidden" name="gpu" value="false" />
+        <label class="inline-flex min-h-[44px] items-center gap-3">
+          <input
+            type="checkbox"
+            name="gpu"
+            value="true"
+            checked={@settings.gpu?}
+            disabled={@disabled}
+            class="h-5 w-5 rounded border-ink/30 bg-field text-accent"
+          />
+          <span :if={@ready != []}>
+            Let {@app.name} use the graphics of {Enum.map_join(@ready, " and ", & &1.vendor)}
+          </span>
+          <span :if={@ready == []}>
+            Let {@app.name} use it, when there is one. Host can't find it now.
+          </span>
+        </label>
+        <div :if={@installed? && !@disabled && @settings.gpu? != @on?}>
+          <.button type="submit" class="mt-2">Save and restart {@app.name}</.button>
+        </div>
+      </form>
+      <p :if={@known? && @ready == [] && !@on? && !@toolkit?} class="mt-1 max-w-[70ch]">
+        Host found no card of Intel, AMD or NVIDIA on this machine that apps can use.
+      </p>
+      <p :if={@toolkit?} class="mt-1 max-w-[70ch]">
+        This machine has a card of NVIDIA. To use it, install the <a
+          href="https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html"
+          target="_blank"
+          rel="noopener"
+          class="underline"
+        >NVIDIA Container Toolkit</a>, and set it up for Docker.
+      </p>
     </section>
     """
   end

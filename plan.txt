@@ -31,6 +31,11 @@ Apps from the store
      a copy in each release
    - Those of LinuxServer.io
 
+Graphics cards for apps
+   - Those of Intel and AMD, and of NVIDIA with its Container Toolkit, turned on for
+     each app that can use one. Updates and restores keep it
+   - Apps of a Compose file and adopted ones have it in their own file
+
 Apps from a Compose file, which Host keeps like one of the store
    - Install by pasting a file, or with a link to it. Host shows the images, ports, folders and
      variables first, and warns about control of the machine

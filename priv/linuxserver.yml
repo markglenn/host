@@ -9,6 +9,7 @@
 #   managed      variables that can't be chosen, with the reason
 #   https        true when it has no page over HTTP
 #   logo         false when theirs no longer exists
+#   gpu          true when it can use a graphics card, and their data doesn't say so
 
 exclude:
   - piwigo # Needs a database server
@@ -44,12 +45,14 @@ apps:
       SETTINGS_ENCRYPTION_KEY: "${APP_SECRET}"
       DUPLICATI__WEBSERVICE_PASSWORD: "${APP_PASSWORD}"
     login: {password: "${APP_PASSWORD}"}
+  jellyfin: {gpu: true}
   lazylibrarian: {name: LazyLibrarian}
   mstream: {name: mStream}
   nextcloud:
     https: true
     major_steps: true
     note: Your browser warns about its certificate, which it made itself.
+  plex: {gpu: true}
   pyload-ng:
     name: pyLoad
     login: {username: pyload, password: pyload}

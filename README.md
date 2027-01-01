@@ -158,6 +158,15 @@ Containers are named by their `host.name` label. Add `host.helper: "true"` to th
 
 Installed apps are in `apps_dev` in development. In production they are in `apps` next to the database, or in `APPS_PATH`. Apps can only be opened from the machine itself, unless that is changed in the settings. `APPS_BIND` is what is used until then. They get the timezone of the machine, or the one under Settings, *Clock and timezone*.
 
+### Graphics cards
+
+Apps that can use a graphics card, such as Jellyfin and Plex to convert videos, have a setting for it on their page. It is off until you turn it on, and the app is then restarted. Most also need it to be turned on in the app itself.
+
+  * Intel and AMD: the app gets `/dev/dri`, and the group of its devices. When Host runs in a container, it has to see that folder, as it does with `/:/host` in `compose.yaml`
+  * NVIDIA: install the driver and the [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html), and set that up for Docker
+
+An app gets all cards of these kinds. Host looks for them again when an app is updated or its backup is restored. In `priv/linuxserver.yml`, `gpu: true` is for images that can use one when the data of LinuxServer.io doesn't say so.
+
 ### Other apps
 
 "Add from a Compose file" in the store installs an app that isn't in it. Paste the file, or use a link to it, such as its page on GitHub. Host only downloads it at that moment, so later changes to it aren't followed. Host shows what the file does first, asks for its variables, and warns about settings that give it control of the machine. It can't build images, or use files that come with the Compose file, apart from an `.env` file.

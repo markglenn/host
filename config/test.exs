@@ -17,6 +17,9 @@ config :host, :docker_socket, "/nonexistent/docker.sock"
 # Tests see the same CPU and memory on every machine
 config :host, :proc, Path.expand("../test/support/proc", __DIR__)
 
+# Without a graphics card. Tests that need one make it
+config :host, Host.Gpu, sys: "/nonexistent/drm", dev: "/nonexistent/dri"
+
 # Hashing a password is slow on purpose
 config :host, Host.Login, iterations: 1
 

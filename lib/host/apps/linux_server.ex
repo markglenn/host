@@ -182,6 +182,7 @@ defmodule Host.Apps.LinuxServer do
         changes_url: changes_url(image),
         major_steps: extra["major_steps"] == true,
         folders: folders(config),
+        gpu: gpu(config, extra),
         environment: variables(config, desktop?, extra),
         login: login(extra["login"], desktop?)
       }
@@ -233,6 +234,12 @@ defmodule Host.Apps.LinuxServer do
         user_folder?(volume),
         {:ok, folder} <- [Mounts.folder(volume["path"])],
         do: folder
+  end
+
+  # Their data doesn't say so for each that can use one
+  defp gpu(config, extra) do
+    if extra["gpu"] == true or Enum.any?(list(config, "devices"), &(&1["path"] == "/dev/dri")),
+      do: "Some of its work is faster with it. You may also have to turn it on in the app itself."
   end
 
   # Their examples have such a path for folders that are up to the user. Others

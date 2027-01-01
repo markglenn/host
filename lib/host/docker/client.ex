@@ -45,6 +45,18 @@ defmodule Host.Docker.Client do
     end
   end
 
+  @doc """
+  What Docker can run containers with, by name.
+  """
+  @spec list_runtimes() :: {:error, any()} | {:ok, map()}
+  def list_runtimes do
+    case Tesla.get(client(), "/info") do
+      {:ok, %{status: 200, body: %{"Runtimes" => %{} = runtimes}}} -> {:ok, runtimes}
+      {:ok, response} -> {:error, response.body}
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
   @spec list_containers(keyword()) :: {:error, any()} | {:ok, list(map())}
   def list_containers(opts \\ []) do
     # Determine if we should get all containers or not

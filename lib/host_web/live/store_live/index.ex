@@ -91,7 +91,8 @@ defmodule HostWeb.StoreLive.Index do
          id,
          socket.assigns.settings.mounts,
          socket.assigns.settings.port,
-         socket.assigns.settings.env
+         socket.assigns.settings.env,
+         socket.assigns.settings.gpu?
        )
      )}
   end
@@ -302,7 +303,7 @@ defmodule HostWeb.StoreLive.Index do
   defp clear_error(socket, id), do: update(socket, :errors, &Map.delete(&1, id))
 
   defp load_settings(%{assigns: %{selected_id: id, installed: installed}} = socket),
-    do: AppSettings.load(socket, id, installed[id])
+    do: AppSettings.load(socket, id, installed[id], selected(socket.assigns))
 
   defp load_widgets(socket) do
     app = selected(socket.assigns)

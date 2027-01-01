@@ -69,6 +69,7 @@ For `app.yml`:
 - Write the texts yourself: what it does for someone who hasn't heard of it, plain, without superlatives. `tagline` is a short phrase without a period. `description` is two or three sentences, and ends with what happens when it is first opened.
 - `logo` is the project's own square icon, at the tag of the version in its repository, and the label `host.logo` of `server` is the same address. Look at it on a light tile (`#f4f7fb`) first, as white ones can't be seen there. An update can keep the old address.
 - Describe the variables that a user may want to change, and mark the others as `managed` with a short reason. Add optional ones only when many people need them. A long list makes installing look hard.
+- Can it use a graphics card, such as to convert videos? Say what for in `gpu`, and leave `devices` out of the Compose file, as Host adds those. `try_app.py` doesn't, so try that part by installing the app with Host.
 - Use `requires_host` only for something that older versions of Host can't do.
 
 Don't copy files, texts or images from other app stores. They have their own terms, and Host has its own look.

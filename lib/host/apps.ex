@@ -21,6 +21,7 @@ defmodule Host.Apps do
   alias Host.Apps.ComposeFile
   alias Host.Apps.Environment
   alias Host.Apps.Folder
+  alias Host.Apps.GpuAccess
   alias Host.Apps.LinuxServer
   alias Host.Apps.Mounts
   alias Host.Apps.Operation
@@ -29,6 +30,7 @@ defmodule Host.Apps do
   alias Host.Containers.Container
   alias Host.Docker.Client
   alias Host.Folders
+  alias Host.Gpu
   alias Host.Machine
   alias Host.Settings
   alias Host.Timezone
@@ -150,11 +152,12 @@ defmodule Host.Apps do
 
   Without a port, it gets its usual one, or the next one that is free. One that uses
   the network of this machine directly always has its usual one. The
-  values are for the variables in `Host.Apps.Environment.list/1`, by their name.
+  values are for the variables in `Host.Apps.Environment.list/1`, by their name. With
+  `gpu?`, it can use the graphics cards of this machine.
   """
-  @spec install(App.id(), Mounts.t(), String.t() | nil, map()) ::
+  @spec install(App.id(), Mounts.t(), String.t() | nil, map(), boolean()) ::
           :ok | {:error, :busy | :not_found | :already_installed | String.t()}
-  def install(id, mounts \\ %{}, port \\ nil, values \\ %{}) do
+  def install(id, mounts \\ %{}, port \\ nil, values \\ %{}, gpu? \\ false) do
     cond do
       find(list_installed(), id) ->
         {:error, :already_installed}
@@ -163,7 +166,8 @@ defmodule Host.Apps do
         with true <- App.supported?(app) || {:error, "#{app.name} needs a newer version of Host"},
              {:ok, port} <- pick_port(app, port),
              {:ok, variables} <- Environment.variables(app, values),
-             do: start_install(%{app | port: port, variables: variables}, mounts)
+             :ok <- validate_gpu(app, gpu?),
+             do: start_install(%{app | port: port, variables: variables}, mounts, gpu?)
 
       true ->
         {:error, :not_found}
@@ -231,6 +235,47 @@ defmodule Host.Apps do
     end
   end
 
+  @doc """
+  Whether an installed app can use the graphics cards of this machine.
+  """
+  @spec gpu?(App.t()) :: boolean()
+  def gpu?(%{gpu: nil}), do: false
+
+  def gpu?(app) do
+    case File.read(compose_path(app.id)) do
+      {:ok, compose} -> GpuAccess.on?(compose)
+      {:error, _reason} -> false
+    end
+  end
+
+  @doc """
+  Changes whether an installed app can use the graphics cards, which restarts it.
+
+  It goes back when the app doesn't start.
+  """
+  @spec change_gpu(App.id(), boolean()) :: :ok | {:error, :busy | :not_found | String.t()}
+  def change_gpu(id, on?) do
+    with %App{} = app <- find(list_installed(), id) || {:error, :not_found},
+         :ok <- validate_gpu(app, on?) do
+      progress = %{action: :configure, step: :restarting, percent: nil}
+
+      Operation.start(id, progress, fn _report ->
+        run_change_files(app, read_variables(id), &GpuAccess.put(&1, on?, Gpu.list()))
+      end)
+    end
+  end
+
+  defp validate_gpu(_app, false), do: :ok
+
+  defp validate_gpu(%{gpu: nil} = app, true),
+    do: {:error, "#{app.name} can't use a graphics card"}
+
+  defp validate_gpu(_app, true) do
+    if Enum.any?(Gpu.list(), & &1.ready?),
+      do: :ok,
+      else: {:error, "This machine has no graphics card that apps can use"}
+  end
+
   defp run_change_values(%{id: id} = app, chosen) do
     names = for %{managed: nil, variable: variable} <- Environment.list(app), do: variable
     defaults = app |> variables() |> Map.take(names)
@@ -238,6 +283,11 @@ defmodule Host.Apps do
     variables =
       id |> read_variables() |> Map.drop(names) |> Map.merge(defaults) |> Map.merge(chosen)
 
+    run_change_files(app, variables, &Environment.put(&1, app, variables))
+  end
+
+  # Starts the app with another Compose file, and goes back when that fails
+  defp run_change_files(%{id: id} = app, variables, change) do
     previous = read_files(app_dir(id))
     start? = not Project.stopped?(project(id))
     up = up(id)
@@ -245,7 +295,7 @@ defmodule Host.Apps do
     result =
       rescue_errors(fn ->
         App.write_private!(Path.join(app_dir(id), ".env"), encode_variables(variables))
-        App.write_private!(compose_path(id), Environment.put(previous.compose, app, variables))
+        App.write_private!(compose_path(id), change.(previous.compose))
 
         with :ok <- compose(id, variables, up),
              do: if(start?, do: check_started(app, variables), else: :ok)
@@ -586,10 +636,10 @@ defmodule Host.Apps do
     Enum.reject(Backup.list_apps(), &(&1.id in installed))
   end
 
-  defp start_install(app, mounts) do
+  defp start_install(app, mounts, gpu? \\ false) do
     with {:ok, mounts} <- validate_mounts(app, mounts) do
       progress = %{action: :install, step: :preparing, percent: nil}
-      Operation.start(app.id, progress, &run_install(app, mounts, progress, &1))
+      Operation.start(app.id, progress, &run_install(app, mounts, gpu?, progress, &1))
     end
   end
 
@@ -1218,7 +1268,20 @@ defmodule Host.Apps do
         do: files.compose,
         else: Mounts.connect(files.compose, app.folders, restored_folders(app, files.compose))
 
+    compose = if app.gpu, do: restored_gpu(app, compose), else: compose
+
     %{files | env: encode_variables(Map.merge(variables, kept)), compose: compose}
+  end
+
+  # As it is now, or as it was for an app that was uninstalled. The cards can be others
+  defp restored_gpu(app, compose) do
+    on? =
+      case File.read(compose_path(app.id)) do
+        {:ok, current} -> GpuAccess.on?(current)
+        {:error, _reason} -> GpuAccess.on?(compose)
+      end
+
+    GpuAccess.put(compose, on?, Gpu.list())
   end
 
   defp restored_folders(app, compose) do
@@ -1346,7 +1409,7 @@ defmodule Host.Apps do
     end
   end
 
-  defp run_install(app, mounts, progress, report) do
+  defp run_install(app, mounts, gpu?, progress, report) do
     path = app_dir(app.id)
 
     # What is left of an install that was interrupted. The app's data can be from
@@ -1363,7 +1426,7 @@ defmodule Host.Apps do
         variables
       end)
 
-    write_compose!(app, mounts, variables)
+    write_compose!(app, mounts, gpu?, variables)
 
     downloading = %{progress | step: :downloading, percent: 0}
     report.(downloading)
@@ -1383,7 +1446,7 @@ defmodule Host.Apps do
     end
   end
 
-  defp write_compose!(app, mounts, variables) do
+  defp write_compose!(app, mounts, gpu?, variables) do
     App.write_private!(
       compose_path(app.id),
       app |> App.compose() |> Environment.put(app, variables)
@@ -1396,6 +1459,11 @@ defmodule Host.Apps do
       compose = File.read!(compose_path(app.id))
       File.write!(compose_path(app.id), Mounts.connect(compose, app.folders, mounts))
     end
+
+    if gpu? do
+      compose = File.read!(compose_path(app.id))
+      File.write!(compose_path(app.id), GpuAccess.put(compose, true, Gpu.list()))
+    end
   end
 
   defp run_update(installed, app, backup?, progress, report) do
@@ -1407,6 +1475,7 @@ defmodule Host.Apps do
       app: app,
       variables: variables,
       mounts: connected_folders(installed),
+      gpu?: app.gpu != nil and GpuAccess.on?(previous),
       backup: if(backup?, do: :update)
     }
 
@@ -1428,6 +1497,7 @@ defmodule Host.Apps do
       app: app,
       variables: app.variables,
       mounts: %{},
+      gpu?: false,
       backup: if(backup?, do: :edit)
     }
 
@@ -1457,7 +1527,7 @@ defmodule Host.Apps do
       result =
         rescue_errors(fn ->
           App.write_private!(Path.join(app_dir(app.id), ".env"), encode_variables(variables))
-          write_compose!(app, change.mounts, variables)
+          write_compose!(app, change.mounts, change.gpu?, variables)
 
           with :ok <- compose(app.id, variables, up_args(start?)),
                :ok <- if(start?, do: check_started(app, variables), else: :ok),
