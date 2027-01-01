@@ -169,6 +169,29 @@ defmodule HostWeb.StoreLiveTest do
     assert [%{id: "sonarr", source: :linuxserver}] = Apps.list_installed()
   end
 
+  test "offers the timezones, with that of Host as the default", %{conn: conn} do
+    Host.Timezone.put("Asia/Tokyo")
+    {:ok, view, _html} = live(conn, ~p"/store/code-server")
+    assert has_element?(view, ~s(select#env-TZ option[value=""]), "Same as Host (Asia/Tokyo)")
+
+    view |> element("button", "Install") |> render_click()
+    assert_receive {:app_finished, "code-server", :install, :ok}, 5_000
+    refute has_element?(view, "#env-TZ option[selected]")
+
+    # It keeps what it has, until another one is chosen
+    Host.Timezone.put("Europe/Paris")
+    Host.FakeDocker.start(fn "GET", "/containers/json" <> _ -> {200, []} end)
+    {:ok, view, _html} = live(conn, ~p"/store/code-server")
+    assert has_element?(view, ~s(#env-TZ option[value="Asia/Tokyo"][selected]))
+    refute has_element?(view, "#environment-form button")
+
+    # An older name isn't in the list
+    view |> element("#environment-form") |> render_submit(%{env: %{"TZ" => "US/Eastern"}})
+    assert_receive {:app_finished, "code-server", :configure, :ok}, 5_000
+    {:ok, view, _html} = live(conn, ~p"/store/code-server")
+    assert has_element?(view, ~s(#env-TZ option[value="US/Eastern"][selected]))
+  end
+
   test "asks for the variables of an app", %{conn: conn} do
     {:ok, view, _html} = live(conn, ~p"/store/code-server")
     form = element(view, "#environment-form")

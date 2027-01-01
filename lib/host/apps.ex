@@ -31,6 +31,7 @@ defmodule Host.Apps do
   alias Host.Folders
   alias Host.Machine
   alias Host.Settings
+  alias Host.Timezone
   alias Phoenix.PubSub
 
   @topic "apps"
@@ -287,7 +288,7 @@ defmodule Host.Apps do
   @spec suggested_variables() :: map()
   def suggested_variables do
     {uid, gid} = user()
-    %{"PUID" => uid, "PGID" => gid, "TZ" => timezone()}
+    %{"PUID" => uid, "PGID" => gid, "TZ" => Timezone.get()}
   end
 
   @doc """
@@ -1659,7 +1660,7 @@ defmodule Host.Apps do
       "APP_GID" => gid,
       "APP_BIND" => access(),
       "APP_PORT" => to_string(if(app.host_network, do: app.port, else: free_port(app.port))),
-      "APP_TIMEZONE" => timezone(),
+      "APP_TIMEZONE" => Timezone.get(),
       "APP_PASSWORD" => app.id |> secret("password") |> binary_part(0, 24),
       "APP_SECRET" => secret(app.id, "secret")
     }
@@ -1673,16 +1674,6 @@ defmodule Host.Apps do
       {String.trim(uid), String.trim(gid)}
     else
       _ -> {"1000", "1000"}
-    end
-  end
-
-  defp timezone do
-    with {:ok, localtime} <- Machine.local("/etc/localtime"),
-         {:ok, path} <- File.read_link(localtime),
-         [_, zone] <- Regex.run(~r{zoneinfo/([\w+/-]+)\z}, path) do
-      zone
-    else
-      _ -> System.get_env("TZ") || "Etc/UTC"
     end
   end
 

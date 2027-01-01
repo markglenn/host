@@ -10,10 +10,11 @@ defmodule HostWeb.SettingsLive do
   alias Host.Login
   alias Host.Machine
   alias Host.Themes
+  alias Host.Timezone
 
   @sections [
     {"theme", "Theme", "hero-swatch"},
-    {"clock", "Clock", "hero-clock"},
+    {"clock", "Clock and timezone", "hero-clock"},
     {"folders", "Folders", "hero-folder"},
     {"https", "HTTPS", "hero-lock-closed"},
     {"apps", "App access", "hero-globe-alt"},
@@ -51,7 +52,15 @@ defmodule HostWeb.SettingsLive do
   defp origin(uri), do: URI.to_string(%{URI.parse(uri) | path: nil, query: nil, fragment: nil})
 
   defp load(socket, "theme"), do: assign(socket, :themes, Themes.list())
-  defp load(socket, "clock"), do: assign(socket, :clock, Clock.format())
+
+  defp load(socket, "clock") do
+    assign(socket,
+      clock: Clock.format(),
+      timezone: Timezone.chosen(),
+      machine_timezone: Timezone.machine()
+    )
+  end
+
   defp load(socket, "folders"), do: assign(socket, :places, Folders.places())
 
   defp load(socket, "apps") do
@@ -117,6 +126,11 @@ defmodule HostWeb.SettingsLive do
 
   def handle_event("choose-clock", %{"id" => format}, socket) do
     Clock.put_format(format)
+    {:noreply, load(socket, "clock")}
+  end
+
+  def handle_event("choose-timezone", %{"timezone" => name}, socket) do
+    Timezone.put(name)
     {:noreply, load(socket, "clock")}
   end
 
@@ -288,7 +302,7 @@ defmodule HostWeb.SettingsLive do
 
   defp section(%{id: "clock"} = assigns) do
     ~H"""
-    <.intro title="Clock">How the home screen shows the time.</.intro>
+    <.intro title="Clock and timezone">How the home screen shows the time.</.intro>
     <div class="flex max-w-[640px] flex-col gap-3">
       <.choice
         :for={
@@ -306,6 +320,22 @@ defmodule HostWeb.SettingsLive do
         {text}
       </.choice>
     </div>
+    <form id="timezone-form" phx-change="choose-timezone" class="card mt-5 max-w-[640px] px-5 py-4">
+      <label for="timezone" class="block font-semibold">Timezone for apps</label>
+      <p id="timezone-help" class="mt-1 text-soft">
+        New apps use this, and you can choose another one for each. Those that you already have
+        keep theirs. The home screen has the time of your browser.
+      </p>
+      <select
+        id="timezone"
+        name="timezone"
+        aria-describedby="timezone-help"
+        class="mt-3 min-h-[44px] w-full rounded-xl border-ink/30 bg-field text-ink"
+      >
+        <option value="">Same as this machine ({@machine_timezone})</option>
+        {Phoenix.HTML.Form.options_for_select(Timezone.options(@timezone), @timezone)}
+      </select>
+    </form>
     """
   end
 

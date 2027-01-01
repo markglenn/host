@@ -118,6 +118,25 @@ defmodule HostWeb.SettingsLiveTest do
     assert has_element?(home, ~s(#clock[data-format="24"]))
   end
 
+  test "changes the timezone for new apps", %{conn: conn} do
+    {:ok, view, _html} = live(conn, ~p"/settings/clock")
+    form = element(view, "#timezone-form")
+    machine = Host.Timezone.machine()
+    assert Host.Timezone.get() == machine
+    refute has_element?(view, "#timezone option[selected]")
+
+    render_change(form, %{timezone: "Asia/Tokyo"})
+    assert has_element?(view, ~s(#timezone option[value="Asia/Tokyo"][selected]), "Tokyo")
+    assert Host.Timezone.get() == "Asia/Tokyo"
+    assert Host.Apps.suggested_variables()["TZ"] == "Asia/Tokyo"
+
+    render_change(form, %{timezone: "Made/Up"})
+    assert Host.Timezone.get() == "Asia/Tokyo"
+
+    render_change(form, %{timezone: ""})
+    assert Host.Timezone.get() == machine
+  end
+
   test "adds and removes a place for folders", %{conn: conn} do
     path = Path.expand("tmp/test_settings")
     File.mkdir_p!(path)

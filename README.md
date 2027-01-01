@@ -156,7 +156,7 @@ Installed apps are updated from the store, to the version in the catalog. Host m
 
 Containers are named by their `host.name` label. Add `host.helper: "true"` to those that shouldn't be on the home screen, such as a database. The images of an app are removed when it is uninstalled, unless another container uses them.
 
-Installed apps are in `apps_dev` in development. In production they are in `apps` next to the database, or in `APPS_PATH`. Apps can only be opened from the machine itself, unless that is changed in the settings. `APPS_BIND` is what is used until then.
+Installed apps are in `apps_dev` in development. In production they are in `apps` next to the database, or in `APPS_PATH`. Apps can only be opened from the machine itself, unless that is changed in the settings. `APPS_BIND` is what is used until then. They get the timezone of the machine, or the one under Settings, *Clock and timezone*.
 
 ### Other apps
 

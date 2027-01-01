@@ -12,6 +12,7 @@ defmodule HostWeb.AppSettings do
 
   alias Host.Apps
   alias Host.Apps.Environment
+  alias Host.Timezone
   alias Phoenix.LiveView.Socket
 
   @empty %{
@@ -448,7 +449,18 @@ defmodule HostWeb.AppSettings do
       >
         {@entry.name}
       </label>
+      <select
+        :if={@entry.variable == "APP_TIMEZONE"}
+        id={"env-#{@entry.name}"}
+        name={"env[#{@entry.name}]"}
+        aria-describedby={env_help(@entry) && "env-help-#{@entry.name}"}
+        class="min-h-[44px] w-full rounded-xl border-ink/30 bg-field text-ink"
+      >
+        <option value="">Same as Host ({Timezone.get()})</option>
+        {Phoenix.HTML.Form.options_for_select(Timezone.options(@value), @value)}
+      </select>
       <input
+        :if={@entry.variable != "APP_TIMEZONE"}
         type={if @entry.secret?, do: "password", else: "text"}
         id={"env-#{@entry.name}"}
         name={"env[#{@entry.name}]"}
