@@ -36,6 +36,20 @@ defmodule HostWeb.StoreLiveTest do
     assert render(view) =~ "pull access denied"
   end
 
+  test "explains the port of an app on the network of the machine", %{conn: conn} do
+    config = Application.fetch_env!(:host, Apps)
+    on_exit(fn -> Application.put_env(:host, Apps, config) end)
+    dir = Path.join(config[:data_dir], ".test-catalog")
+    File.mkdir_p!(dir)
+    File.cp_r!(Path.join(config[:catalog_dir], "working"), Path.join(dir, "working"))
+    File.write!(Path.join(dir, "working/app.yml"), "\nhost_network: true\n", [:append])
+    Application.put_env(:host, Apps, Keyword.put(config, :catalog_dir, dir))
+
+    {:ok, view, _html} = live(conn, ~p"/store/working")
+    assert view |> element("#port") |> render() =~ "Port 41000"
+    refute has_element?(view, "#port-form")
+  end
+
   test "finds apps by category and by searching all of them", %{conn: conn} do
     {:ok, view, _html} = live(conn, ~p"/store")
     assert has_element?(view, "#app-sonarr")

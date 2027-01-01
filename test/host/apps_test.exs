@@ -134,6 +134,43 @@ defmodule Host.AppsTest do
     assert ports == Enum.uniq(ports)
   end
 
+  describe "an app on the network of the machine" do
+    setup %{data_dir: data_dir} do
+      config = Application.fetch_env!(:host, Apps)
+      on_exit(fn -> Application.put_env(:host, Apps, config) end)
+      catalog = Path.join(data_dir, ".test-catalog")
+      File.mkdir_p!(catalog)
+
+      for id <- ["working", "other"],
+          do: File.cp_r!(Path.join(config[:catalog_dir], id), Path.join(catalog, id))
+
+      File.write!(Path.join(catalog, "working/app.yml"), "\nhost_network: true\n", [:append])
+      Application.put_env(:host, Apps, Keyword.put(config, :catalog_dir, catalog))
+    end
+
+    test "always has its own port and access", %{data_dir: data_dir} do
+      assert :ok = Apps.install("working", %{}, "41060")
+      assert_receive {:app_finished, "working", :install, :ok}, 5_000
+      assert [%App{host_network: true} = app] = Apps.list_installed()
+      assert Apps.port(app) == "41000"
+      assert {:error, :not_found} = Apps.change_port("working", "41061")
+
+      Apps.put_access("0.0.0.0")
+      assert Apps.list_other_access() == []
+
+      # Another app doesn't get the same one
+      install("other")
+      refute File.read!(Path.join(data_dir, "other/.env")) =~ "APP_PORT=41000\n"
+    end
+
+    test "is refused when its port is taken" do
+      {:ok, socket} = :gen_tcp.listen(41_000, ip: {127, 0, 0, 1})
+      assert {:error, "The working app can only use port 41000" <> _} = Apps.install("working")
+      :gen_tcp.close(socket)
+      assert Apps.list_installed() == []
+    end
+  end
+
   describe "access" do
     defp env(data_dir, id), do: File.read!(Path.join(data_dir, "#{id}/.env"))
 

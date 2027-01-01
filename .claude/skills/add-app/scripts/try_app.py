@@ -42,6 +42,17 @@ def run(*command, check=True, **options):
     return result
 
 
+def port_of(app, compose):
+    """A free port, or the app's own one when it uses the network of this machine."""
+    if yaml.safe_load(compose)["services"]["server"].get("network_mode") != "host":
+        return free_port()
+    with socket.socket() as sock:
+        if sock.connect_ex(("127.0.0.1", app["port"])) == 0:
+            sys.exit(f"Port {app['port']} is taken, and {app['name']} can't use another one")
+    print(f"It uses the network of this machine, so others can open it on port {app['port']}")
+    return app["port"]
+
+
 def free_port():
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
@@ -156,7 +167,7 @@ class Trial:
         if self.state is None:
             if self.containers():
                 sys.exit(f"There already is a project {self.project} that isn't from this script")
-            self.state = {"port": free_port(), "images": [], "folders": folders}
+            self.state = {"port": port_of(app, compose), "images": [], "folders": folders}
         elif folders and not self.state.get("folders"):
             sys.exit("It already keeps its data in volumes. Use down first")
         self.save()

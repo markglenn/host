@@ -96,8 +96,16 @@ defmodule Host.Containers.Container do
 
   @doc """
   The published port that most likely serves the container's web page.
+
+  Docker knows no ports of a container that uses the network of the machine
+  directly, so that only has the one in its label.
   """
   @spec web_port(t()) :: PortBinding.t() | nil
+  def web_port(%__MODULE__{raw: %{"HostConfig" => %{"NetworkMode" => "host"}}} = container) do
+    if port = web_port_label(container),
+      do: %PortBinding{host_port: port, container_port: port, protocol: :tcp}
+  end
+
   def web_port(%__MODULE__{ports: ports} = container) do
     # Apps from the store with more than one port have a label with the right one
     web_port = web_port_label(container)

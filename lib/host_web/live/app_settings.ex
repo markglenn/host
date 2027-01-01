@@ -171,8 +171,15 @@ defmodule HostWeb.AppSettings do
       )
 
     ~H"""
+    <section :if={(@installed || @app).host_network} id="port" class={@class}>
+      <h2 class="font-semibold">Port {(@installed || @app).port}</h2>
+      <p class="mt-1 max-w-[70ch] text-soft">
+        {@app.name} uses the network of this machine directly, so its port can't be changed.
+        Every device that can reach this machine can open it, whatever you chose for app access.
+      </p>
+    </section>
     <section
-      :if={(@installed || @app).source != :compose}
+      :if={(@installed || @app).source != :compose && !(@installed || @app).host_network}
       id="port"
       class={["flex flex-wrap items-center gap-x-5 gap-y-3", @class]}
     >

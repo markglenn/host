@@ -147,7 +147,8 @@ defmodule Host.Apps do
   Installs an app from the catalog in the background, with folders of this
   machine connected to it.
 
-  Without a port, it gets its usual one, or the next one that is free. The
+  Without a port, it gets its usual one, or the next one that is free. One that uses
+  the network of this machine directly always has its usual one. The
   values are for the variables in `Host.Apps.Environment.list/1`, by their name.
   """
   @spec install(App.id(), Mounts.t(), String.t() | nil, map()) ::
@@ -159,7 +160,7 @@ defmodule Host.Apps do
 
       app = find(list_catalog(), id) ->
         with true <- App.supported?(app) || {:error, "#{app.name} needs a newer version of Host"},
-             {:ok, port} <- if(port in [nil, ""], do: {:ok, app.port}, else: read_port(id, port)),
+             {:ok, port} <- pick_port(app, port),
              {:ok, variables} <- Environment.variables(app, values),
              do: start_install(%{app | port: port, variables: variables}, mounts)
 
@@ -167,6 +168,18 @@ defmodule Host.Apps do
         {:error, :not_found}
     end
   end
+
+  # Docker can't give it another one, so it wouldn't work next to what has it now
+  defp pick_port(%{host_network: true, port: port} = app, _port) do
+    text = to_string(port)
+
+    if text in ports_of_apps() or port_taken?(%{port: text, address: "0.0.0.0"}),
+      do: {:error, "#{app.name} can only use port #{port}, and something else already does"},
+      else: {:ok, port}
+  end
+
+  defp pick_port(app, port) when port in [nil, ""], do: {:ok, app.port}
+  defp pick_port(app, port), do: read_port(app.id, port)
 
   @doc """
   The port of this machine that an installed app of the store is opened on.
@@ -179,7 +192,7 @@ defmodule Host.Apps do
   """
   @spec change_port(App.id(), String.t()) :: :ok | {:error, :busy | :not_found | String.t()}
   def change_port(id, port) do
-    with %App{source: source} when source != :compose <-
+    with %App{source: source, host_network: false} when source != :compose <-
            find(list_installed(), id) || {:error, :not_found},
          {:ok, port} <- read_port(id, port) do
       progress = %{action: :port, step: :restarting, percent: nil}
@@ -809,12 +822,17 @@ defmodule Host.Apps do
   end
 
   @doc """
-  The installed apps that can still be opened on another address.
+  The installed apps that can still be opened on another address. That leaves out
+  those that use the network of this machine directly, as they can't be changed.
   """
   @spec list_other_access() :: [App.t()]
   def list_other_access do
     access = access()
-    Enum.filter(list_installed(), &(read_variables(&1.id)["APP_BIND"] != access))
+
+    Enum.filter(
+      list_installed(),
+      &(not &1.host_network and read_variables(&1.id)["APP_BIND"] != access)
+    )
   end
 
   @doc """
@@ -1180,6 +1198,9 @@ defmodule Host.Apps do
         # It has the ports of its own file
         {:compose, _port} ->
           variables["APP_PORT"]
+
+        {_source, nil} when app.host_network ->
+          to_string(app.port)
 
         {_source, nil} ->
           variables["APP_PORT"] |> String.to_integer() |> free_port() |> to_string()
@@ -1637,7 +1658,7 @@ defmodule Host.Apps do
       "APP_UID" => uid,
       "APP_GID" => gid,
       "APP_BIND" => access(),
-      "APP_PORT" => to_string(free_port(app.port)),
+      "APP_PORT" => to_string(if(app.host_network, do: app.port, else: free_port(app.port))),
       "APP_TIMEZONE" => timezone(),
       "APP_PASSWORD" => app.id |> secret("password") |> binary_part(0, 24),
       "APP_SECRET" => secret(app.id, "secret")

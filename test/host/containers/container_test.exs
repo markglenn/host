@@ -48,6 +48,14 @@ defmodule Host.Containers.ContainerTest do
     assert Container.web_port(labeled).host_port == 8081
   end
 
+  test "web_port/1 uses the label for a container on the network of the machine" do
+    raw = Map.put(container("running").raw, "HostConfig", %{"NetworkMode" => "host"})
+    assert Container.web_port(Container.new(raw)) == nil
+
+    labeled = Container.new(%{raw | "Labels" => %{"host.web_port" => "8123"}})
+    assert %{host_port: "8123", protocol: :tcp} = Container.web_port(labeled)
+  end
+
   test "web_port/1 skips unpublished ports and ports of other services" do
     ssh = port(22, 2222)
     unpublished = %{"PrivatePort" => 80, "Type" => "tcp"}
