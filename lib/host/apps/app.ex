@@ -143,6 +143,21 @@ defmodule Host.Apps.App do
   def fetch_compose(%__MODULE__{path: path}), do: File.read(Path.join(path, "docker-compose.yml"))
 
   @doc """
+  A text that is another one when the contents of a screenshot are, so browsers can
+  keep it. The version of the app isn't enough, as its screenshots can be replaced.
+  """
+  @spec screenshot_version(t(), String.t()) :: String.t()
+  def screenshot_version(app, file) do
+    case File.read(Path.join(app.path, file)) do
+      {:ok, image} ->
+        :sha256 |> :crypto.hash(image) |> binary_part(0, 8) |> Base.encode16(case: :lower)
+
+      {:error, _reason} ->
+        app.version
+    end
+  end
+
+  @doc """
   Writes the app's Compose file to a folder.
   """
   @spec write_compose!(t(), Path.t()) :: :ok

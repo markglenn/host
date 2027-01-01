@@ -1079,7 +1079,8 @@ defmodule HostWeb.StoreLive.Index do
     do: [{"All sources", "all"}, {"Host", "host"}, {"LinuxServer.io", "linuxserver"}]
 
   defp screenshot_path(app, screenshot),
-    do: ~p"/catalog/#{app.id}/#{screenshot.file}?#{[v: app.version]}"
+    do:
+      ~p"/catalog/#{app.id}/#{screenshot.file}?#{[v: App.screenshot_version(app, screenshot.file)]}"
 
   defp backup_reason(:restore), do: ", made before restoring"
   defp backup_reason(:update), do: ", made before updating"

@@ -14,7 +14,7 @@ defmodule HostWeb.CatalogController do
       conn
       |> put_resp_content_type(MIME.from_path(file), nil)
       |> put_resp_header("x-content-type-options", "nosniff")
-      # The address has the version of the app
+      # The address changes with the contents
       |> put_resp_header("cache-control", "private, max-age=86400")
       |> send_file(200, path)
     else

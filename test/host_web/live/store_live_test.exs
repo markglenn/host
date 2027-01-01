@@ -114,13 +114,37 @@ defmodule HostWeb.StoreLiveTest do
 
     assert has_element?(
              view,
-             ~s(#screenshots img[src="/catalog/working/home.webp?v=1.0"][alt="Home"])
+             ~s(#screenshots img[src^="/catalog/working/home.webp?v="][alt="Home"])
            )
 
     view |> element("button", "Install") |> render_click()
     assert_receive {:app_finished, "working", :install, :ok}, 5_000
     render(view)
     refute has_element?(view, "#screenshots")
+  end
+
+  test "gives a screenshot another address when it is replaced", %{conn: conn} do
+    config = Application.fetch_env!(:host, Apps)
+    on_exit(fn -> Application.put_env(:host, Apps, config) end)
+    dir = Path.join(config[:data_dir], ".test-catalog")
+    File.mkdir_p!(dir)
+    File.cp_r!(Path.join(config[:catalog_dir], "working"), Path.join(dir, "working"))
+    Application.put_env(:host, Apps, Keyword.put(config, :catalog_dir, dir))
+
+    address = fn ->
+      {:ok, view, _html} = live(conn, ~p"/store/working")
+      html = view |> element("#screenshots img") |> render()
+      [address] = Regex.run(~r{/catalog/[^"]+}, html)
+      address
+    end
+
+    before = address.()
+    assert address.() == before
+
+    # The version of the app is still the same
+    File.write!(Path.join(dir, "working/home.webp"), "another", [:append])
+    assert address.() != before
+    assert conn |> get(address.()) |> response(200) =~ "another"
   end
 
   test "serves only the screenshots of an app", %{conn: conn} do
