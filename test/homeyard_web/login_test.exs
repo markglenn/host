@@ -52,6 +52,31 @@ defmodule HomeyardWeb.LoginTest do
       assert conn |> get(~p"/login") |> redirected_to() == "/"
     end
 
+    test "the first visit is guided, unless there are apps already", %{conn: conn} do
+      choose = fn ->
+        conn =
+          conn
+          |> get(~p"/")
+          |> post(~p"/login", %{
+            password: @password,
+            password_confirmation: @password
+          })
+
+        redirected_to(conn)
+      end
+
+      assert choose.() == "/welcome"
+
+      # The password was forgotten
+      Repo.delete_all(Homeyard.Settings)
+      dir = Application.fetch_env!(:homeyard, Homeyard.Apps)[:data_dir]
+      on_exit(fn -> File.rm_rf!(dir) end)
+      File.mkdir_p!(dir)
+      File.cp_r!("test/support/catalog/working", Path.join(dir, "working"))
+      refute Login.password?()
+      assert choose.() == "/"
+    end
+
     test "the password can only be chosen once", %{conn: conn} do
       {:ok, _token} = Login.set_up(@password, @password)
       other = %{password: "another one", password_confirmation: "another one"}

@@ -1,6 +1,7 @@
 defmodule HomeyardWeb.LoginController do
   use HomeyardWeb, :controller
 
+  alias Homeyard.Apps
   alias Homeyard.Login
   alias Homeyard.Login.Passkey
   alias HomeyardWeb.Auth
@@ -14,8 +15,13 @@ defmodule HomeyardWeb.LoginController do
 
   # The first visit chooses the password
   def create(conn, %{"password" => password, "password_confirmation" => confirmation})
-      when is_binary(password) and is_binary(confirmation),
-      do: finish(conn, Login.set_up(password, confirmation))
+      when is_binary(password) and is_binary(confirmation) do
+    result = Login.set_up(password, confirmation)
+
+    if match?({:ok, _token}, result) and get_session(conn, :return_to) in [nil, "/"] and new?(),
+      do: conn |> put_session(:return_to, ~p"/welcome") |> finish(result),
+      else: finish(conn, result)
+  end
 
   def create(conn, %{"password" => password}) when is_binary(password),
     do: finish(conn, Login.log_in(password, Auth.visitor(conn)))
@@ -42,6 +48,9 @@ defmodule HomeyardWeb.LoginController do
       conn |> put_status(404) |> json(%{})
     end
   end
+
+  # Someone who forgot the password can have apps already
+  defp new?, do: Apps.list_installed() == [] and Apps.list_adopted() == []
 
   def delete(conn, params) do
     if id = Login.visit(get_session(conn, :login)) do

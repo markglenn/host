@@ -2,7 +2,8 @@ defmodule HomeyardWeb.FilesFolder do
   @moduledoc """
   Asks where the files of the user live, and makes the standard folders there.
 
-  The page gives the folder that is `chosen` now, if there is one. Sends `{:files_chosen, path}` to the page.
+  The page gives the folder that is `chosen` now, if there is one. With `page?`, the
+  question is the title of the page. Sends `{:files_chosen, path}` to the page.
   """
   use HomeyardWeb, :live_component
 
@@ -12,7 +13,7 @@ defmodule HomeyardWeb.FilesFolder do
   def update(assigns, socket) do
     {:ok,
      socket
-     |> assign(id: assigns.id, chosen: assigns.chosen)
+     |> assign(id: assigns.id, chosen: assigns.chosen, page?: assigns[:page?] == true)
      |> assign_new(:path, fn -> assigns.chosen || Folders.suggested_files() || "" end)
      |> assign_new(:error, fn -> nil end)}
   end
@@ -33,7 +34,10 @@ defmodule HomeyardWeb.FilesFolder do
   def render(assigns) do
     ~H"""
     <div id={@id}>
-      <h3 class="font-semibold">Where should your files live?</h3>
+      <h1 :if={@page?} class="text-[26px] font-semibold leading-tight">
+        Where should your files live?
+      </h1>
+      <h3 :if={!@page?} class="font-semibold">Where should your files live?</h3>
       <p class="mt-1 max-w-[70ch] text-soft">
         Homeyard makes the folders {standard_names()} there, and fills them in when you install an app
         that uses them. Folders that you have already are used as they are.

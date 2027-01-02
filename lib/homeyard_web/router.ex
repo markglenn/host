@@ -34,6 +34,9 @@ defmodule HomeyardWeb.Router do
     live_session :default, on_mount: [HomeyardWeb.Auth, HomeyardWeb.Theme] do
       live "/", HomeLive, :index
 
+      live "/welcome", WelcomeLive, :index
+      live "/welcome/:step", WelcomeLive, :show
+
       live "/store", StoreLive.Index, :index
       live "/store/new", StoreLive.Compose, :new
       live "/store/adopt", StoreLive.Adopt, :adopt

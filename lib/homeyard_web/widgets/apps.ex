@@ -31,7 +31,10 @@ defmodule HomeyardWeb.Widgets.Apps do
         No apps yet. Install one from the <.link
           navigate={~p"/store"}
           class="font-semibold underline"
-        >store</.link>.
+        >store</.link>, or <.link
+          navigate={~p"/welcome"}
+          class="font-semibold underline"
+        >let Homeyard help you start</.link>.
       </p>
       <p :if={@shown == [] and @hidden != [] and not @editing} class="glass px-6 py-5">
         All apps are hidden. They are still under <.link

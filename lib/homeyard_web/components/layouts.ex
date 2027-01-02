@@ -12,6 +12,28 @@ defmodule HomeyardWeb.Layouts do
 
   embed_templates "layouts/*"
 
+  @doc "Where to read more about Homeyard, for the first visit."
+  def about_links(assigns) do
+    ~H"""
+    <footer class="flex flex-wrap justify-center gap-x-6 text-sm">
+      <a
+        :for={
+          {name, url} <- [
+            {"Homepage", "https://homeyardapp.com"},
+            {"GitHub", "https://github.com/homeyardapp/homeyard"}
+          ]
+        }
+        href={url}
+        target="_blank"
+        rel="noopener"
+        class="inline-flex min-h-[44px] items-center underline"
+      >
+        {name}
+      </a>
+    </footer>
+    """
+  end
+
   attr :active, :atom, default: nil
 
   defp dock(assigns) do

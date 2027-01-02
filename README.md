@@ -50,7 +50,7 @@ sudo docker compose up --detach --build
 
 [`compose.yaml`](compose.yaml) has the settings. Homeyard is then at [`localhost:5000`](http://localhost:5000).
 
-On the first visit, you choose [the password](#login). Anyone who has it controls the server, so choose it before you let other machines in. By default, you can only open Homeyard from the server itself. To use it from another machine, make a tunnel with `ssh -L 5000:localhost:5000 your-server`, or change `BIND` and `PHX_HOST`. Without [HTTPS](#https), others on the network could read the password when you log in.
+On the first visit, you choose [the password](#login). Anyone who has it controls the server, so choose it before you let other machines in. Homeyard then asks who can open your apps, where your files live, and what to install first. You can skip each of these. By default, you can only open Homeyard from the server itself. To use it from another machine, make a tunnel with `ssh -L 5000:localhost:5000 your-server`, or change `BIND` and `PHX_HOST`. Without [HTTPS](#https), others on the network could read the password when you log in.
 
 Homeyard uses the Docker of the server. Your apps run next to Homeyard, and keep running without it. The Docker socket gives Homeyard full control of the server. Homeyard can also see all folders, so that you can pick the ones an app may use. To share fewer, replace `/:/host` in `compose.yaml` with the folders that you want to share, at any path:
 
@@ -133,6 +133,8 @@ To start Homeyard:
   * Run `mix phx.server`, or `iex -S mix phx.server` to also get a shell
 
 Homeyard is then at [`localhost:5000`](http://localhost:5000).
+
+To see the first visit again, stop Homeyard and run `mix dev.reset`. It sets your database and apps aside, and `mix dev.reset --restore` puts them back.
 
 To release a version, change the version in `mix.exs`, and push a tag with the same version, such as `v0.1.0`. GitHub then tests, builds and publishes it. To install a build of your own, run `MIX_ENV=prod mix do assets.deploy + release` and give the `.tar.gz` file in `_build/prod` to `install.sh`.
 

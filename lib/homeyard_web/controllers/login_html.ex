@@ -53,6 +53,7 @@ defmodule HomeyardWeb.LoginHTML do
           <p role="alert" class="mt-3 text-warn empty:hidden"></p>
         </.form>
       </main>
+      <div :if={@set_up} class="mt-5"><HomeyardWeb.Layouts.about_links /></div>
     </div>
     """
   end

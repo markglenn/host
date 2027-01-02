@@ -4,5 +4,5 @@
 ]}>
   {@inner_content}
   <.flash_group flash={@flash} />
-  <.dock active={assigns[:active_tab]} />
+  <.dock :if={assigns[:dock?] != false} active={assigns[:active_tab]} />
 </div>
