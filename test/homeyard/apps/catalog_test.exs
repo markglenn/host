@@ -167,6 +167,8 @@ defmodule Homeyard.Apps.CatalogTest do
       server = start(context.url, dir)
       assert Catalog.status(server) in [:downloading, :failed]
       assert {:error, _} = Catalog.refresh(server)
+      # It can also have started a download by itself
+      wait_idle(server)
       assert Catalog.status(server) == :failed
       assert ids(server) == []
       assert Process.read_timer(:sys.get_state(server).timer) <= :timer.minutes(1)
