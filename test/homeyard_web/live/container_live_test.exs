@@ -204,7 +204,7 @@ defmodule HomeyardWeb.ContainerLiveTest do
       assert has_element?(other, "#project-shop button[disabled]", "Stopping…")
 
       File.write!(Path.join(dir, "done"), "")
-      assert_receive {:app_finished, "project:shop", :stop, :ok}, 5_000
+      assert_finished({:app_finished, "project:shop", :stop, :ok})
       assert has_element?(view, "#project-shop button:not([disabled])", "Stop")
       refute has_element?(view, "#project-shop [role=alert]")
 
@@ -226,7 +226,7 @@ defmodule HomeyardWeb.ContainerLiveTest do
       for id <- ["web", "db"], do: send(view.pid, {:container_status_update, {id, :exited}})
       File.write!(Path.join(dir, "done"), "the database is unhealthy\n")
       view |> element("#project-shop button", "Start") |> render_click()
-      assert_receive {:app_finished, "my-shop", :start, {:error, _}}, 5_000
+      assert_finished({:app_finished, "my-shop", :start, {:error, _}})
       assert has_element?(view, "#project-shop [role=alert]", "the database is unhealthy")
     end
 
@@ -238,7 +238,7 @@ defmodule HomeyardWeb.ContainerLiveTest do
       assert_receive {:app_progress, "project:shop", _}
       assert has_element?(view, "#project-shop button[disabled]")
       File.write!(Path.join(dir, "done"), "")
-      assert_receive {:app_finished, "project:shop", :stop, :ok}, 5_000
+      assert_finished({:app_finished, "project:shop", :stop, :ok})
     end
   end
 
@@ -301,7 +301,7 @@ defmodule HomeyardWeb.ContainerLiveTest do
     test "changes the port of an app, and shows how that goes", %{conn: conn} do
       Homeyard.Apps.subscribe()
       :ok = Homeyard.Apps.install("working", %{}, "41070", %{})
-      assert_receive {:app_finished, "working", :install, :ok}, 5_000
+      assert_finished({:app_finished, "working", :install, :ok})
 
       labels = %{
         "com.docker.compose.project" => "homeyard-working",
@@ -340,7 +340,7 @@ defmodule HomeyardWeb.ContainerLiveTest do
       Agent.update(there?, fn _ -> true end)
       send(view.pid, {:app_finished, "working", :port, :ok})
       view |> form("#port-form", %{port: "41071"}) |> render_submit()
-      assert_receive {:app_finished, "working", :port, :ok}, 5_000
+      assert_finished({:app_finished, "working", :port, :ok})
       assert has_element?(view, ~s(#port-input[value="41071"]))
       refute has_element?(view, "#port-form button")
       refute has_element?(view, "main [role=alert]")

@@ -19,12 +19,12 @@ defmodule HomeyardWeb.StoreLiveTest do
     assert_patch(view, ~p"/store/working")
 
     view |> element("button", "Install") |> render_click()
-    assert_receive {:app_finished, "working", :install, :ok}, 5_000
+    assert_finished({:app_finished, "working", :install, :ok})
     assert render(view) =~ "Sign in to The working app"
 
     view |> element("button", "Uninstall") |> render_click()
     view |> element("button", "Uninstall and keep data") |> render_click()
-    assert_receive {:app_finished, "working", :uninstall, :ok}, 5_000
+    assert_finished({:app_finished, "working", :uninstall, :ok})
     assert has_element?(view, "button", "Install")
     refute render(view) =~ "Sign in to"
   end
@@ -32,7 +32,7 @@ defmodule HomeyardWeb.StoreLiveTest do
   test "shows why an install failed", %{conn: conn} do
     {:ok, view, _html} = live(conn, ~p"/store/broken")
     view |> element("button", "Install") |> render_click()
-    assert_receive {:app_finished, "broken", :install, {:error, _}}, 5_000
+    assert_finished({:app_finished, "broken", :install, {:error, _}})
     assert render(view) =~ "pull access denied"
   end
 
@@ -125,7 +125,7 @@ defmodule HomeyardWeb.StoreLiveTest do
            )
 
     view |> element("button", "Install") |> render_click()
-    assert_receive {:app_finished, "working", :install, :ok}, 5_000
+    assert_finished({:app_finished, "working", :install, :ok})
     render(view)
     refute has_element?(view, "#screenshots")
   end
@@ -203,7 +203,7 @@ defmodule HomeyardWeb.StoreLiveTest do
   test "installs an app of LinuxServer.io", %{conn: conn} do
     {:ok, view, _html} = live(conn, ~p"/store/sonarr")
     view |> element("button", "Install") |> render_click()
-    assert_receive {:app_finished, "sonarr", :install, :ok}, 5_000
+    assert_finished({:app_finished, "sonarr", :install, :ok})
     assert has_element?(view, "button", "Uninstall")
     assert [%{id: "sonarr", source: :linuxserver}] = Apps.list_installed()
   end
@@ -214,7 +214,7 @@ defmodule HomeyardWeb.StoreLiveTest do
     assert has_element?(view, ~s(select#env-TZ option[value=""]), "Same as Homeyard (Asia/Tokyo)")
 
     view |> element("button", "Install") |> render_click()
-    assert_receive {:app_finished, "code-server", :install, :ok}, 5_000
+    assert_finished({:app_finished, "code-server", :install, :ok})
     refute has_element?(view, "#env-TZ option[selected]")
 
     # It keeps what it has, until another one is chosen
@@ -226,7 +226,7 @@ defmodule HomeyardWeb.StoreLiveTest do
 
     # An older name isn't in the list
     view |> element("#environment-form") |> render_submit(%{env: %{"TZ" => "US/Eastern"}})
-    assert_receive {:app_finished, "code-server", :configure, :ok}, 5_000
+    assert_finished({:app_finished, "code-server", :configure, :ok})
     {:ok, view, _html} = live(conn, ~p"/store/code-server")
     assert has_element?(view, ~s(#env-TZ option[value="US/Eastern"][selected]))
   end
@@ -249,7 +249,7 @@ defmodule HomeyardWeb.StoreLiveTest do
 
     render_change(form, %{env: %{"PASSWORD" => "my own password"}})
     view |> element("button", "Install") |> render_click()
-    assert_receive {:app_finished, "code-server", :install, :ok}, 5_000
+    assert_finished({:app_finished, "code-server", :install, :ok})
     refute has_element?(view, "#environment-form button")
     assert has_element?(view, ~s(#env-PASSWORD[value="my own password"]))
 
@@ -259,7 +259,7 @@ defmodule HomeyardWeb.StoreLiveTest do
     render_change(form, %{env: values})
     assert has_element?(view, "#environment-form button", "Save and restart")
     render_submit(form, %{env: values})
-    assert_receive {:app_finished, "code-server", :configure, :ok}, 5_000
+    assert_finished({:app_finished, "code-server", :configure, :ok})
     refute has_element?(view, "#environment-form button")
     view |> element("button", "Show") |> render_click()
     assert has_element?(view, "dd", "another one")
@@ -284,13 +284,13 @@ defmodule HomeyardWeb.StoreLiveTest do
     assert has_element?(view, "#folders", Path.join(root, "Shows"))
 
     view |> element("button", "Install") |> render_click()
-    assert_receive {:app_finished, "sonarr", :install, :ok}, 5_000
+    assert_finished({:app_finished, "sonarr", :install, :ok})
     assert has_element?(view, "#folders", Path.join(root, "Shows"))
     refute has_element?(view, "button", "Save and restart")
 
     view |> element("button", "Disconnect") |> render_click()
     view |> element("button", "Save and restart") |> render_click()
-    assert_receive {:app_finished, "sonarr", :connect, :ok}, 5_000
+    assert_finished({:app_finished, "sonarr", :connect, :ok})
     refute has_element?(view, "#folders", Path.join(root, "Shows"))
   end
 
@@ -326,11 +326,11 @@ defmodule HomeyardWeb.StoreLiveTest do
     assert has_element?(view, "#folders", shows)
 
     view |> element("button", "Install") |> render_click()
-    assert_receive {:app_finished, "sonarr", :install, :ok}, 5_000
+    assert_finished({:app_finished, "sonarr", :install, :ok})
 
     Homeyard.Folders.remove_place(shows)
     assert :ok = Apps.connect_folders("sonarr", %{"/tv" => shows})
-    assert_receive {:app_finished, "sonarr", :connect, :ok}, 5_000
+    assert_finished({:app_finished, "sonarr", :connect, :ok})
     assert {:error, _} = Apps.connect_folders("sonarr", %{"/tv" => root})
   end
 
@@ -355,7 +355,7 @@ defmodule HomeyardWeb.StoreLiveTest do
     view |> element("#folder-picker button", "Photos") |> render_click()
     view |> element("#folder-picker button", "Use this folder") |> render_click()
     view |> element("button", "Install") |> render_click()
-    assert_receive {:app_finished, "photos", :install, :ok}, 5_000
+    assert_finished({:app_finished, "photos", :install, :ok})
 
     assert has_element?(view, "#folders", photos)
     refute has_element?(view, ~s(button[aria-label="Pick a folder for /data"]))
@@ -382,7 +382,7 @@ defmodule HomeyardWeb.StoreLiveTest do
     # It is there again for the data that was kept
     view |> element("button", "Uninstall") |> render_click()
     view |> element("button", "Uninstall and keep data") |> render_click()
-    assert_receive {:app_finished, "photos", :uninstall, :ok}, 5_000
+    assert_finished({:app_finished, "photos", :uninstall, :ok})
     assert has_element?(view, "#folders", "Its files from before are in #{photos}")
     assert has_element?(view, ~s(button[aria-label="Disconnect /data"]))
   end
@@ -404,7 +404,7 @@ defmodule HomeyardWeb.StoreLiveTest do
     {:ok, view, _html} = live(conn, ~p"/store/working")
     refute has_element?(view, "#widgets")
     view |> element("button", "Install") |> render_click()
-    assert_receive {:app_finished, "working", :install, :ok}, 5_000
+    assert_finished({:app_finished, "working", :install, :ok})
 
     view |> element("#widgets button", "Add widget") |> render_click()
     refute has_element?(view, "#widget-form button", "Back")
@@ -436,7 +436,7 @@ defmodule HomeyardWeb.StoreLiveTest do
 
     for id <- ["working", "sonarr"] do
       :ok = Apps.install(id)
-      assert_receive {:app_finished, ^id, :install, :ok}, 5_000
+      assert_finished({:app_finished, ^id, :install, :ok})
     end
 
     make_older = fn id ->
@@ -451,14 +451,14 @@ defmodule HomeyardWeb.StoreLiveTest do
     assert has_element?(view, "#updates", "2 updates available")
     assert has_element?(view, "#app-working", "Update available")
     view |> element("button", "Update all") |> render_click()
-    assert_receive {:app_finished, "working", :update, :ok}, 5_000
-    assert_receive {:app_finished, "sonarr", :update, :ok}, 5_000
+    assert_finished({:app_finished, "working", :update, :ok})
+    assert_finished({:app_finished, "sonarr", :update, :ok})
     refute has_element?(view, "#updates")
 
     make_older.("working")
     {:ok, view, _html} = live(conn, ~p"/store/working")
     view |> element("#update button:not([phx-value-backup])", "Update") |> render_click()
-    assert_receive {:app_finished, "working", :update, :ok}, 5_000
+    assert_finished({:app_finished, "working", :update, :ok})
     refute has_element?(view, "#update")
   end
 
@@ -480,18 +480,18 @@ defmodule HomeyardWeb.StoreLiveTest do
     {:ok, view, _html} = live(conn, ~p"/store/working")
     refute has_element?(view, "#backups")
     view |> element("button", "Install") |> render_click()
-    assert_receive {:app_finished, "working", :install, :ok}, 5_000
+    assert_finished({:app_finished, "working", :install, :ok})
 
     view |> element("button", "Back up now") |> render_click()
-    assert_receive {:app_finished, "working", :backup, :ok}, 5_000
+    assert_finished({:app_finished, "working", :backup, :ok})
     assert has_element?(view, "#backups li", "Version 1.0, less than 1 MB")
 
     :ok = Apps.uninstall("working", delete_data: true)
-    assert_receive {:app_finished, "working", :uninstall, :ok}, 5_000
+    assert_finished({:app_finished, "working", :uninstall, :ok})
     view |> element("#backups button", "Restore") |> render_click()
     assert has_element?(view, "#backups li", "is installed again")
     view |> element("button", "Restore this backup") |> render_click()
-    assert_receive {:app_finished, "working", :restore, :ok}, 5_000
+    assert_finished({:app_finished, "working", :restore, :ok})
     assert has_element?(view, "button", "Uninstall")
 
     view |> element("#backups button", "Delete") |> render_click()
@@ -502,14 +502,14 @@ defmodule HomeyardWeb.StoreLiveTest do
     {:ok, view, _html} = live(conn, ~p"/store/working")
     view |> form("#port-form", %{port: "41070"}) |> render_change()
     view |> element("button", "Install") |> render_click()
-    assert_receive {:app_finished, "working", :install, :ok}, 5_000
+    assert_finished({:app_finished, "working", :install, :ok})
 
     assert view |> element("#port-input") |> render() =~ ~s(value="41070")
     refute has_element?(view, "#port-form button")
 
     view |> form("#port-form", %{port: "41071"}) |> render_change()
     view |> form("#port-form", %{port: "41071"}) |> render_submit()
-    assert_receive {:app_finished, "working", :port, :ok}, 5_000
+    assert_finished({:app_finished, "working", :port, :ok})
     render(view)
     refute has_element?(view, "#port-form button")
     assert [app] = Homeyard.Apps.list_installed()

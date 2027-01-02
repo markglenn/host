@@ -97,7 +97,7 @@ defmodule HomeyardWeb.AdoptLiveTest do
     |> form("#files-form", %{text: %{"0" => "services: {web: {image: shop:2}}\n"}})
     |> render_submit()
 
-    assert_receive {:app_finished, ^id, :edit, :ok}, 5_000
+    assert_finished({:app_finished, ^id, :edit, :ok})
     assert File.read!(file) == "services: {web: {image: shop:2}}\n"
     assert File.read!(Path.join(context.project, ".env")) == "PASS=abc\n"
     assert log(context.root) =~ "--project-name shop --project-directory #{context.project}"
@@ -112,7 +112,7 @@ defmodule HomeyardWeb.AdoptLiveTest do
 
     Agent.update(state, fn _ -> %{"State" => "restarting", "Status" => "Restarting (1)"} end)
     :ok = Adopted.change(id, [%{first | text: "services: {web: {image: bad}}\n"}], files)
-    assert_receive {:app_finished, ^id, :edit, {:error, message}}, 5_000
+    assert_finished({:app_finished, ^id, :edit, {:error, message}})
     assert message =~ "went back"
     assert File.read!(file) == before
     # `shop` is the old image again
@@ -142,7 +142,7 @@ defmodule HomeyardWeb.AdoptLiveTest do
 
     ExUnit.CaptureLog.capture_log(fn ->
       Apps.resume_interrupted()
-      assert_receive {:app_finished, ^id, :edit, :ok}, 5_000
+      assert_finished({:app_finished, ^id, :edit, :ok})
     end)
 
     assert File.read!(file) == before

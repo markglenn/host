@@ -39,6 +39,30 @@ defmodule HomeyardWeb.ConnCase do
     if tags[:async] || tags[:logged_out], do: {:ok, conn: conn}, else: {:ok, conn: log_in(conn)}
   end
 
+  @doc """
+  Waits until Homeyard is done with an app, as `assert_receive/2` does.
+
+  The test can get that message before the pages do, as they get it one by one. So this
+  also waits for the process that sends it, after which every page has it too.
+  """
+  defmacro assert_finished(message) do
+    quote do
+      ExUnit.Assertions.assert_receive(unquote(message), 5_000)
+      HomeyardWeb.ConnCase.await_operations()
+    end
+  end
+
+  @doc false
+  def await_operations do
+    for {_id, pid, _type, _modules} <- DynamicSupervisor.which_children(Homeyard.Apps.Supervisor),
+        is_pid(pid) do
+      ref = Process.monitor(pid)
+      ExUnit.Assertions.assert_receive({:DOWN, ^ref, _, _, _}, 5_000)
+    end
+
+    :ok
+  end
+
   @password "correct horse"
 
   @doc """

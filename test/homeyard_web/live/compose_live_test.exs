@@ -50,7 +50,7 @@ defmodule HomeyardWeb.ComposeLiveTest do
 
     view |> element("#compose-form") |> render_submit()
     view |> element("button", "Install anyway") |> render_click()
-    assert_receive {:app_finished, "shop", :install, :ok}, 5_000
+    assert_finished({:app_finished, "shop", :install, :ok})
     assert_redirect(view, ~p"/store/shop")
     assert File.read!(Path.join(dir, "shop/.env")) =~ "OTHER=1\nPASS=abc\n"
 
@@ -92,7 +92,7 @@ defmodule HomeyardWeb.ComposeLiveTest do
     }
 
     {:ok, "shop"} = Apps.install_compose(attrs)
-    assert_receive {:app_finished, "shop", :install, :ok}, 5_000
+    assert_finished({:app_finished, "shop", :install, :ok})
 
     {:ok, view, _html} = live(conn, ~p"/store/shop")
 
@@ -124,7 +124,7 @@ defmodule HomeyardWeb.ComposeLiveTest do
     view |> form("#backup-form") |> render_change(%{"backup" => "true"})
 
     view |> element("button", "Save and restart") |> render_click()
-    assert_receive {:app_finished, "shop", :edit, :ok}, 5_000
+    assert_finished({:app_finished, "shop", :edit, :ok})
     assert [%{kind: :edit}] = Apps.list_backups("shop")
     assert_redirect(view, ~p"/store/shop")
 

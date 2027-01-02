@@ -44,14 +44,14 @@ defmodule HomeyardWeb.GpuLiveTest do
     view |> element("#gpu-form") |> render_change(%{"gpu" => "true"})
     refute has_element?(view, "#gpu-form button")
     render_click(view, "install", %{"id" => "jellyfin"})
-    assert_receive {:app_finished, "jellyfin", :install, :ok}, 5_000
+    assert_finished({:app_finished, "jellyfin", :install, :ok})
 
     {:ok, view, _html} = live(conn, ~p"/store/jellyfin")
     assert has_element?(view, "#gpu input[checked]")
     view |> element("#gpu-form") |> render_change(%{"gpu" => "false"})
     assert has_element?(view, "#gpu-form button", "Save and restart")
     view |> element("#gpu-form") |> render_submit(%{"gpu" => "false"})
-    assert_receive {:app_finished, "jellyfin", :configure, :ok}, 5_000
+    assert_finished({:app_finished, "jellyfin", :configure, :ok})
     refute Apps.gpu?(hd(Apps.list_installed()))
   end
 

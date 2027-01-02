@@ -208,7 +208,7 @@ defmodule HomeyardWeb.SettingsLiveTest do
     on_exit(fn -> File.rm_rf!(data_dir) end)
     Homeyard.Apps.subscribe()
     :ok = Homeyard.Apps.install("working")
-    assert_receive {:app_finished, "working", :install, :ok}, 5_000
+    assert_finished({:app_finished, "working", :install, :ok})
 
     {:ok, view, _html} = live(conn, ~p"/settings/apps")
     refute has_element?(view, "#other-access")
@@ -216,7 +216,7 @@ defmodule HomeyardWeb.SettingsLiveTest do
     assert has_element?(view, "#other-access")
 
     view |> element("#other-access button") |> render_click()
-    assert_receive {:app_finished, "working", :access, :ok}, 5_000
+    assert_finished({:app_finished, "working", :access, :ok})
     refute has_element?(view, "#other-access")
   end
 

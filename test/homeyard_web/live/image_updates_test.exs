@@ -199,7 +199,7 @@ defmodule HomeyardWeb.ImageUpdatesTest do
     assert has_element?(view, ~s(#update a[href="https://github.com/me/shop/releases"]))
 
     view |> element("#update button", "Skip the backup") |> render_click()
-    assert_receive {:app_finished, "shop", :edit, :ok}, 5_000
+    assert_finished({:app_finished, "shop", :edit, :ok})
   end
 
   test "leaves a newer version to the user", %{conn: conn, docker: docker, registry: registry} do
