@@ -110,7 +110,7 @@ Always finish with `down`, also when it fails. Only clean up through this script
 
 ## 4. Take screenshots
 
-One to three, of what the app is for, not of a login or an empty page. Add content first, through its API or in the browser. Make it up: a person named Alex and `alex@example.com`, no real people, brands or articles, and nothing of the user. Use the light theme, as for the others.
+One to three, of what the app is for, not of a login or an empty page. Add content first, through its API or in the browser. Make it up: a person named Alex and `alex@example.com`, no real people, brands or articles, and nothing of the user. Real works, such as films, books and music, are fine when their license allows it: those of the Blender Foundation, or ones in the public domain. Check the license of each image at its source, and list them in a `CREDITS.md` next to the screenshots, as for `apps/jellyfin`. Use the light theme, as for the others.
 
 `scripts/browser.mjs` drives Chromium. Write a small script outside of both repositories for it:
 
