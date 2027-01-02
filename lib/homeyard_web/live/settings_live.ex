@@ -64,7 +64,8 @@ defmodule HomeyardWeb.SettingsLive do
   end
 
   defp load(socket, "folders"),
-    do: assign(socket, places: Folders.places(), browsing: false, place: "")
+    do:
+      assign(socket, places: Folders.places(), files: Folders.files(), browsing: false, place: "")
 
   defp load(socket, "apps") do
     assign(socket,
@@ -243,6 +244,9 @@ defmodule HomeyardWeb.SettingsLive do
     do: {:noreply, assign(socket, :test, {:error, "The log says what went wrong"})}
 
   @impl true
+  def handle_info({:files_chosen, _path}, socket),
+    do: {:noreply, socket |> assign(:error, nil) |> load("folders")}
+
   def handle_info({:place_picked, path}, socket),
     do: {:noreply, assign(socket, place: path, browsing: false, error: nil)}
 
@@ -375,9 +379,16 @@ defmodule HomeyardWeb.SettingsLive do
   defp section(%{id: "folders"} = assigns) do
     ~H"""
     <.intro title="Folders">
-      The places on this machine where you can pick folders for your apps. Only those that you
-      add are offered, and an app only gets the folders that you connect to it.
+      Which folders on this machine your apps can use. An app only gets those that you connect to
+      it.
     </.intro>
+    <div class="card mb-6 max-w-[640px] px-5 py-4">
+      <.live_component module={HomeyardWeb.FilesFolder} id="files-folder" chosen={@files} />
+    </div>
+    <h3 class="font-semibold">Places</h3>
+    <p class="mb-3 mt-1 max-w-[70ch] text-soft">
+      Where you can pick other folders. Only those that you add are offered.
+    </p>
     <ul id="places" class="card max-w-[640px] divide-y divide-ink/10 px-5">
       <li :if={@places == []} class="py-4 text-soft">
         There are none yet. Add the folder or disk that has your files.

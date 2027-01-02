@@ -656,6 +656,21 @@ defmodule Homeyard.Apps do
   end
 
   @doc """
+  The standard folders to connect when installing an app, by the folder in the app.
+  Data that was kept in another place stays there.
+  """
+  @spec standard_folders(App.t()) :: Mounts.t()
+  def standard_folders(app) do
+    kept = kept_folders(app.id)
+
+    for %{path: target, standard: standard} when standard != nil <- app.folders,
+        not is_map_key(kept, target),
+        path = Folders.standard(standard),
+        into: %{},
+        do: {target, path}
+  end
+
+  @doc """
   The connected folders of an installed app that have its own files.
   """
   @spec connected_data(App.t()) :: Mounts.t()

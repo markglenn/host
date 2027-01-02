@@ -12,16 +12,21 @@ defmodule HomeyardWeb.AppSettings do
 
   alias Homeyard.Apps
   alias Homeyard.Apps.Environment
+  alias Homeyard.Folders
   alias Homeyard.Timezone
   alias Phoenix.LiveView.Socket
 
   @empty %{
     id: nil,
     app: nil,
+    # The one in the store, when it isn't installed
+    offered: nil,
     # As they are filled in
     port: "",
     env: %{},
     mounts: %{},
+    # Whether the app could use a standard folder, if there were any
+    ask_files?: false,
     gpu?: false,
     # Those of this machine, or nil while they aren't known
     gpus: nil,
@@ -60,9 +65,11 @@ defmodule HomeyardWeb.AppSettings do
       @empty
       | id: id,
         app: app,
+        offered: if(app, do: nil, else: offered),
         port: (app && Apps.port(app)) || "",
         env: if(app, do: Apps.values(app), else: %{}),
-        mounts: connected(id, app),
+        mounts: connected(id, app, offered),
+        ask_files?: app == nil and ask_files?(offered),
         gpu?: app != nil and Apps.gpu?(app)
     })
     |> load_old_volumes()
@@ -131,6 +138,12 @@ defmodule HomeyardWeb.AppSettings do
       else: {:halt, put(socket, picking: nil, mounts: Map.put(settings.mounts, target, path))}
   end
 
+  # What was picked already stays
+  defp handle_info({:files_chosen, _path}, %{assigns: %{settings: settings}} = socket) do
+    standard = if settings.offered, do: Apps.standard_folders(settings.offered), else: %{}
+    {:halt, put(socket, ask_files?: false, mounts: Map.merge(standard, settings.mounts))}
+  end
+
   defp handle_info(_message, socket), do: {:cont, socket}
 
   defp put(socket, changes), do: update(socket, :settings, &Map.merge(&1, Map.new(changes)))
@@ -164,10 +177,18 @@ defmodule HomeyardWeb.AppSettings do
 
   defp load_gpus(socket, _app), do: socket
 
-  defp connected(nil, nil), do: %{}
+  defp connected(nil, nil, _offered), do: %{}
+
   # Data that was kept is only of use with the files that belong to it
-  defp connected(id, nil), do: Map.filter(Apps.kept_folders(id), fn {_target, path} -> path end)
-  defp connected(_id, app), do: Apps.connected_folders(app)
+  defp connected(id, nil, offered) do
+    kept = Map.filter(Apps.kept_folders(id), fn {_target, path} -> path end)
+    if offered, do: Map.merge(Apps.standard_folders(offered), kept), else: kept
+  end
+
+  defp connected(_id, app, _offered), do: Apps.connected_folders(app)
+
+  defp ask_files?(nil), do: false
+  defp ask_files?(app), do: Enum.any?(app.folders, & &1.standard) and Folders.files() == nil
 
   attr :settings, :map, required: true
 
@@ -264,6 +285,12 @@ defmodule HomeyardWeb.AppSettings do
         Connect folders on this machine to the ones {@app.name} uses. Give apps that work together,
         such as one that downloads and one that sorts, the same folder.
       </p>
+      <div
+        :if={@settings.ask_files? && !@operation}
+        class="my-3 rounded-xl border border-ink/20 px-4 py-3"
+      >
+        <.live_component module={HomeyardWeb.FilesFolder} id="files-folder" chosen={nil} />
+      </div>
       <ul class="mt-2 divide-y divide-ink/10">
         <li
           :for={%{path: target} = folder <- folders}

@@ -168,10 +168,10 @@ defmodule HomeyardWeb.SettingsLiveTest do
     on_exit(fn -> File.rm_rf!(path) end)
 
     {:ok, view, _html} = live(conn, ~p"/settings/folders")
-    view |> element("form") |> render_submit(%{path: "/etc"})
+    view |> element("form[phx-submit=add-place]") |> render_submit(%{path: "/etc"})
     assert has_element?(view, "main [role=alert]", "system")
 
-    view |> element("form") |> render_submit(%{path: path})
+    view |> element("form[phx-submit=add-place]") |> render_submit(%{path: path})
     refute has_element?(view, "main [role=alert]")
     assert has_element?(view, "#places", path)
 
@@ -179,7 +179,7 @@ defmodule HomeyardWeb.SettingsLiveTest do
     refute has_element?(view, "#places", path)
 
     # Starts at the top for a path that isn't there
-    view |> element("form") |> render_change(%{path: "/missing"})
+    view |> element("form[phx-submit=add-place]") |> render_change(%{path: "/missing"})
     view |> element("button", "Browse") |> render_click()
     assert has_element?(view, "#place-picker button[disabled]", "Use this folder")
     refute has_element?(view, "#place-picker", "/etc")
@@ -188,7 +188,7 @@ defmodule HomeyardWeb.SettingsLiveTest do
 
     # And otherwise there, and only fills in the path
     File.mkdir_p!(Path.join(path, "Shows"))
-    view |> element("form") |> render_change(%{path: path})
+    view |> element("form[phx-submit=add-place]") |> render_change(%{path: path})
     view |> element("button", "Browse") |> render_click()
     assert has_element?(view, "#place-picker-path", path)
     view |> element("#place-picker button", "Shows") |> render_click()
@@ -197,9 +197,29 @@ defmodule HomeyardWeb.SettingsLiveTest do
     refute has_element?(view, "#places", path)
     assert has_element?(view, ~s(form input[value="#{path}/Shows"]))
 
-    view |> element("form") |> render_submit(%{path: path <> "/Shows"})
+    view |> element("form[phx-submit=add-place]") |> render_submit(%{path: path <> "/Shows"})
     assert has_element?(view, "#places", path <> "/Shows")
     assert has_element?(view, ~s(form input[name=path][value=""]))
+  end
+
+  test "chooses where files live", %{conn: conn} do
+    [root] = Application.fetch_env!(:homeyard, Homeyard.Folders)[:roots]
+    File.mkdir_p!(root)
+    on_exit(fn -> File.rm_rf!(root) end)
+
+    {:ok, view, _html} = live(conn, ~p"/settings/folders")
+    view |> element("#files-folder form") |> render_submit(%{path: root <> "/Files"})
+    assert has_element?(view, ~s(#files-folder input[value="#{root}/Files"]))
+    assert has_element?(view, "#files-folder button", "Change")
+    assert File.dir?(root <> "/Files/Documents")
+
+    # The place that it was in is gone
+    config = Application.fetch_env!(:homeyard, Homeyard.Folders)
+    on_exit(fn -> Application.put_env(:homeyard, Homeyard.Folders, config) end)
+    Application.put_env(:homeyard, Homeyard.Folders, [])
+    view |> element("#files-folder form") |> render_submit(%{path: root <> "/Files"})
+    view |> element("#places button", "Remove") |> render_click()
+    assert has_element?(view, "#files-folder button", "Use this folder")
   end
 
   test "changes who can open apps", %{conn: conn} do

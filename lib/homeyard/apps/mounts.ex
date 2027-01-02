@@ -18,13 +18,15 @@ defmodule Homeyard.Apps.Mounts do
 
   @typedoc """
   A folder in an app. One with `data` has the app's own files, which have to be
-  moved along when another folder is picked after installing it.
+  moved along when another folder is picked after installing it. The `standard` one of
+  the user is filled in when installing it.
   """
   @type folder :: %{
           path: String.t(),
           description: String.t() | nil,
           read_only: boolean(),
-          data: boolean()
+          data: boolean(),
+          standard: Homeyard.Folders.standard() | nil
         }
 
   @doc """
@@ -48,7 +50,8 @@ defmodule Homeyard.Apps.Mounts do
          path: path,
          description: description,
          read_only: folder["read_only"] == true,
-         data: folder["data"] == true
+         data: folder["data"] == true,
+         standard: standard(folder)
        }}
     else
       :error
@@ -56,6 +59,29 @@ defmodule Homeyard.Apps.Mounts do
   end
 
   def folder(_folder), do: :error
+
+  @standard %{
+    "files" => :files,
+    "photos" => :photos,
+    "movies" => :movies,
+    "shows" => :shows,
+    "music" => :music,
+    "documents" => :documents
+  }
+
+  # How images name them, as those of LinuxServer.io don't say what they are for
+  @names Map.merge(Map.delete(@standard, "files"), %{
+           "films" => :movies,
+           "pictures" => :photos,
+           "series" => :shows,
+           "tv" => :shows,
+           "tvshows" => :shows
+         })
+
+  defp standard(%{"standard" => name}), do: if(is_binary(name), do: @standard[name])
+  # Apps that manage their own files, such as Immich, don't want others to change them
+  defp standard(%{"data" => true}), do: nil
+  defp standard(%{"path" => path}), do: @names[path |> Path.basename() |> String.downcase()]
 
   @doc """
   The Docker volume for a folder that an app of LinuxServer.io can't do without.

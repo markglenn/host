@@ -18,6 +18,21 @@ defmodule Homeyard.Folders do
              /tmp /usr /var /private/etc /private/tmp /private/var)
 
   @setting "folders"
+  @files_setting "files_folder"
+
+  # What install.sh makes
+  @usual_files "/srv/homeyard"
+
+  @standard [
+    photos: "Photos",
+    movies: "Movies",
+    shows: "Shows",
+    music: "Music",
+    documents: "Documents"
+  ]
+
+  @typedoc "One of the standard folders, or the folder that they are all in"
+  @type standard :: :files | :photos | :movies | :shows | :music | :documents
 
   @max_links 40
 
@@ -76,6 +91,124 @@ defmodule Homeyard.Folders do
   """
   @spec remove_place(Path.t()) :: :ok
   def remove_place(path), do: put_added(List.delete(added(), path))
+
+  @spec standard_names() :: [String.t()]
+  def standard_names, do: Keyword.values(@standard)
+
+  @doc """
+  The folder where the files of the user live, with the standard folders in it. It is
+  `nil` until it is chosen, and when it is gone or its place was removed.
+  """
+  @spec files() :: Path.t() | nil
+  def files do
+    with path when path != nil <- Settings.get(@files_setting),
+         {:ok, real} <- find(path, roots()) do
+      real
+    else
+      _ -> nil
+    end
+  end
+
+  @doc """
+  A folder to offer for the files, if there is one that makes sense.
+  """
+  @spec suggested_files() :: Path.t() | nil
+  def suggested_files do
+    if dir?(@usual_files), do: @usual_files, else: List.first(roots())
+  end
+
+  @doc """
+  Chooses the folder where files live. Makes that one when only it is missing, and the
+  standard folders in it. Nothing that is there already is changed.
+  """
+  @spec put_files(String.t()) :: {:ok, Path.t()} | {:error, String.t()}
+  def put_files(path) do
+    with {:ok, real} <- existing_or_new(String.trim(path)),
+         :ok <- make_standard(real),
+         :ok <- allow(real) do
+      Settings.put(@files_setting, real)
+      {:ok, real}
+    end
+  end
+
+  defp existing_or_new(path) do
+    name = Path.basename(path)
+
+    if Path.type(path) == :absolute and resolve(path) == {:error, :enoent} and
+         validate_name(name) == :ok do
+      # Only the last one, as a typing mistake could otherwise make it on another disk
+      with {:ok, parent} <- usable_place(Path.dirname(path)),
+           new = Path.join(parent, name),
+           :ok <- validate_place(new),
+           :ok <- make(new),
+           do: {:ok, new}
+    else
+      usable_place(path)
+    end
+  end
+
+  defp usable_place(path) do
+    with {:ok, real} <- existing(path), :ok <- validate_place(real), do: {:ok, real}
+  end
+
+  defp make_standard(files) do
+    with {:ok, names} <- ls(files) do
+      @standard
+      |> Keyword.values()
+      |> Enum.reject(&find_name(names, &1))
+      |> Enum.reduce_while(:ok, fn name, :ok ->
+        case make(Path.join(files, name)) do
+          :ok -> {:cont, :ok}
+          error -> {:halt, error}
+        end
+      end)
+    end
+  end
+
+  defp make(path) do
+    with {:ok, local} <- Machine.local(path),
+         :ok <- File.mkdir(local) do
+      :ok
+    else
+      {:error, reason} -> {:error, "Homeyard can't make #{path}: #{:file.format_error(reason)}"}
+      :error -> {:error, "Homeyard has no access to #{path}"}
+    end
+  end
+
+  # As a place, unless it is in one
+  defp allow(path) do
+    if allowed?(path, roots()),
+      do: :ok,
+      else: with({:ok, _path} <- add_place(path), do: :ok)
+  end
+
+  # Someone may have them already, such as "movies"
+  defp find_name(names, name) do
+    Enum.find(names, &(&1 == name)) ||
+      Enum.find(names, &(String.downcase(&1) == String.downcase(name)))
+  end
+
+  @doc """
+  The path of a standard folder, if an app can use it now.
+  """
+  @spec standard(standard()) :: Path.t() | nil
+  def standard(folder) do
+    with files when files != nil <- files(),
+         {:ok, path} <- standard_path(files, folder),
+         {:ok, real} <- validate(path) do
+      real
+    else
+      _ -> nil
+    end
+  end
+
+  defp standard_path(files, :files), do: {:ok, files}
+
+  defp standard_path(files, folder) do
+    with {:ok, names} <- ls(files),
+         name when name != nil <- find_name(names, @standard[folder]),
+         do: {:ok, Path.join(files, name)}
+  end
 
   @doc """
   Lists the folders in any folder of this machine, to choose a place from. Starts at

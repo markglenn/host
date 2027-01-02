@@ -109,6 +109,64 @@ defmodule Homeyard.FoldersTest do
         do: assert({:error, _} = Folders.browse(path))
   end
 
+  describe "the folder for files" do
+    test "gets the standard folders, and keeps those that are there", %{root: root} do
+      assert Folders.files() == nil
+      assert Folders.standard(:movies) == nil
+
+      files = Path.join(root, "Files")
+      File.mkdir_p!(Path.join(files, "movies"))
+      File.write!(Path.join(files, "movies/film"), "")
+
+      assert Folders.put_files(" #{files}/ ") == {:ok, files}
+      assert Folders.files() == files
+      assert Enum.sort(File.ls!(files)) == ~w(Documents Music Photos Shows movies)
+      assert Folders.standard(:movies) == files <> "/movies"
+      assert Folders.standard(:shows) == files <> "/Shows"
+      assert Folders.standard(:files) == files
+
+      # Choosing it again changes nothing
+      assert Folders.put_files(files) == {:ok, files}
+      assert File.ls!(files <> "/movies") == ["film"]
+
+      File.rm_rf!(files <> "/Shows")
+      assert Folders.standard(:shows) == nil
+      File.rm_rf!(files)
+      assert Folders.files() == nil
+    end
+
+    test "is made when only the last part is missing", %{root: root} do
+      assert Folders.put_files(root <> "/New") == {:ok, root <> "/New"}
+      assert File.dir?(root <> "/New/Movies")
+
+      for path <-
+            ["/", "/etc", "/etc/homeyard", "Files", "", root <> "/a/b"] ++
+              [root <> "/file", root <> "/.hidden", root <> "/.ssh/new"] do
+        assert {:error, message} = Folders.put_files(path)
+        assert is_binary(message)
+      end
+
+      refute File.exists?(root <> "/a")
+      refute File.exists?(root <> "/.hidden")
+      assert File.ls!(root <> "/.ssh") == []
+      assert Folders.files() == root <> "/New"
+    end
+
+    test "becomes a place, and is gone without it", %{root: root} do
+      config = Application.fetch_env!(:homeyard, Folders)
+      on_exit(fn -> Application.put_env(:homeyard, Folders, config) end)
+      Application.put_env(:homeyard, Folders, [])
+
+      assert {:ok, ^root} = Folders.put_files(root)
+      assert [%{path: ^root, added: true}] = Folders.places()
+      assert Folders.standard(:files) == root
+
+      Folders.remove_place(root)
+      assert Folders.files() == nil
+      assert Folders.standard(:music) == nil
+    end
+  end
+
   test "creates folders", %{root: root} do
     assert {:ok, path} = Folders.create(root, " Books ")
     assert path == Path.join(root, "Books")

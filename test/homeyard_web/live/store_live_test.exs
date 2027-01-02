@@ -282,6 +282,36 @@ defmodule HomeyardWeb.StoreLiveTest do
     assert has_element?(view, "dd", "another one")
   end
 
+  test "asks where files live, and fills in the folders of apps", %{conn: conn} do
+    [root] = Application.fetch_env!(:homeyard, Homeyard.Folders)[:roots]
+    File.rm_rf!(root)
+    File.mkdir_p!(root)
+    on_exit(fn -> File.rm_rf!(root) end)
+    shows = Path.join(root, "Files/Shows")
+
+    # It manages its own files, so those of the user aren't for it
+    {:ok, view, _html} = live(conn, ~p"/store/photos")
+    refute has_element?(view, "#files-folder")
+
+    {:ok, view, _html} = live(conn, ~p"/store/sonarr")
+    view |> element("#files-folder form") |> render_submit(%{path: "/etc"})
+    assert has_element?(view, "#files-folder [role=alert]", "folders of the system")
+    view |> element("#files-folder form") |> render_submit(%{path: root <> "/Files"})
+    refute has_element?(view, "#files-folder")
+    assert has_element?(view, "#folders", shows)
+
+    # It is only asked once, and can be changed
+    {:ok, view, _html} = live(conn, ~p"/store/sonarr")
+    refute has_element?(view, "#files-folder")
+    assert has_element?(view, "#folders", shows)
+    assert has_element?(view, ~s(button[aria-label="Disconnect /tv"]))
+
+    view |> element("button", "Install") |> render_click()
+    assert_finished({:app_finished, "sonarr", :install, :ok})
+    app = Enum.find(Apps.list_installed(), &(&1.id == "sonarr"))
+    assert Apps.connected_folders(app) == %{"/tv" => shows}
+  end
+
   test "connects a folder that is made in the picker", %{conn: conn} do
     [root] = Application.fetch_env!(:homeyard, Homeyard.Folders)[:roots]
     File.rm_rf!(root)

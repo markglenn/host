@@ -15,7 +15,8 @@ defmodule Homeyard.Apps.MountsTest do
 
   test "reads folders as a path or a map" do
     assert Mounts.folder("/music:ro") ==
-             {:ok, %{path: "/music", description: nil, read_only: true, data: false}}
+             {:ok,
+              %{path: "/music", description: nil, read_only: true, data: false, standard: :music}}
 
     assert {:ok, %{path: "/data", data: true, description: "Photos"}} =
              Mounts.folder(%{"path" => "/data", "data" => true, "description" => "Photos"})
@@ -30,6 +31,23 @@ defmodule Homeyard.Apps.MountsTest do
           %{"path" => "/a", "description" => 1}
         ],
         do: assert(Mounts.folder(folder) == :error)
+  end
+
+  test "knows which standard folder is meant" do
+    standard = fn folder ->
+      {:ok, folder} = Mounts.folder(folder)
+      folder.standard
+    end
+
+    assert standard.("/media/movies") == :movies
+    assert standard.("/data/tvshows") == :shows
+    assert standard.("/TV:ro") == :shows
+    assert standard.("/downloads") == nil
+    assert standard.(%{"path" => "/folder", "data" => true, "standard" => "files"}) == :files
+    assert standard.(%{"path" => "/music", "standard" => "other"}) == nil
+
+    # The app manages those itself
+    assert standard.(%{"path" => "/photos", "data" => true}) == nil
   end
 
   test "changes only the server, and goes back", %{folders: folders, compose: compose} do
