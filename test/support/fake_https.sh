@@ -3,6 +3,8 @@
 # in the folder FAKE_DOCKER_DIR. Tests write there what Docker has to answer.
 dir=$FAKE_DOCKER_DIR
 mkdir -p "$dir"
+# Before the call can be seen, as a test may stop lego right after that
+[ "$1 $2" != "run --rm" ] || rm -f "$dir/stop"
 echo "$*" >> "$dir/calls"
 
 lego() {
@@ -13,7 +15,6 @@ lego() {
   fi
 
   # With `slow` it only ends when it is stopped, or after 5 seconds
-  rm -f "$dir/stop"
   tries=0
   while [ -f "$dir/slow" ] && [ "$tries" -lt 100 ]; do
     [ ! -f "$dir/stop" ] || exit 137
