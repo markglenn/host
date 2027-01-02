@@ -87,6 +87,10 @@ config :homeyard, Homeyard.Apps,
   catalog_url: "https://codeload.github.com/homeyardapp/homeyard-catalog/tar.gz/refs/heads/main",
   linuxserver_url: "https://api.linuxserver.io/api/v1/images?include_config=true"
 
+# Where to look for a newer release of Homeyard itself
+config :homeyard, Homeyard.Updates,
+  url: "https://api.github.com/repos/homeyardapp/homeyard/releases/latest"
+
 # Only used on macOS, to measure the CPU and memory. It would also log warnings
 # about disks that are full, such as those of simulators, and about memory.
 if :os.type() == {:unix, :darwin} do

@@ -11,6 +11,7 @@ defmodule HomeyardWeb.SettingsLive do
   alias Homeyard.Machine
   alias Homeyard.Themes
   alias Homeyard.Timezone
+  alias Homeyard.Updates
 
   @sections [
     {"theme", "Theme", "hero-swatch"},
@@ -103,6 +104,9 @@ defmodule HomeyardWeb.SettingsLive do
       end
 
     assign(socket,
+      update: Updates.available(),
+      update_check: nil,
+      container?: Machine.container?(),
       facts: [
         {"Homeyard", to_string(Application.spec(:homeyard, :vsn))},
         {"Docker", docker},
@@ -155,6 +159,13 @@ defmodule HomeyardWeb.SettingsLive do
   def handle_event("remove-place", %{"path" => path}, socket) do
     Folders.remove_place(path)
     {:noreply, socket |> assign(:error, nil) |> load("folders")}
+  end
+
+  def handle_event("check-update", _params, socket) do
+    {:noreply,
+     socket
+     |> assign(:update_check, :busy)
+     |> start_async(:check_update, fn -> Updates.check() end)}
   end
 
   def handle_event("choose-access", %{"id" => address}, socket) do
@@ -218,6 +229,14 @@ defmodule HomeyardWeb.SettingsLive do
     do: socket |> assign(:test, :busy) |> start_async(:test, &Alerts.test/0)
 
   @impl true
+  def handle_async(:check_update, result, %{assigns: %{section: "about"}} = socket) do
+    result = if result == {:ok, :ok}, do: :ok, else: :error
+    {:noreply, assign(socket, update_check: result, update: Updates.available())}
+  end
+
+  # Another section was opened in the meantime
+  def handle_async(:check_update, _result, socket), do: {:noreply, socket}
+
   def handle_async(:test, {:ok, result}, socket), do: {:noreply, assign(socket, :test, result)}
 
   def handle_async(:test, {:exit, _reason}, socket),
@@ -667,6 +686,33 @@ defmodule HomeyardWeb.SettingsLive do
     ~H"""
     <.intro title="About">A dashboard for the containers on your own server.</.intro>
     <HomeyardWeb.Logo.logo class="mb-6 h-14 w-auto self-start" />
+    <section :if={@update} id="update" class="card mb-5 max-w-[640px] px-5 py-4">
+      <h3 class="font-semibold text-warn">Homeyard {@update.version} is available</h3>
+      <p class="mt-1">
+        {if @container?,
+          do: "To update, run this on the server, in the folder with your compose.yaml:",
+          else: "To update, run this on the server:"}
+      </p>
+      <pre class="mt-3 overflow-x-auto rounded-xl bg-ink/10 px-4 py-3 font-mono text-sm">{update_command(@container?)}</pre>
+      <p class="mt-3 flex flex-wrap gap-x-5">
+        <a
+          href={@update.url}
+          target="_blank"
+          rel="noopener"
+          class="inline-flex min-h-[44px] items-center underline"
+        >
+          What's new
+        </a>
+        <a
+          href="https://github.com/homeyardapp/homeyard#update-homeyard"
+          target="_blank"
+          rel="noopener"
+          class="inline-flex min-h-[44px] items-center underline"
+        >
+          More about updating
+        </a>
+      </p>
+    </section>
     <dl class="card max-w-[640px] divide-y divide-ink/10 px-5">
       <div :for={{name, value} <- @facts} class="flex min-h-[52px] items-center justify-between gap-4">
         <dt class="text-soft">{name}</dt>
@@ -681,7 +727,31 @@ defmodule HomeyardWeb.SettingsLive do
     >
       Source code
     </a>
+    <p id="update-check" class="text-soft">
+      <span role="status">{update_text(@update_check, @update)}</span>
+      <button
+        :if={@update_check != :busy}
+        type="button"
+        phx-click="check-update"
+        class="min-h-[44px] font-medium underline"
+      >
+        Check for updates
+      </button>
+    </p>
     """
+  end
+
+  defp update_text(:busy, _update), do: "Looking for a newer version…"
+  defp update_text(:error, _update), do: "GitHub couldn't be reached."
+  defp update_text(:ok, nil), do: "You have the newest version."
+  defp update_text(_result, _update), do: nil
+
+  defp update_command(true),
+    do: "sudo docker compose pull\nsudo docker compose up --detach"
+
+  defp update_command(false) do
+    "curl -fsSLO https://raw.githubusercontent.com/homeyardapp/homeyard/main/install.sh\n" <>
+      "sudo sh install.sh"
   end
 
   defp access_name("127.0.0.1"), do: "Only this machine"

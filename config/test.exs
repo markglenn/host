@@ -26,6 +26,7 @@ config :homeyard, Homeyard.Login, iterations: 1
 
 # Tests start it themselves
 config :homeyard, Homeyard.Alerts, watch: false
+config :homeyard, Homeyard.Updates, url: nil
 
 config :homeyard, Homeyard.Https,
   serve: false,

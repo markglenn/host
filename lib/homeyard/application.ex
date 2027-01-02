@@ -25,6 +25,7 @@ defmodule Homeyard.Application do
         {Registry, keys: :unique, name: Homeyard.Apps.Registry},
         {DynamicSupervisor, name: Homeyard.Apps.Supervisor},
         {Task.Supervisor, name: Homeyard.Apps.TaskSupervisor},
+        Homeyard.Updates,
         Homeyard.Apps.Catalog,
         Homeyard.Apps.LinuxServer,
         {Task, &Homeyard.Apps.resume_interrupted/0},

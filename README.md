@@ -67,7 +67,7 @@ curl -fsSLO https://raw.githubusercontent.com/homeyardapp/homeyard/main/install.
 sudo sh install.sh
 ```
 
-Homeyard is then at [`localhost:5000`](http://localhost:5000), and starts with the server. Run the script again to update Homeyard. If the new version doesn't start, the script puts the previous one back.
+Homeyard is then at [`localhost:5000`](http://localhost:5000), and starts with the server.
 
 Homeyard and most of its apps run as one user, so they can all use the same files. The first time, the script asks which one:
 
@@ -89,6 +89,35 @@ Here too, you can only open Homeyard from the server itself. To change that, edi
   * `APPS_BIND`: the same as `BIND`, for the apps that you install. The settings of Homeyard can change it later
 
 Homeyard keeps its data in `/var/lib/homeyard`, and its log is in `journalctl -u homeyard`. To remove it, run `sudo sh install.sh --uninstall`. The apps that you installed keep running. The script asks whether to delete the data and settings of Homeyard too, and keeps them by default. If you delete them, it also deletes the user `homeyard`, unless that still has files in `/srv/homeyard` or apps that run as it. It never deletes your files.
+
+## Update Homeyard
+
+Homeyard asks GitHub once a day whether there is a newer release. If there is, *Settings* gets a dot, and *About* shows what to run. Your apps keep running during an update, and terminals end.
+
+With Docker, run this in the folder with your `compose.yaml`:
+
+```sh
+sudo docker compose pull
+sudo docker compose up --detach
+```
+
+Until there is a release, or if you build Homeyard yourself, get the newest source instead:
+
+```sh
+git pull --autostash
+sudo docker compose up --detach --build
+```
+
+Your settings and apps are in `/var/lib/homeyard`, so they stay. To choose when you get a new version, put its number in `compose.yaml`, such as `image: ghcr.io/homeyardapp/homeyard:0.1.0`.
+
+Without a container, get the script again and run it. If the new version doesn't start, the script puts the previous one back:
+
+```sh
+curl -fsSLO https://raw.githubusercontent.com/homeyardapp/homeyard/main/install.sh
+sudo sh install.sh
+```
+
+Homeyard doesn't make a backup of its own data. To be able to go back to an older version, stop Homeyard and copy `/var/lib/homeyard` before you update. The copy has passwords, so keep it private.
 
 ## Development
 
@@ -255,6 +284,10 @@ Under Settings, *Alerts* sends a message when an app has a problem, and another 
 What you stop yourself isn't a problem, and neither is what Homeyard stops for an update or a backup. A problem is over when it has been gone for a minute, so one that comes and goes is one alert. Homeyard looks at all containers every 15 seconds, including those that it doesn't manage. It can't tell you that the server or Homeyard itself is down.
 
 Homeyard sends messages to a topic of [ntfy](https://ntfy.sh), on their server or your own, or to a webhook. A webhook gets a `POST` with JSON, which has the `event` (`problem`, `works` or `test`), `app`, `problem` (`crashing`, `failed` or `unhealthy`), `title`, `message`, `time` and a `link` to the app. It also has `text` and `content`, with the title and message in one line. Homeyard tries again for a while when a message can't be sent. The settings list the last 50 problems, also without messages.
+
+## Security
+
+Found a security problem? [Report it privately](SECURITY.md), and not in a public issue.
 
 ## License
 

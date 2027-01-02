@@ -53,6 +53,31 @@ defmodule HomeyardWeb.SettingsLiveTest do
     assert {:error, {:live_redirect, %{to: "/settings"}}} = live(conn, ~p"/settings/unknown")
   end
 
+  test "says when there is a newer Homeyard", %{conn: conn} do
+    {:ok, view, _html} = live(conn, ~p"/settings/about")
+    refute has_element?(view, "#update")
+    view |> element("#update-check button") |> render_click()
+    assert render_async(view) =~ "be reached"
+
+    url = Homeyard.FakeService.start(fn _conn -> {200, %{tag_name: "v99.0.0"}} end)
+    Application.put_env(:homeyard, Homeyard.Updates, url: url)
+
+    # The next tests have the newest version again
+    on_exit(fn ->
+      Application.put_env(:homeyard, Homeyard.Updates, url: nil)
+      Supervisor.terminate_child(Homeyard.Supervisor, Homeyard.Updates)
+      Supervisor.restart_child(Homeyard.Supervisor, Homeyard.Updates)
+    end)
+
+    view |> element("#update-check button") |> render_click()
+    render_async(view)
+    assert has_element?(view, "#update", "Homeyard 99.0.0 is available")
+    assert has_element?(view, "#update pre", "install.sh")
+    assert has_element?(view, ~s(#update a[href$="/releases/tag/v99.0.0"]))
+
+    assert conn |> get(~p"/") |> html_response(200) =~ "Homeyard has an update"
+  end
+
   test "sets where alerts are sent to", %{conn: conn} do
     test = self()
 

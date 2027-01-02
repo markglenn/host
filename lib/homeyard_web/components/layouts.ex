@@ -15,6 +15,8 @@ defmodule HomeyardWeb.Layouts do
   attr :active, :atom, default: nil
 
   defp dock(assigns) do
+    assigns = assign(assigns, :update, Homeyard.Updates.available())
+
     ~H"""
     <nav class="dock glass sticky bottom-6 z-10 flex gap-1.5 p-2" aria-label="Main">
       <.dock_link navigate={~p"/"} active={@active == :home} label="Home">
@@ -39,7 +41,12 @@ defmodule HomeyardWeb.Layouts do
         <circle cx="9.5" cy="9.5" r="1.8" class="fill-surface" />
         <circle cx="9.5" cy="22.5" r="1.8" class="fill-surface" />
       </.dock_link>
-      <.dock_link navigate={~p"/settings"} active={@active == :settings} label="Settings">
+      <.dock_link
+        navigate={~p"/settings"}
+        active={@active == :settings}
+        label="Settings"
+        notice={@update && "Homeyard has an update"}
+      >
         <path
           transform="scale(1.3333)"
           fill="currentColor"
@@ -55,6 +62,7 @@ defmodule HomeyardWeb.Layouts do
   attr :navigate, :string, required: true
   attr :active, :boolean, required: true
   attr :label, :string, required: true
+  attr :notice, :string, default: nil, doc: "adds a dot, with this text for screen readers"
   slot :inner_block, required: true
 
   defp dock_link(assigns) do
@@ -63,7 +71,7 @@ defmodule HomeyardWeb.Layouts do
       navigate={@navigate}
       aria-current={@active && "page"}
       class={[
-        "flex h-16 w-[68px] sm:w-[84px] flex-col items-center justify-center gap-1 rounded-[calc(18px*var(--corner))] text-[13px] font-medium",
+        "relative flex h-16 w-[68px] sm:w-[84px] flex-col items-center justify-center gap-1 rounded-[calc(18px*var(--corner))] text-[13px] font-medium",
         @active && "bg-ink/20"
       ]}
     >
@@ -71,6 +79,9 @@ defmodule HomeyardWeb.Layouts do
         {render_slot(@inner_block)}
       </svg>
       {@label}
+      <span :if={@notice} class="absolute right-4 top-2 h-3 w-3 rounded-full bg-warn sm:right-6">
+        <span class="sr-only">{@notice}</span>
+      </span>
     </.link>
     """
   end
