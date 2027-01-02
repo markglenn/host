@@ -60,7 +60,7 @@ Homeyard uses the Docker of the server. Your apps run next to Homeyard, and keep
 
 ## Install without a container
 
-This needs Linux with systemd, and [Docker](https://docs.docker.com/engine/install) with its Compose plugin. The commands below work once there is a release. Until then, [build one yourself](#development) and give its file to `install.sh`. Log in as the user that Homeyard should run as, and use `sudo`. Apps get access to folders of that user:
+This needs Linux with systemd, and [Docker](https://docs.docker.com/engine/install) with its Compose plugin. The commands below work once there is a release. Until then, [build one yourself](#development) and give its file to `install.sh`:
 
 ```sh
 curl -fsSLO https://raw.githubusercontent.com/homeyardapp/homeyard/main/install.sh
@@ -69,13 +69,26 @@ sudo sh install.sh
 
 Homeyard is then at [`localhost:5000`](http://localhost:5000), and starts with the server. Run the script again to update Homeyard. If the new version doesn't start, the script puts the previous one back.
 
+Homeyard and most of its apps run as one user, so they can all use the same files. The first time, the script asks which one:
+
+  * `homeyard`, the default. The script makes this user if it doesn't exist, and the folder `/srv/homeyard` for the files. It also adds you to the group `homeyard`, so you can change them too. Log in again for that to work. To let another person do that, run `sudo usermod -aG homeyard alex`
+  * You. Apps can then use the folders that you pick in your home folder
+
+To choose without being asked, use `sudo sh install.sh --user homeyard`, or another name. Updates keep the user.
+
+The user `homeyard` can't open your home folder, or change files elsewhere that only you can change. Move the files to `/srv/homeyard`, or give the user access to a folder, such as on another disk:
+
+```sh
+sudo setfacl -R -m u:homeyard:rwX,d:u:homeyard:rwX /mnt/media
+```
+
 Here too, you can only open Homeyard from the server itself. To change that, edit these settings in `/etc/homeyard/homeyard.env`, and run `sudo systemctl restart homeyard`:
 
   * `BIND`: the address to listen on, `0.0.0.0` for all
   * `PHX_HOST`: the names and addresses that you open Homeyard with in the browser, separated by commas
   * `APPS_BIND`: the same as `BIND`, for the apps that you install. The settings of Homeyard can change it later
 
-Homeyard keeps its data in `/var/lib/homeyard`, and its log is in `journalctl -u homeyard`. To remove it, run `sudo sh install.sh --uninstall`. That keeps the data, the settings, and the apps that you installed.
+Homeyard keeps its data in `/var/lib/homeyard`, and its log is in `journalctl -u homeyard`. To remove it, run `sudo sh install.sh --uninstall`. The apps that you installed keep running. The script asks whether to delete the data and settings of Homeyard too, and keeps them by default. If you delete them, it also deletes the user `homeyard`, unless that still has files in `/srv/homeyard` or apps that run as it. It never deletes your files.
 
 ## Development
 
@@ -150,7 +163,7 @@ When an app is installed, its page asks for the variables in its Compose file. Y
 
 The store also has the images of [LinuxServer.io](https://www.linuxserver.io) that need no more than a `/config` folder and folders that you pick. Homeyard gets the list, and the variables of each image, from their API every day. `priv/linuxserver.yml` has what their data lacks, such as the variables for a password. When the catalog has an app with the same id, the store shows that one. If you installed the one of LinuxServer.io before that, you keep it, with its updates.
 
-You can pick folders inside the home folder of the user that runs Homeyard, `/mnt`, `/media`, `/run/media` and `/srv`. In a container, that is the home folder of every user, and the folders that you shared one by one. You can add more places in the settings. In production, `FOLDER_ROOTS` replaces the default places. Separate them by colons. You can't pick hidden folders. Most apps run as the same user as Homeyard, so they can use the same files.
+You can pick folders inside `/mnt`, `/media`, `/run/media` and `/srv`. In a container, you can also pick those in the home folder of every user, and the folders that you shared one by one. If Homeyard runs as you, you can also pick those in your home folder. You can add more places in the settings. In production, `FOLDER_ROOTS` replaces the default places. Separate them by colons. You can't pick hidden folders. Most apps run as the same user as Homeyard, so they can use the same files.
 
 Some apps in the catalog, such as Immich, can keep their own files in a folder that you pick, instead of in a Docker volume. You can pick it when installing them, or move the files there later with "Move", under "Configure" on the app's page in Manage. Homeyard then stops the app and copies them to an empty folder. The old files stay until you delete them. When you uninstall such an app and keep its data, Homeyard remembers the folder for the next time. Homeyard never deletes folders that you connected, and doesn't back them up.
 

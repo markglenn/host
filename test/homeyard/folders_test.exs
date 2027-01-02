@@ -74,6 +74,18 @@ defmodule Homeyard.FoldersTest do
     assert {:error, _} = Folders.validate(Path.join(root, "Media"))
   end
 
+  test "offers the home folder, but not that of the user from the installer", %{root: root} do
+    config = Application.fetch_env!(:homeyard, Folders)
+    on_exit(fn -> Application.put_env(:homeyard, Folders, config) end)
+
+    Application.put_env(:homeyard, Folders, home: root)
+    assert root in Folders.roots()
+
+    # Any folder of the system that exists
+    Application.put_env(:homeyard, Folders, home: "/var/lib")
+    refute "/var/lib" in Folders.roots()
+  end
+
   test "creates folders", %{root: root} do
     assert {:ok, path} = Folders.create(root, " Books ")
     assert path == Path.join(root, "Books")
@@ -115,6 +127,15 @@ defmodule Homeyard.FoldersTest do
 
       assert :ok = Folders.remove_place(other)
       assert [%{path: ^root}] = Folders.places()
+    end
+
+    test "can't be those that Homeyard may not open", %{other: other} do
+      File.mkdir_p!(other <> "/closed/Films")
+      File.chmod!(other <> "/closed", 0o000)
+      on_exit(fn -> File.chmod(other <> "/closed", 0o700) end)
+
+      assert {:error, message} = Folders.add_place(other <> "/closed/Films")
+      assert message =~ "no access"
     end
 
     test "can't be those of the system, hidden or missing", %{other: other} do

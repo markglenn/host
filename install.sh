@@ -3,7 +3,8 @@
 #
 #   sudo ./install.sh                  the latest release
 #   sudo ./install.sh homeyard.tar.gz  a release that you built
-#   sudo ./install.sh --uninstall      removes Homeyard, but keeps its data and settings
+#   sudo ./install.sh --user alex      runs Homeyard and its apps as this user, without asking
+#   sudo ./install.sh --uninstall      removes Homeyard, and asks whether to keep its data
 set -eu
 
 REPO="homeyardapp/homeyard"
@@ -12,10 +13,28 @@ DATA_DIR="/var/lib/homeyard"
 CONFIG_DIR="/etc/homeyard"
 CONFIG="$CONFIG_DIR/homeyard.env"
 UNIT="/etc/systemd/system/homeyard.service"
+# Homeyard and its apps run as this user, unless another one is chosen
+USER_NAME="homeyard"
+USER_COMMENT="Homeyard and its apps"
+# For the files that people share with their apps
+FILES_DIR="/srv/homeyard"
 
 fail() {
   echo "Error: $*" >&2
   exit 1
+}
+
+# The terminal, as the script itself can come from a pipe
+can_ask() {
+  (: </dev/tty) 2>/dev/null
+}
+
+# Sets ANSWER, which is empty when there is nobody to ask
+ask() {
+  ANSWER=""
+  can_ask || return 0
+  printf '%s ' "$1" >/dev/tty
+  read -r ANSWER </dev/tty || ANSWER=""
 }
 
 uninstall() {
@@ -27,7 +46,41 @@ uninstall() {
   rm -rf "$APP_DIR" "$APP_DIR.old" "$APP_DIR.new"
 
   echo "Homeyard is removed. The apps you installed keep running."
-  echo "Their settings are still in $DATA_DIR, and those of Homeyard in $CONFIG_DIR."
+
+  if can_ask; then
+    echo "You can keep the data, to install Homeyard again later. Deleting it also deletes"
+    echo "the backups, the settings, and what apps keep in $DATA_DIR."
+  fi
+  ask "Delete the data of Homeyard? [y/N]"
+  case "$ANSWER" in
+    y | Y | yes | Yes | YES)
+      rm -rf "$DATA_DIR" "$CONFIG_DIR"
+      echo "The data is deleted. The volumes of your apps are still in Docker."
+      delete_user
+      ;;
+    *)
+      echo "Their settings are still in $DATA_DIR, and those of Homeyard in $CONFIG_DIR."
+      ;;
+  esac
+}
+
+# Only the user that this script made, and only when nothing belongs to it anymore.
+# Its number could otherwise go to a new user, who then gets the files.
+delete_user() {
+  [ "$(getent passwd "$USER_NAME" | cut -d: -f5)" = "$USER_COMMENT" ] || return 0
+
+  # Only works when it is empty
+  rmdir "$FILES_DIR" 2>/dev/null || true
+  if [ -e "$FILES_DIR" ]; then
+    echo "The user $USER_NAME is still there, as it has files in $FILES_DIR."
+  elif userdel "$USER_NAME" 2>/dev/null; then
+    # Not always deleted with the user, such as when others are in it
+    groupdel "$USER_NAME" 2>/dev/null || true
+    echo "The user $USER_NAME is deleted."
+  else
+    echo "The user $USER_NAME is still there, as apps run as it. To delete it once they"
+    echo "are gone: sudo userdel $USER_NAME"
+  fi
 }
 
 check_system() {
@@ -38,16 +91,73 @@ check_system() {
   getent group docker >/dev/null || fail "there is no docker group, which gives access to Docker"
 }
 
-# Updates keep the user, as the files of the apps belong to them
+# Updates keep the user, as the files of the apps belong to them. So does installing it
+# again with the data that was kept, or after using the container.
 find_user() {
+  RUN_AS=""
   if [ -f "$UNIT" ]; then
     RUN_AS=$(sed -n 's/^User=//p' "$UNIT")
-  else
-    RUN_AS="${SUDO_USER:-}"
+  elif [ -d "$DATA_DIR" ]; then
+    RUN_AS=$(stat -c %U "$DATA_DIR")
+    [ "$RUN_AS" != UNKNOWN ] || fail "$DATA_DIR belongs to a user that does not exist"
+    [ "$RUN_AS" != root ] || RUN_AS=""
   fi
 
-  if [ -z "$RUN_AS" ] || [ "$RUN_AS" = root ]; then
-    fail "run this with sudo as the user that Homeyard should run as, not as root"
+  if [ -n "$RUN_AS" ]; then
+    [ -z "$WANTED_USER" ] || [ "$WANTED_USER" = "$RUN_AS" ] ||
+      fail "Homeyard already runs as $RUN_AS, and its files belong to that user"
+  elif [ -n "$WANTED_USER" ]; then
+    RUN_AS="$WANTED_USER"
+  else
+    choose_user
+  fi
+
+  [ "$RUN_AS" != root ] || fail "Homeyard can't run as root"
+  [ "$RUN_AS" = "$USER_NAME" ] || id "$RUN_AS" >/dev/null 2>&1 || fail "there is no user $RUN_AS"
+}
+
+choose_user() {
+  RUN_AS="$USER_NAME"
+  person="${SUDO_USER:-root}"
+  if [ "$person" = root ] || [ "$person" = "$USER_NAME" ] || ! can_ask; then
+    return 0
+  fi
+
+  if id "$USER_NAME" >/dev/null 2>&1; then about="which exists already"; else about="which is made for it"; fi
+  echo "Homeyard and its apps run as one user, so they can use the same files:"
+  echo "  1) $USER_NAME, $about. You share files in $FILES_DIR"
+  echo "  2) $person, so apps can use the files in your home folder that you pick"
+  while :; do
+    ask "Which one? [1]"
+    case "$ANSWER" in
+      "" | 1) return 0 ;;
+      2) RUN_AS="$person" && return 0 ;;
+    esac
+  done
+}
+
+create_user() {
+  [ "$RUN_AS" = "$USER_NAME" ] || return 0
+
+  if ! id "$USER_NAME" >/dev/null 2>&1; then
+    groupadd --force "$USER_NAME"
+    # Not a system user, as images have users of their own with such low numbers
+    useradd --gid "$USER_NAME" --home-dir "$DATA_DIR" --no-create-home \
+      --shell "$(command -v nologin || echo /bin/false)" \
+      --comment "$USER_COMMENT" "$USER_NAME"
+  fi
+
+  [ ! -e "$FILES_DIR" ] || return 0
+
+  # New files get the group of the folder, so its members can use those of each other
+  install -d -o "$USER_NAME" -g "$USER_NAME" -m 2775 "$FILES_DIR"
+  # Most apps only let the user change files, and not the group. This changes that.
+  setfacl -d -m u::rwx,g::rwx,o::rx "$FILES_DIR" 2>/dev/null ||
+    echo "Without setfacl, you may need sudo to change files that apps make in $FILES_DIR"
+
+  if [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != root ]; then
+    usermod --append --groups "$USER_NAME" "$SUDO_USER"
+    JOINED="$SUDO_USER"
   fi
 }
 
@@ -87,8 +197,8 @@ PORT=5000
 # The same for the apps that you install
 APPS_BIND=127.0.0.1
 
-# The places to pick folders for apps in, separated by colons, instead of your
-# home folder, /mnt, /media, /run/media and /srv
+# The places to pick folders for apps in, separated by colons, instead of /mnt,
+# /media, /run/media, /srv, and your home folder when Homeyard runs as you
 #FOLDER_ROOTS=/mnt/data:/srv
 
 SECRET_KEY_BASE=$(od -An -N48 -tx1 /dev/urandom | tr -d ' \n')
@@ -169,7 +279,9 @@ install_homeyard() {
   "$APP_DIR.new/bin/homeyard" version >/dev/null || fail "$ARCHIVE is not a release of Homeyard"
 
   write_config
-  install -d -o "$RUN_AS" -g "$(id -gn "$RUN_AS")" -m 750 "$DATA_DIR"
+  create_user
+  # Not for the group, as it has the passwords of the apps
+  install -d -o "$RUN_AS" -g "$(id -gn "$RUN_AS")" -m 700 "$DATA_DIR"
 
   systemctl stop homeyard.service 2>/dev/null || true
   rm -rf "$APP_DIR.old"
@@ -185,6 +297,12 @@ install_homeyard() {
     rm -rf "$APP_DIR.old"
     echo "Homeyard is running at $URL"
     echo "Its settings are in $CONFIG"
+    if [ "$RUN_AS" = "$USER_NAME" ]; then
+      echo "Put files for your apps in $FILES_DIR"
+    fi
+    if [ -n "${JOINED:-}" ]; then
+      echo "$JOINED can change the files there after logging in again"
+    fi
     return 0
   fi
 
@@ -203,6 +321,13 @@ install_homeyard() {
 # In a function, so nothing runs when the download of this script is cut off
 main() {
   [ "$(id -u)" = 0 ] || fail "run this with sudo"
+
+  WANTED_USER=""
+  if [ "${1:-}" = --user ]; then
+    WANTED_USER="${2:-}"
+    [ -n "$WANTED_USER" ] || fail "give the name of the user after --user"
+    shift 2
+  fi
 
   case "${1:-}" in
     --uninstall) uninstall ;;

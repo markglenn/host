@@ -104,7 +104,7 @@ Check at least that:
 3. Something you add is still there after `recreate`. This is what shows that the volumes are right, and a mistake here costs users their data
 4. The app is usable, and not only its login page. For an app with several services, use a feature that needs each one
 
-For an app with `folders`, do this once with `--folders` as well. Check that its files end up there, that they are still used after `recreate`, and who owns them. When that is root and not the user, say so in the description of the folder.
+For an app with `folders`, do this once with `--folders` as well. Check that its files end up there, that they are still used after `recreate`, and who owns them. That should be `APP_UID` and `APP_GID`, the user that all apps share. Use the variables of the image for that, or `user:`. If it has neither, start as root and then become that user, as `apps/audiobookshelf` does. Only when the app can't work that way, such as Nextcloud, say who owns the files in the description of the folder.
 
 Always finish with `down`, also when it fails. Only clean up through this script: other containers, volumes and images on this machine belong to the user.
 

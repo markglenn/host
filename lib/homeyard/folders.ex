@@ -88,6 +88,9 @@ defmodule Homeyard.Folders do
       {:error, :einval} ->
         {:error, "Give the whole path, such as /volume1"}
 
+      {:error, :eacces} ->
+        {:error, "The user that runs Homeyard has no access to #{path}"}
+
       _ ->
         if Machine.container?(),
           do: {:error, "Homeyard can't find #{path}. Its container needs it as a volume"},
@@ -149,7 +152,9 @@ defmodule Homeyard.Folders do
 
   defp default_roots, do: homes() ++ @places ++ shared()
 
-  # The container of Homeyard has no home folder, so those of all users can be used
+  # The container of Homeyard has no home folder, so those of all users can be used.
+  # That of the user that the installer makes is /var/lib/homeyard, with the data of
+  # Homeyard, so apps can't use it.
   defp homes do
     with true <- Machine.container?(),
          {:ok, local} <- Machine.local("/home"),
@@ -158,10 +163,13 @@ defmodule Homeyard.Folders do
           String.valid?(name) and not String.starts_with?(name, "."),
           do: "/home/#{name}"
     else
-      false -> List.wrap(System.user_home())
+      false -> for home <- List.wrap(home()), not system?(home), do: home
       _ -> []
     end
   end
+
+  defp home,
+    do: Application.get_env(:homeyard, __MODULE__, [])[:home] || System.user_home()
 
   # Folders that were given to the container of Homeyard one by one, instead of with
   # everything else on the machine
