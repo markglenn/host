@@ -48,6 +48,9 @@ npm-debug.log
 # Their backups
 /data/backups/
 
+# What mix dev.reset set aside
+/data/before-reset/
+
 /tasks.txt
 
 /example
