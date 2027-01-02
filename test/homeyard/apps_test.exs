@@ -118,7 +118,7 @@ defmodule Homeyard.AppsTest do
     assert :ok = Apps.change_port("working", " 41061 ")
     assert_receive {:app_finished, "working", :port, :ok}, 5_000
     env = File.read!(Path.join(data_dir, "working/.env"))
-    assert env == String.replace(before, "41060", "41061")
+    assert env == String.replace(before, "APP_PORT=41060", "APP_PORT=41061")
   end
 
   test "gives apps that are installed at the same time their own port", %{data_dir: data_dir} do
