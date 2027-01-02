@@ -11,13 +11,15 @@ A web dashboard for the Docker containers on a home server. Open your apps, inst
 
 Install apps from the store:
 
-![The store, with a list of apps to install](docs/screenshots/store.webp)
+![The store, with a list of apps to install, and an update for one that is installed](docs/screenshots/store.webp)
 
 Start, stop and restart containers, and read their logs. Homeyard starts and stops all containers of an app together, in the right order:
 
 ![The list of apps, with their status and what they use](docs/screenshots/manage.webp)
 
-![The page of an app, with its logs](docs/screenshots/app.webp)
+Each installed app has one page, with its updates, backups, logs and settings:
+
+![The page of Immich, with an update to install, its containers and its backups](docs/screenshots/app.webp)
 
 Open terminals in your containers, in one window with tabs and split view:
 
