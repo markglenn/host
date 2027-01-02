@@ -4,6 +4,7 @@ defmodule HomeyardWeb.HomeLive do
   import HomeyardWeb.ContainerLive.Components
   import HomeyardWeb.Widget, only: [widget: 1]
 
+  alias Homeyard.Apps
   alias Homeyard.Containers.Container
   alias Homeyard.Clock
   alias Homeyard.Home
@@ -42,6 +43,7 @@ defmodule HomeyardWeb.HomeLive do
        clock: Clock.format(),
        page_title: "Home",
        notice_id: nil,
+       ask_access: Apps.access() == "127.0.0.1" and not Apps.access_chosen?(),
        cpu_history: [],
        memory_history: [],
        metrics: Metrics.sample()
@@ -59,6 +61,22 @@ defmodule HomeyardWeb.HomeLive do
 
   def handle_event("close-notice", _params, socket),
     do: {:noreply, assign(socket, :notice_id, nil)}
+
+  def handle_event("allow-access", _params, socket) do
+    :ok = Apps.put_access("0.0.0.0")
+    others = Apps.list_other_access()
+    for app <- others, do: Apps.apply_access(app.id)
+
+    # The settings show when those are done, and which of them failed
+    if others == [],
+      do: {:noreply, assign(socket, :ask_access, false)},
+      else: {:noreply, push_navigate(socket, to: ~p"/settings/apps")}
+  end
+
+  def handle_event("keep-access", _params, socket) do
+    :ok = Apps.put_access("127.0.0.1")
+    {:noreply, assign(socket, :ask_access, false)}
+  end
 
   def handle_event("start", %{"id" => id}, socket) do
     :ok = Actions.run("start", id)
@@ -224,6 +242,7 @@ defmodule HomeyardWeb.HomeLive do
     <main id="home" class="flex w-full max-w-[1180px] flex-1 flex-col gap-6 pt-6 text-base">
       <.toolbar :if={@editing} unused={Home.unused(@home)} custom={@custom} />
       <p role="status" class="sr-only">{@editing && @moved}</p>
+      <.access_question :if={@ask_access and not @editing and not this_machine?(@host)} />
       <p :if={@home.main == [] and @home.side == [] and not @editing} class="glass px-6 py-5">
         There are no widgets here.
       </p>
@@ -286,6 +305,34 @@ defmodule HomeyardWeb.HomeLive do
       <.notice :if={@notice} container={@notice} host={@host} />
     </div>
     <.live_component :if={@form} module={WidgetForm} id="widget-form" instance={@form.instance} />
+    """
+  end
+
+  # Homeyard is open to other devices here, and its apps aren't
+  defp access_question(assigns) do
+    ~H"""
+    <section
+      id="access-question"
+      aria-labelledby="access-question-title"
+      class="glass flex flex-wrap items-center gap-x-6 gap-y-3 px-6 py-5"
+    >
+      <div class="min-w-0 flex-[1_1_320px]">
+        <h2 id="access-question-title" class="font-semibold">
+          Open your apps from other devices too?
+        </h2>
+        <p class="mt-1 max-w-[70ch]">
+          Your apps only open on the server itself. If you allow your network, anyone on it can open
+          them, and those that you installed restart. Some let the first visitor create the account,
+          so set those up right away. You can change this in the settings.
+        </p>
+      </div>
+      <div class="flex flex-wrap gap-2">
+        <.button type="button" phx-click="allow-access">Allow my network</.button>
+        <.button type="button" variant="secondary" phx-click="keep-access">
+          Only the server
+        </.button>
+      </div>
+    </section>
     """
   end
 
@@ -467,13 +514,16 @@ defmodule HomeyardWeb.HomeLive do
     assigns =
       assign(assigns,
         state: Container.state(assigns.container),
-        url: app_url(assigns.container, assigns.host)
+        url: app_url(assigns.container, assigns.host),
+        only_on_server?: only_on_server?(assigns.container, assigns.host)
       )
 
     ~H"""
     <div class="toast pointer-events-auto flex min-h-[56px] flex-wrap items-center gap-x-3 gap-y-2 py-1.5 pl-6 pr-2 text-base">
       <span class="pr-2 font-medium [overflow-wrap:anywhere]">
-        {notice_text(@container, @state, @url)}
+        {if @only_on_server?,
+          do: "#{@container.name} only opens on the server itself",
+          else: notice_text(@container, @state, @url)}
       </span>
       <button
         :if={@state == :stopped}
@@ -490,7 +540,7 @@ defmodule HomeyardWeb.HomeLive do
         navigate={~p"/manage/#{@container.id}"}
         class={notice_action()}
       >
-        See logs
+        {if @only_on_server?, do: "Change", else: "See logs"}
       </.link>
       <button
         type="button"

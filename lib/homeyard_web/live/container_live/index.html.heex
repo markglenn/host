@@ -217,6 +217,12 @@
 
     <.progress :if={operation = @operations[@page.id]} operation={operation} />
     <.failure :if={error = @errors[@page.id]} error={error} />
+    <AppPage.access_card
+      app={@app}
+      container={main}
+      operation={@app && @operations[@app.id]}
+      host={@host}
+    />
 
     <%= if @app do %>
       <AppPage.update_card

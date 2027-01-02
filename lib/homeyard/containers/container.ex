@@ -116,7 +116,12 @@ defmodule Homeyard.Containers.Container do
       &(&1.host_port && &1.protocol == :tcp &&
           to_string(&1.container_port) not in @other_services)
     )
-    |> Enum.min_by(&(&1.host_port |> to_string() |> String.to_integer()), fn -> nil end)
+    # The same port can be on several addresses, and not all of them may be for others
+    |> Enum.min_by(
+      &{&1.host_port |> to_string() |> String.to_integer(),
+       PortBinding.reach(&1) == :this_machine},
+      fn -> nil end
+    )
   end
 
   @doc """

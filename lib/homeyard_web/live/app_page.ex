@@ -10,7 +10,9 @@ defmodule HomeyardWeb.AppPage do
   """
   use HomeyardWeb, :html
 
-  import HomeyardWeb.ContainerLive.Components, only: [app_url: 2, format_bytes: 1]
+  import HomeyardWeb.ContainerLive.Components,
+    only: [format_bytes: 1, only_on_server?: 2, server_url: 2]
+
   import Phoenix.LiveView
 
   alias Homeyard.Apps
@@ -95,6 +97,10 @@ defmodule HomeyardWeb.AppPage do
 
   defp handle_event("update-adopted", %{"id" => id}, socket),
     do: {:halt, run(socket, id, &Adopted.change/1)}
+
+  # Only this app. The settings have the choice for all of them
+  defp handle_event("allow-access", %{"id" => id}, socket),
+    do: {:halt, run(socket, id, &Apps.apply_access(&1, "0.0.0.0"))}
 
   defp handle_event("confirm-uninstall", _params, socket),
     do: {:halt, put(socket, confirm_uninstall: true)}
@@ -324,6 +330,42 @@ defmodule HomeyardWeb.AppPage do
     """
   end
 
+  attr :app, :any, required: true, doc: "`nil` for a container without one"
+  attr :container, :any, required: true, doc: "the one that is opened, if it is there"
+  attr :operation, :any, required: true
+  attr :host, :string, required: true
+
+  @doc "Says why there is no button to open the app, when it only opens on the server."
+  def access_card(assigns) do
+    ~H"""
+    <section
+      :if={@container && !@operation && only_on_server?(@container, @host)}
+      id="access"
+      class="card flex flex-wrap items-center gap-x-5 gap-y-3 px-5 py-4"
+    >
+      <% name = if @app, do: @app.name, else: @container.name %>
+      <% allow? = @app != nil and Apps.can_allow_access?(@app) %>
+      <div class="min-w-0 flex-[1_1_300px]">
+        <h2 class="font-semibold">{name} only opens on the server itself</h2>
+        <p class="mt-1 max-w-[70ch] text-soft">
+          On the server, it is at <span class="font-mono text-sm">{server_url(@container, @host)}</span>.
+          <span :if={allow?}>
+            You can open it to every device on your network, which restarts it. Some apps let the
+            first visitor create the account, so set it up right away.
+          </span>
+          <span :if={!allow?}>
+            To open it from other devices, change the address of its port where it was set up, such
+            as in its Compose file.
+          </span>
+        </p>
+      </div>
+      <.button :if={allow?} type="button" phx-click="allow-access" phx-value-id={@app.id}>
+        Allow my network
+      </.button>
+    </section>
+    """
+  end
+
   attr :app, Apps.App, required: true
   attr :page, :map, required: true
 
@@ -396,7 +438,7 @@ defmodule HomeyardWeb.AppPage do
       id="widget-form"
       instance={nil}
       kind={@page.widget}
-      url={@container && app_url(@container, @host)}
+      url={@container && server_url(@container, @host)}
     />
     """
   end

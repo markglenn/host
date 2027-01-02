@@ -298,6 +298,59 @@ defmodule HomeyardWeb.ContainerLiveTest do
       assert has_element?(view, ~s(#configure a[href="/store/shop/files"]))
     end
 
+    test "opens an app to other devices", %{conn: conn, dir: dir} do
+      Homeyard.Apps.subscribe()
+      :ok = Homeyard.Apps.install("working")
+      assert_finished({:app_finished, "working", :install, :ok})
+      compose = Path.join(dir, "working/docker-compose.yml")
+      env = Path.join(dir, "working/.env")
+
+      labels = %{
+        "com.docker.compose.project" => "homeyard-working",
+        "com.docker.compose.service" => "server"
+      }
+
+      {:ok, address} = Agent.start_link(fn -> "127.0.0.1" end)
+
+      FakeDocker.start(fn
+        "GET", "/containers/json" <> _ ->
+          port = %{
+            "IP" => Agent.get(address, & &1),
+            "PrivatePort" => 80,
+            "PublicPort" => 8080,
+            "Type" => "tcp"
+          }
+
+          {200, [listed_container(%{"Labels" => labels, "Ports" => [port]})]}
+
+        _, _ ->
+          {404, %{"message" => "Not found"}}
+      end)
+
+      # Its file has an address of its own, so another one would change nothing
+      File.write!(compose, ~s(services: {server: {image: working, ports: ["127.0.0.1:8080:80"]}}))
+      {:ok, view, _html} = live(conn, ~p"/manage/working")
+      assert has_element?(view, "#access", "Compose file")
+      refute has_element?(view, "#access button")
+
+      File.write!(
+        compose,
+        ~s(services: {server: {image: working, ports: ["${APP_BIND}:${APP_PORT}:80"]}})
+      )
+
+      {:ok, view, _html} = live(conn, ~p"/manage/working")
+      Agent.update(address, fn _ -> "0.0.0.0" end)
+      view |> element("#access button", "Allow my network") |> render_click()
+      assert_finished({:app_finished, "working", :access, :ok})
+
+      assert File.read!(env) =~ "APP_BIND=0.0.0.0\n"
+      refute has_element?(view, "#access")
+      assert has_element?(view, ~s(a[href="http://www.example.com:8080"]), "Open")
+
+      # Others that are installed later don't follow it
+      assert Homeyard.Apps.access() == "127.0.0.1"
+    end
+
     test "changes the port of an app, and shows how that goes", %{conn: conn} do
       Homeyard.Apps.subscribe()
       :ok = Homeyard.Apps.install("working", %{}, "41070", %{})
@@ -493,6 +546,40 @@ defmodule HomeyardWeb.ContainerLiveTest do
       refute has_element?(view, "button", "Configure")
       view |> element("button", "Details") |> render_click()
       assert has_element?(view, "dd", "Docker can't change the ports")
+    end
+  end
+
+  describe "Opening apps" do
+    test "only offers to open what this device can reach", %{conn: conn} do
+      port = fn address ->
+        %{"IP" => address, "PrivatePort" => 80, "PublicPort" => 8080, "Type" => "tcp"}
+      end
+
+      containers = [
+        listed_container(%{"Id" => "local", "Ports" => [port.("127.0.0.1")]}),
+        listed_container(%{"Id" => "one", "Ports" => [port.("192.168.1.5")]}),
+        listed_container(%{"Id" => "both", "Ports" => [port.("127.0.0.1"), port.("192.168.1.5")]})
+      ]
+
+      FakeDocker.start(fn
+        "GET", "/containers/json" <> _ -> {200, containers}
+        _, _ -> {404, %{"message" => "Not found"}}
+      end)
+
+      {:ok, view, _html} = live(%{conn | host: "homeyard.home"}, ~p"/manage")
+      refute has_element?(view, ~s(#container-local a[target="_blank"]))
+      assert has_element?(view, ~s(#container-one a[href="http://192.168.1.5:8080"]), "Open")
+      assert has_element?(view, ~s(#container-both a[href="http://192.168.1.5:8080"]), "Open")
+
+      # It isn't from Homeyard, which can't change it then
+      {:ok, view, _html} = live(%{conn | host: "homeyard.home"}, ~p"/manage/local")
+      assert has_element?(view, "#access", "only opens on the server itself")
+      assert has_element?(view, "#access", "http://localhost:8080")
+      refute has_element?(view, "#access button")
+
+      {:ok, view, _html} = live(%{conn | host: "localhost"}, ~p"/manage/local")
+      assert has_element?(view, ~s(a[href="http://localhost:8080"]), "Open")
+      refute has_element?(view, "#access")
     end
   end
 

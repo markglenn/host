@@ -22,6 +22,53 @@ defmodule HomeyardWeb.HomeLiveTest do
     assert {:ok, _view, _html} = live(conn, ~p"/manage/unknown")
   end
 
+  describe "who can open apps" do
+    test "is asked once, when Homeyard is opened from another device", %{conn: conn} do
+      {:ok, view, _html} = live(%{conn | host: "localhost"}, ~p"/")
+      refute has_element?(view, "#access-question")
+
+      {:ok, view, _html} = live(conn, ~p"/")
+      view |> element("#access-question button", "Only the server") |> render_click()
+      refute has_element?(view, "#access-question")
+      assert Homeyard.Apps.access() == "127.0.0.1"
+
+      {:ok, view, _html} = live(conn, ~p"/")
+      refute has_element?(view, "#access-question")
+    end
+
+    test "can be changed for all apps", %{conn: conn} do
+      data_dir = Application.fetch_env!(:homeyard, Homeyard.Apps)[:data_dir]
+      File.rm_rf!(data_dir)
+      on_exit(fn -> File.rm_rf!(data_dir) end)
+      Homeyard.Apps.subscribe()
+      :ok = Homeyard.Apps.install("working")
+      assert_finished({:app_finished, "working", :install, :ok})
+
+      {:ok, view, _html} = live(conn, ~p"/")
+      view |> element("#access-question button", "Allow my network") |> render_click()
+      assert_redirect(view, ~p"/settings/apps")
+      assert_finished({:app_finished, "working", :access, :ok})
+      assert Homeyard.Apps.access() == "0.0.0.0"
+      assert Homeyard.Apps.list_other_access() == []
+    end
+
+    test "is said for an app that can't be opened here", %{conn: conn} do
+      import Homeyard.ContainersFixtures
+
+      port = %{"IP" => "127.0.0.1", "PrivatePort" => 80, "PublicPort" => 8080, "Type" => "tcp"}
+
+      Homeyard.FakeDocker.start(fn
+        "GET", "/containers/json" <> _ -> {200, [listed_container(%{"Ports" => [port]})]}
+        _, _ -> {404, %{"message" => "Not found"}}
+      end)
+
+      {:ok, view, _html} = live(conn, ~p"/")
+      view |> element("button#app-abc") |> render_click()
+      assert has_element?(view, "[role=status]", "web only opens on the server itself")
+      assert has_element?(view, ~s([role=status] a[href="/manage/abc"]), "Change")
+    end
+  end
+
   describe "editing" do
     defp widgets(view, area) do
       view

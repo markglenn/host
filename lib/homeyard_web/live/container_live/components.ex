@@ -4,6 +4,7 @@ defmodule HomeyardWeb.ContainerLive.Components do
   import HomeyardWeb.CoreComponents, only: [button: 1, icon: 1]
 
   alias Homeyard.Containers.Container
+  alias Homeyard.Containers.PortBinding
   alias Homeyard.Machine
 
   attr :container, Container, required: true
@@ -56,24 +57,59 @@ defmodule HomeyardWeb.ContainerLive.Components do
   end
 
   @doc """
-  The address of the container's web page, on the host that serves this page.
+  The address of the container's web page, for a browser that opened Homeyard on this
+  host. It is `nil` when there is none, or when `only_on_server?/2`.
   """
   def app_url(container, host) do
-    with :running <- Container.state(container),
-         %{host_port: port} = binding <- Container.web_port(container) do
-      https? =
-        if Container.web_port_label(container),
-          do: Container.https_label?(container),
-          else: to_string(binding.container_port) in ["443", "8443"]
-
-      URI.to_string(%URI{
-        scheme: if(https?, do: "https", else: "http"),
-        host: host,
-        port: port |> to_string() |> String.to_integer()
-      })
-    else
-      _ -> nil
+    if binding = running_web_port(container) do
+      case PortBinding.reach(binding) do
+        :everyone -> web_url(container, binding, host)
+        :this_machine -> if this_machine?(host), do: web_url(container, binding, host)
+        {:address, address} -> web_url(container, binding, address)
+      end
     end
+  end
+
+  @doc """
+  The address of the container's web page for Homeyard itself, which can also reach
+  those that are only open on the server.
+  """
+  def server_url(container, host) do
+    app_url(container, host) ||
+      if binding = running_web_port(container), do: web_url(container, binding, "localhost")
+  end
+
+  @doc """
+  Whether the container has a web page that only opens on the server itself, while
+  Homeyard was opened on a host that other devices use.
+  """
+  def only_on_server?(container, host) do
+    binding = running_web_port(container)
+    binding != nil and PortBinding.reach(binding) == :this_machine and not this_machine?(host)
+  end
+
+  @doc """
+  Whether a host in the address bar is that of the machine that the browser runs on.
+  A tunnel also has such a host, and can't be told apart.
+  """
+  def this_machine?("127." <> _), do: true
+  def this_machine?(host) when host in ["localhost", "::1"], do: true
+  def this_machine?(_host), do: false
+
+  defp running_web_port(container),
+    do: if(Container.state(container) == :running, do: Container.web_port(container))
+
+  defp web_url(container, binding, host) do
+    https? =
+      if Container.web_port_label(container),
+        do: Container.https_label?(container),
+        else: to_string(binding.container_port) in ["443", "8443"]
+
+    URI.to_string(%URI{
+      scheme: if(https?, do: "https", else: "http"),
+      host: host,
+      port: binding.host_port |> to_string() |> String.to_integer()
+    })
   end
 
   def format_percent(nil), do: "–"

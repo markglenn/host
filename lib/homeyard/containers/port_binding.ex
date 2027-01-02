@@ -8,6 +8,16 @@ defmodule Homeyard.Containers.PortBinding do
           protocol: :udp | :tcp
         }
 
+  @doc """
+  Who can reach the port: every device, only this machine, or those that can reach one
+  address of it. Containers on the network of the machine have no address here.
+  """
+  @spec reach(t()) :: :everyone | :this_machine | {:address, String.t()}
+  def reach(%__MODULE__{host_ip: ip}) when ip in [nil, "", "0.0.0.0", "::"], do: :everyone
+  def reach(%__MODULE__{host_ip: "127." <> _}), do: :this_machine
+  def reach(%__MODULE__{host_ip: "::1"}), do: :this_machine
+  def reach(%__MODULE__{host_ip: ip}), do: {:address, ip}
+
   @spec new({binary(), [map(), ...]} | map()) :: t()
   def new({container_port, [%{"HostIp" => host_ip, "HostPort" => host_port}]})
       when is_binary(container_port) do

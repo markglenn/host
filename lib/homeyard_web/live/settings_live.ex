@@ -465,7 +465,7 @@ defmodule HomeyardWeb.SettingsLive do
     </div>
     <div :if={@others != []} id="other-access" class="card mt-5 max-w-[640px] px-5 py-4">
       <p>
-        New apps will use this. These still have what was chosen before: <span class="font-medium">{Enum.map_join(@others, ", ", & &1.name)}</span>.
+        New apps will use this. These have another choice: <span class="font-medium">{Enum.map_join(@others, ", ", & &1.name)}</span>.
       </p>
       <.button
         type="button"

@@ -200,7 +200,7 @@ You update an installed app on its page, to the version in the catalog. The stor
 
 The `homeyard.name` label of a container is the name that Homeyard shows. Add `homeyard.helper: "true"` to those that shouldn't be on the home screen, such as a database. When you uninstall an app, Homeyard removes its images, unless another container uses them.
 
-Installed apps are in `apps_dev` in development. In production they are in `apps` next to the database, or in `APPS_PATH`. You can only open apps from the server itself, unless you change that in the settings. Until then, Homeyard uses `APPS_BIND`. Apps get the timezone of the server, or the one under Settings, *Clock and timezone*.
+Installed apps are in `apps_dev` in development. In production they are in `apps` next to the database, or in `APPS_PATH`. You can only open apps from the server itself, unless you change that in the settings or on the page of an app. Homeyard asks about it when you first open it from another device. Until then, it uses `APPS_BIND`. Apps get the timezone of the server, or the one under Settings, *Clock and timezone*.
 
 ### Graphics cards
 

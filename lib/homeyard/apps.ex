@@ -862,6 +862,12 @@ defmodule Homeyard.Apps do
   def access, do: Settings.get("apps_access") || config(:bind)
 
   @doc """
+  Whether someone chose who can open apps, as it is only asked once.
+  """
+  @spec access_chosen?() :: boolean()
+  def access_chosen?, do: Settings.get("apps_access") != nil
+
+  @doc """
   The addresses to choose from. That has the configured one, which can be another.
   """
   @spec access_options() :: [String.t()]
@@ -892,13 +898,30 @@ defmodule Homeyard.Apps do
   end
 
   @doc """
-  Gives an installed app the current address in the background, which restarts it.
+  Whether `apply_access/2` can open an app to other devices. It can't when the app isn't
+  from Homeyard, or has an address of its own in its Compose file.
   """
-  @spec apply_access(App.id()) :: :ok | {:error, :busy | :not_found}
-  def apply_access(id) do
+  @spec can_allow_access?(App.t()) :: boolean()
+  def can_allow_access?(%App{source: :adopted}), do: false
+
+  def can_allow_access?(%App{id: id}) do
+    with "127." <> _ <- read_variables(id)["APP_BIND"],
+         {:ok, text} <- File.read(compose_path(id)) do
+      text =~ "${APP_BIND}"
+    else
+      _ -> false
+    end
+  end
+
+  @doc """
+  Gives an installed app the current address in the background, or another one, which
+  restarts it.
+  """
+  @spec apply_access(App.id(), String.t()) :: :ok | {:error, :busy | :not_found}
+  def apply_access(id, address \\ access()) do
     if find(list_installed(), id) do
       progress = %{action: :access, step: :restarting, percent: nil}
-      changes = %{"APP_BIND" => access()}
+      changes = %{"APP_BIND" => address}
       Operation.start(id, progress, fn _report -> change_variables(id, changes) end)
     else
       {:error, :not_found}
