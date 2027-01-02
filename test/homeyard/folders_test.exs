@@ -74,16 +74,39 @@ defmodule Homeyard.FoldersTest do
     assert {:error, _} = Folders.validate(Path.join(root, "Media"))
   end
 
-  test "offers the home folder, but not that of the user from the installer", %{root: root} do
+  test "offers nothing until a place is added", %{root: root} do
     config = Application.fetch_env!(:homeyard, Folders)
     on_exit(fn -> Application.put_env(:homeyard, Folders, config) end)
+    Application.put_env(:homeyard, Folders, [])
 
-    Application.put_env(:homeyard, Folders, home: root)
-    assert root in Folders.roots()
+    assert Folders.places() == []
+    assert {:ok, %{folders: [], usable: false}} = Folders.list(nil)
+    assert {:error, _} = Folders.validate(Path.join(root, "Media"))
 
-    # Any folder of the system that exists
-    Application.put_env(:homeyard, Folders, home: "/var/lib")
-    refute "/var/lib" in Folders.roots()
+    assert Folders.add_place(root) == {:ok, root}
+    assert Folders.validate(root) == {:ok, root}
+  end
+
+  test "a home folder can be a place, but not be given as a whole" do
+    home = System.user_home!()
+    assert {:ok, ^home} = Folders.add_place(home)
+    assert {:ok, %{usable: false}} = Folders.list(home)
+    assert {:error, _} = Folders.validate(home)
+    assert {:error, _} = Folders.validate_kept(home)
+  end
+
+  test "browses the machine for a place, without the system and hidden folders", %{root: root} do
+    assert {:ok, %{path: nil, usable: false, folders: folders}} = Folders.browse(nil)
+    refute Enum.any?(folders, &(&1.path in ["/etc", "/usr", "/var", "/proc"]))
+
+    # It is a place already
+    assert {:ok, %{usable: false, folders: [%{name: "Media", path: media}]}} =
+             Folders.browse(root)
+
+    assert {:ok, %{usable: true, parent: ^root}} = Folders.browse(media)
+
+    for path <- ["/", "/etc", "/run", root <> "/.ssh", root <> "/missing"],
+        do: assert({:error, _} = Folders.browse(path))
   end
 
   test "creates folders", %{root: root} do
@@ -108,7 +131,7 @@ defmodule Homeyard.FoldersTest do
     test "can be used until they are removed", %{root: root, other: other} do
       assert {:error, _} = Folders.validate(other <> "/Shows")
 
-      assert :ok = Folders.add_place(" #{other}/Shows/.. ")
+      assert {:ok, ^other} = Folders.add_place(" #{other}/Shows/.. ")
       assert {:error, _} = Folders.add_place(other)
 
       assert Folders.places() == [
@@ -127,6 +150,14 @@ defmodule Homeyard.FoldersTest do
 
       assert :ok = Folders.remove_place(other)
       assert [%{path: ^root}] = Folders.places()
+
+      # An app that has one of its folders keeps it
+      File.mkdir_p!(other <> "/Shows")
+      assert {:error, _} = Folders.validate(other <> "/Shows")
+      assert Folders.validate_kept(other <> "/Shows") == {:ok, other <> "/Shows"}
+
+      for path <- ["/etc", other <> "/.ssh"],
+          do: assert({:error, _} = Folders.validate_kept(path))
     end
 
     test "can't be those that Homeyard may not open", %{other: other} do

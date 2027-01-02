@@ -24,7 +24,7 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock
       - /var/lib/homeyard:/var/lib/homeyard
 
-      # Lets you pick folders for apps in /home, /mnt, /media, /run/media and /srv.
-      # Instead of everything, you can share only some folders. They can have any
+      # Lets you choose the places to pick folders for apps in, anywhere but in the
+      # system. Instead of everything, you can share only some folders. They can have any
       # path in the container, such as /mnt/tank/media:/media
       - /:/host:rslave

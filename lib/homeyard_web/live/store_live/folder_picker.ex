@@ -4,26 +4,37 @@ defmodule HomeyardWeb.StoreLive.FolderPicker do
 
   Sends `{:folder_picked, target, path}` to the page, which gets a
   `close-picker` event when the dialog is closed.
+
+  Folders are in the places that were chosen for them. Others can be added from here.
+  With `places_only`, the dialog only picks a place, and sends `{:place_picked, path}`.
   """
   use HomeyardWeb, :live_component
 
   alias Homeyard.Folders
 
   @impl true
+  def update(%{places_only: true} = assigns, socket) do
+    {:ok,
+     socket
+     |> assign(id: assigns.id, target: nil, label: nil, places_only: true)
+     |> browse(assigns.path)}
+  end
+
   def update(assigns, socket) do
     socket =
       assign(socket,
         id: assigns.id,
         target: assigns.target,
         label: assigns[:label] || assigns.target,
+        places_only: false,
+        adding: false,
         error: nil
       )
 
     # Starts at the folder that is connected now, unless that is gone
     with {:error, _} <- open(socket, assigns.path),
          {:error, message} <- open(socket, nil) do
-      listing = %{path: nil, parent: nil, usable: false, folders: []}
-      {:ok, assign(socket, listing: listing, error: message)}
+      {:ok, assign(socket, listing: nothing(), error: message)}
     end
   end
 
@@ -31,6 +42,34 @@ defmodule HomeyardWeb.StoreLive.FolderPicker do
   def handle_event("open", params, socket) do
     case open(socket, params["path"]) do
       {:ok, socket} -> {:noreply, socket}
+      {:error, message} -> {:noreply, assign(socket, :error, message)}
+    end
+  end
+
+  def handle_event("browse", _params, socket), do: {:noreply, browse(socket)}
+
+  def handle_event("stop-adding", _params, socket) do
+    socket = assign(socket, :adding, false)
+
+    case open(socket, nil) do
+      {:ok, socket} -> {:noreply, socket}
+      {:error, message} -> {:noreply, assign(socket, listing: nothing(), error: message)}
+    end
+  end
+
+  # The page adds it
+  def handle_event("add-place", _params, %{assigns: %{places_only: true}} = socket) do
+    if socket.assigns.listing.usable,
+      do: send(self(), {:place_picked, socket.assigns.listing.path})
+
+    {:noreply, socket}
+  end
+
+  def handle_event("add-place", _params, socket) do
+    with {:ok, path} <- Folders.add_place(socket.assigns.listing.path || ""),
+         {:ok, socket} <- socket |> assign(:adding, false) |> open(path) do
+      {:noreply, socket}
+    else
       {:error, message} -> {:noreply, assign(socket, :error, message)}
     end
   end
@@ -56,9 +95,25 @@ defmodule HomeyardWeb.StoreLive.FolderPicker do
   end
 
   defp open(socket, path) do
-    with {:ok, listing} <- Folders.list(path),
+    list = if socket.assigns.adding, do: &Folders.browse/1, else: &Folders.list/1
+
+    with {:ok, listing} <- list.(path),
          do: {:ok, assign(socket, listing: listing, error: nil)}
   end
+
+  # Starts at the top when there is no such folder
+  defp browse(socket, path \\ nil) do
+    socket = assign(socket, :adding, true)
+
+    with {:error, _} <- open(socket, path),
+         {:error, message} <- open(socket, nil) do
+      assign(socket, listing: nothing(), error: message)
+    else
+      {:ok, socket} -> socket
+    end
+  end
+
+  defp nothing, do: %{path: nil, parent: nil, usable: false, folders: []}
 
   @impl true
   def render(assigns) do
@@ -66,11 +121,23 @@ defmodule HomeyardWeb.StoreLive.FolderPicker do
     <div>
       <.modal id={@id} show on_cancel={JS.push("close-picker")}>
         <h2 id={"#{@id}-title"} class="pr-8 text-xl font-semibold">
-          Pick a folder for <span class="font-mono text-lg [overflow-wrap:anywhere]">{@label}</span>
+          <span :if={@adding}>{if @places_only, do: "Pick a place", else: "Add a place"}</span>
+          <span :if={!@adding}>
+            Pick a folder for <span class="font-mono text-lg [overflow-wrap:anywhere]">{@label}</span>
+          </span>
         </h2>
-        <p id={"#{@id}-description"} class="mt-1 text-soft [overflow-wrap:anywhere]">
-          {@listing.path || "Where is it?"}
-        </p>
+        <div id={"#{@id}-description"} class="mt-1">
+          <p class="text-soft">
+            {if @adding, do: "Where do you keep files for your apps?", else: "Where is it?"}
+          </p>
+          <p
+            :if={@listing.path || (@adding && !@error)}
+            id={"#{@id}-path"}
+            class="mt-2 font-mono text-sm [overflow-wrap:anywhere]"
+          >
+            {@listing.path || "/"}
+          </p>
+        </div>
         <p :if={@error} role="alert" class="mt-3 text-warn">{@error}</p>
 
         <ul class="card mt-4 h-[300px] divide-y divide-ink/10 overflow-y-auto">
@@ -85,7 +152,11 @@ defmodule HomeyardWeb.StoreLive.FolderPicker do
               <.icon name="hero-arrow-uturn-left-mini" /> Back
             </button>
           </li>
-          <li :if={@listing.folders == []} class="px-4 py-3 text-soft">No folders in here</li>
+          <li :if={@listing.folders == [] and !@error} class="px-4 py-3 text-soft">
+            {if @listing.path || @adding,
+              do: "No folders in here",
+              else: "You haven't chosen any places yet. Add the folder or disk that has your files."}
+          </li>
           <li :for={folder <- @listing.folders}>
             <button
               type="button"
@@ -101,7 +172,7 @@ defmodule HomeyardWeb.StoreLive.FolderPicker do
         </ul>
 
         <form
-          :if={@listing.path}
+          :if={@listing.path && !@adding}
           id={"#{@id}-create-#{:erlang.phash2(@listing.path)}"}
           phx-submit="create"
           phx-target={@myself}
@@ -121,7 +192,40 @@ defmodule HomeyardWeb.StoreLive.FolderPicker do
 
         <div class="mt-6 flex flex-wrap justify-end gap-2">
           <.button type="button" variant="secondary" phx-click="close-picker">Cancel</.button>
-          <.button type="button" phx-click="use" phx-target={@myself} disabled={!@listing.usable}>
+          <.button
+            :if={@adding && !@places_only}
+            type="button"
+            variant="secondary"
+            phx-click="stop-adding"
+            phx-target={@myself}
+          >
+            Back to your places
+          </.button>
+          <.button
+            :if={!@adding && !@listing.path && !@error}
+            type="button"
+            variant="secondary"
+            phx-click="browse"
+            phx-target={@myself}
+          >
+            Add a place
+          </.button>
+          <.button
+            :if={@adding}
+            type="button"
+            phx-click="add-place"
+            phx-target={@myself}
+            disabled={!@listing.usable}
+          >
+            {if @places_only, do: "Use this folder", else: "Add this place"}
+          </.button>
+          <.button
+            :if={!@adding}
+            type="button"
+            phx-click="use"
+            phx-target={@myself}
+            disabled={!@listing.usable}
+          >
             Use this folder
           </.button>
         </div>

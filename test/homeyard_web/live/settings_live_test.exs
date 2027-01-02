@@ -152,6 +152,29 @@ defmodule HomeyardWeb.SettingsLiveTest do
 
     view |> element("#places button", "Remove") |> render_click()
     refute has_element?(view, "#places", path)
+
+    # Starts at the top for a path that isn't there
+    view |> element("form") |> render_change(%{path: "/missing"})
+    view |> element("button", "Browse") |> render_click()
+    assert has_element?(view, "#place-picker button[disabled]", "Use this folder")
+    refute has_element?(view, "#place-picker", "/etc")
+    view |> element("#place-picker button", "Cancel") |> render_click()
+    refute has_element?(view, "#place-picker")
+
+    # And otherwise there, and only fills in the path
+    File.mkdir_p!(Path.join(path, "Shows"))
+    view |> element("form") |> render_change(%{path: path})
+    view |> element("button", "Browse") |> render_click()
+    assert has_element?(view, "#place-picker-path", path)
+    view |> element("#place-picker button", "Shows") |> render_click()
+    view |> element("#place-picker button", "Use this folder") |> render_click()
+    refute has_element?(view, "#place-picker")
+    refute has_element?(view, "#places", path)
+    assert has_element?(view, ~s(form input[value="#{path}/Shows"]))
+
+    view |> element("form") |> render_submit(%{path: path <> "/Shows"})
+    assert has_element?(view, "#places", path <> "/Shows")
+    assert has_element?(view, ~s(form input[name=path][value=""]))
   end
 
   test "changes who can open apps", %{conn: conn} do

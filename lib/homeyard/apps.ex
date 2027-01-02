@@ -638,7 +638,7 @@ defmodule Homeyard.Apps do
   end
 
   defp start_install(app, mounts, gpu? \\ false) do
-    with {:ok, mounts} <- validate_mounts(app, mounts) do
+    with {:ok, mounts} <- validate_mounts(app, mounts, kept_folders(app.id)) do
       progress = %{action: :install, step: :preparing, percent: nil}
       Operation.start(app.id, progress, &run_install(app, mounts, gpu?, progress, &1))
     end
@@ -684,7 +684,7 @@ defmodule Homeyard.Apps do
   @spec connect_folders(App.id(), Mounts.t()) :: :ok | {:error, :busy | :not_found | String.t()}
   def connect_folders(id, mounts) do
     with %App{} = app <- find(list_installed(), id) || {:error, :not_found},
-         {:ok, mounts} <- validate_mounts(app, mounts),
+         {:ok, mounts} <- validate_mounts(app, mounts, connected_folders(app)),
          :ok <- validate_data_folders(app, connected_folders(app), mounts) do
       progress = %{action: :connect, step: :restarting, percent: nil}
       Operation.start(id, progress, fn _report -> run_connect(app, mounts) end)
@@ -813,18 +813,22 @@ defmodule Homeyard.Apps do
     end
   end
 
-  defp validate_mounts(app, mounts) do
+  # Those that it had before stay usable when their place is removed
+  defp validate_mounts(app, mounts, before) do
     targets = Enum.map(app.folders, & &1.path)
 
     Enum.reduce_while(mounts, {:ok, %{}}, fn {target, path}, {:ok, valid} ->
       with true <- target in targets || {:error, "#{app.name} has no folder #{target}"},
-           {:ok, real} <- Folders.validate(path) do
+           {:ok, real} <- validate_folder(path, before[target]) do
         {:cont, {:ok, Map.put(valid, target, real)}}
       else
         {:error, message} -> {:halt, {:error, message}}
       end
     end)
   end
+
+  defp validate_folder(path, path), do: Folders.validate_kept(path)
+  defp validate_folder(path, _before), do: Folders.validate(path)
 
   defp validate_data_folders(app, connected, mounts) do
     case Enum.find(data_paths(app), &(connected[&1] != mounts[&1])) do
@@ -1129,7 +1133,7 @@ defmodule Homeyard.Apps do
       |> Map.take(data_paths(app))
       |> Enum.reject(fn {target, folder} -> current[target] == folder end)
       |> Enum.find_value(:ok, fn {_target, folder} ->
-        with {:error, message} <- Folders.validate(folder),
+        with {:error, message} <- Folders.validate_kept(folder),
              do: {:error, "The files of #{app.name} were in #{folder}. #{message}"},
              else: (_ -> nil)
       end)
@@ -1296,7 +1300,7 @@ defmodule Homeyard.Apps do
       # The app wouldn't start with a folder that is gone
       {:error, _reason} ->
         for {target, path} <- Mounts.connected(compose),
-            {:ok, real} <- [Folders.validate(path)],
+            {:ok, real} <- [Folders.validate_kept(path)],
             into: data,
             do: {target, real}
     end

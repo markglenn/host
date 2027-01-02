@@ -76,7 +76,7 @@ Homeyard and most of its apps run as one user, so they can all use the same file
 
 To choose without being asked, use `sudo sh install.sh --user homeyard`, or another name. Updates keep the user.
 
-The user `homeyard` can't open your home folder, or change files elsewhere that only you can change. Move the files to `/srv/homeyard`, or give the user access to a folder, such as on another disk:
+The user `homeyard` can't open your home folder, or change files elsewhere that only you can change. Move the files to `/srv/homeyard` and add that as a place when you pick a folder, or give the user access to a folder, such as on another disk:
 
 ```sh
 sudo setfacl -R -m u:homeyard:rwX,d:u:homeyard:rwX /mnt/media
@@ -163,7 +163,7 @@ When an app is installed, its page asks for the variables in its Compose file. Y
 
 The store also has the images of [LinuxServer.io](https://www.linuxserver.io) that need no more than a `/config` folder and folders that you pick. Homeyard gets the list, and the variables of each image, from their API every day. `priv/linuxserver.yml` has what their data lacks, such as the variables for a password. When the catalog has an app with the same id, the store shows that one. If you installed the one of LinuxServer.io before that, you keep it, with its updates.
 
-You can pick folders inside `/mnt`, `/media`, `/run/media` and `/srv`. In a container, you can also pick those in the home folder of every user, and the folders that you shared one by one. If Homeyard runs as you, you can also pick those in your home folder. You can add more places in the settings. In production, `FOLDER_ROOTS` replaces the default places. Separate them by colons. You can't pick hidden folders. Most apps run as the same user as Homeyard, so they can use the same files.
+You choose the places to pick folders in, such as `/mnt/media`. There are none at first. Add them when you pick a folder, or in the settings. Apps keep their folders when you remove a place. If you shared folders one by one with Homeyard's container, those are places too. In production, you can also set places with `FOLDER_ROOTS`, separated by colons. You can't pick hidden folders, those of the system, or all of a home folder. Most apps run as the same user as Homeyard, so they can use the same files.
 
 Some apps in the catalog, such as Immich, can keep their own files in a folder that you pick, instead of in a Docker volume. You can pick it when installing them, or move the files there later with "Move", under "Configure" on the app's page in Manage. Homeyard then stops the app and copies them to an empty folder. The old files stay until you delete them. When you uninstall such an app and keep its data, Homeyard remembers the folder for the next time. Homeyard never deletes folders that you connected, and doesn't back them up.
 

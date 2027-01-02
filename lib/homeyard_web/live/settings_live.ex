@@ -62,7 +62,8 @@ defmodule HomeyardWeb.SettingsLive do
     )
   end
 
-  defp load(socket, "folders"), do: assign(socket, :places, Folders.places())
+  defp load(socket, "folders"),
+    do: assign(socket, places: Folders.places(), browsing: false, place: "")
 
   defp load(socket, "apps") do
     assign(socket,
@@ -137,10 +138,19 @@ defmodule HomeyardWeb.SettingsLive do
 
   def handle_event("add-place", %{"path" => path}, socket) do
     case Folders.add_place(path) do
-      :ok -> {:noreply, socket |> assign(:error, nil) |> load("folders")}
-      {:error, message} -> {:noreply, assign(socket, :error, message)}
+      {:ok, _path} -> {:noreply, socket |> assign(:error, nil) |> load("folders")}
+      {:error, message} -> {:noreply, assign(socket, error: message, place: path)}
     end
   end
+
+  def handle_event("type-place", %{"path" => path}, socket),
+    do: {:noreply, assign(socket, :place, path)}
+
+  def handle_event("browse-places", _params, socket),
+    do: {:noreply, assign(socket, browsing: true, error: nil)}
+
+  def handle_event("close-picker", _params, socket),
+    do: {:noreply, assign(socket, :browsing, false)}
 
   def handle_event("remove-place", %{"path" => path}, socket) do
     Folders.remove_place(path)
@@ -214,6 +224,9 @@ defmodule HomeyardWeb.SettingsLive do
     do: {:noreply, assign(socket, :test, {:error, "The log says what went wrong"})}
 
   @impl true
+  def handle_info({:place_picked, path}, socket),
+    do: {:noreply, assign(socket, place: path, browsing: false, error: nil)}
+
   def handle_info(:https_changed, %{assigns: %{section: "https"}} = socket) do
     send_update(HomeyardWeb.HttpsSettings, id: "https")
     {:noreply, socket}
@@ -343,11 +356,13 @@ defmodule HomeyardWeb.SettingsLive do
   defp section(%{id: "folders"} = assigns) do
     ~H"""
     <.intro title="Folders">
-      The places on this machine where you can pick folders for your apps. An app only gets the
-      folders that you connect to it.
+      The places on this machine where you can pick folders for your apps. Only those that you
+      add are offered, and an app only gets the folders that you connect to it.
     </.intro>
     <ul id="places" class="card max-w-[640px] divide-y divide-ink/10 px-5">
-      <li :if={@places == []} class="py-4 text-soft">There are none yet.</li>
+      <li :if={@places == []} class="py-4 text-soft">
+        There are none yet. Add the folder or disk that has your files.
+      </li>
       <li :for={place <- @places} class="flex min-h-[60px] items-center justify-between gap-4 py-2">
         <span class="min-w-0">
           <span class="block font-mono text-sm [overflow-wrap:anywhere]">{place.path}</span>
@@ -363,27 +378,49 @@ defmodule HomeyardWeb.SettingsLive do
         >
           Remove
         </.button>
-        <span :if={!place.added} class="flex-none text-sm text-soft">Always there</span>
+        <span :if={!place.added} class="flex-none text-sm text-soft">
+          Set when installing
+        </span>
       </li>
     </ul>
     <form
       id={"add-place-#{length(@places)}"}
+      phx-change="type-place"
       phx-submit="add-place"
       class="mt-4 flex max-w-[640px] flex-wrap gap-2"
     >
-      <input
-        type="text"
-        name="path"
-        required
-        placeholder="Another place, such as /volume1"
-        aria-label="Path of another place"
-        autocomplete="off"
-        autocapitalize="off"
-        spellcheck="false"
-        class="min-h-[44px] min-w-0 flex-[1_1_220px] rounded-xl border-ink/30 bg-ink/10 text-ink placeholder:text-soft"
-      />
+      <div class="relative min-w-0 flex-[1_1_220px]">
+        <input
+          type="text"
+          name="path"
+          value={@place}
+          required
+          placeholder="A place, such as /mnt/media"
+          aria-label="Path of a place"
+          autocomplete="off"
+          autocapitalize="off"
+          spellcheck="false"
+          class="min-h-[44px] w-full rounded-xl border-ink/30 bg-ink/10 pr-14 text-ink placeholder:text-soft sm:pr-28"
+        />
+        <button
+          type="button"
+          phx-click="browse-places"
+          aria-label="Browse"
+          class="absolute inset-y-0 right-0 flex min-w-[44px] items-center justify-center gap-2 rounded-r-xl border-l border-ink/30 px-3 text-soft hover:bg-ink/10 hover:text-ink"
+        >
+          <.icon name="hero-folder-open-mini" class="flex-none" />
+          <span class="hidden sm:inline">Browse</span>
+        </button>
+      </div>
       <.button type="submit">Add</.button>
     </form>
+    <.live_component
+      :if={@browsing}
+      module={HomeyardWeb.StoreLive.FolderPicker}
+      id="place-picker"
+      places_only
+      path={@place}
+    />
     <p :if={@error} role="alert" class="mt-3 text-warn">{@error}</p>
     <p class="mt-4 max-w-[70ch] text-soft">
       Apps keep the folders they already have when you remove a place.

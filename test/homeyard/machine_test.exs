@@ -129,6 +129,8 @@ defmodule Homeyard.MachineTest do
       mkdir(data, "apps")
       Application.put_env(:homeyard, Homeyard.Apps, Keyword.put(apps, :data_dir, data <> "/apps"))
       in_container(dir, [{"/", root}, {"/srv/homeyard", data}])
+      assert {:ok, %{folders: []}} = Folders.list(nil)
+      for path <- ~w(/home/ann /mnt /srv), do: assert({:ok, ^path} = Folders.add_place(path))
       %{root: root}
     end
 
@@ -141,7 +143,11 @@ defmodule Homeyard.MachineTest do
 
       assert Folders.validate("/mnt/disk1") == {:ok, "/mnt/disk1"}
 
-      for path <- ["/", "/etc", "/home", "/home/ann", "/home/ann/.ssh", "/mnt"],
+      assert {:ok, %{folders: folders}} = Folders.browse(nil)
+      assert Enum.map(folders, & &1.path) == ["/home", "/mnt", "/srv"]
+      assert {:ok, %{folders: []}} = Folders.browse("/srv/homeyard")
+
+      for path <- ["/", "/etc", "/home", "/home/ann", "/home/ann/.ssh", "/srv"],
           do: assert({:error, _} = Folders.validate(path))
     end
 
@@ -189,14 +195,16 @@ defmodule Homeyard.MachineTest do
     ])
 
     assert {:ok, %{folders: folders}} = Folders.list(nil)
-    assert Enum.map(folders, & &1.path) == ["/mnt", "/tank/media"]
+    assert Enum.map(folders, & &1.path) == ["/tank/media", "/mnt"]
+    assert {:error, message} = Folders.browse(nil)
+    assert message =~ "volumes"
 
     assert {:ok, %{usable: true, folders: [%{path: "/tank/media/Movies"}]}} =
              Folders.list("/tank/media")
 
     assert Folders.validate("/tank/media") == {:ok, "/tank/media"}
 
-    for path <- ["/tank", "/mnt", "/opt/homeyard", "/tank/media/../other"],
+    for path <- ["/tank", "/opt/homeyard", "/tank/media/../other"],
         do: assert({:error, _} = Folders.validate(path))
   end
 

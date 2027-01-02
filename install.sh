@@ -197,8 +197,8 @@ PORT=5000
 # The same for the apps that you install
 APPS_BIND=127.0.0.1
 
-# The places to pick folders for apps in, separated by colons, instead of /mnt,
-# /media, /run/media, /srv, and your home folder when Homeyard runs as you
+# Places to pick folders for apps in, separated by colons. You can also add them in
+# Homeyard
 #FOLDER_ROOTS=/mnt/data:/srv
 
 SECRET_KEY_BASE=$(od -An -N48 -tx1 /dev/urandom | tr -d ' \n')

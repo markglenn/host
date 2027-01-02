@@ -287,6 +287,52 @@ defmodule HomeyardWeb.StoreLiveTest do
     refute has_element?(view, "#folders", Path.join(root, "Shows"))
   end
 
+  test "adds the first place from the picker, and keeps its folder without it", %{conn: conn} do
+    config = Application.fetch_env!(:homeyard, Homeyard.Folders)
+    [root] = config[:roots]
+    shows = Path.join(root, "Shows")
+    File.mkdir_p!(shows)
+    Application.put_env(:homeyard, Homeyard.Folders, [])
+
+    on_exit(fn ->
+      Application.put_env(:homeyard, Homeyard.Folders, config)
+      File.rm_rf!(root)
+    end)
+
+    {:ok, view, _html} = live(conn, ~p"/store/sonarr")
+    view |> element(~s(button[aria-label="Pick a folder for /tv"])) |> render_click()
+    assert has_element?(view, "#folder-picker", "You haven't chosen any places yet")
+
+    view |> element("#folder-picker button", "Add a place") |> render_click()
+    assert has_element?(view, "#folder-picker button[disabled]", "Add this place")
+    view |> element("#folder-picker button", "Back to your places") |> render_click()
+    view |> element("#folder-picker button", "Add a place") |> render_click()
+
+    for path <- parents(shows) do
+      view |> element(~s(#folder-picker button[phx-value-path="#{path}"])) |> render_click()
+      assert has_element?(view, "#folder-picker-path", path)
+      assert has_element?(view, "#folder-picker", "Where do you keep files for your apps?")
+    end
+
+    view |> element("#folder-picker button", "Add this place") |> render_click()
+    view |> element("#folder-picker button", "Use this folder") |> render_click()
+    assert has_element?(view, "#folders", shows)
+
+    view |> element("button", "Install") |> render_click()
+    assert_receive {:app_finished, "sonarr", :install, :ok}, 5_000
+
+    Homeyard.Folders.remove_place(shows)
+    assert :ok = Apps.connect_folders("sonarr", %{"/tv" => shows})
+    assert_receive {:app_finished, "sonarr", :connect, :ok}, 5_000
+    assert {:error, _} = Apps.connect_folders("sonarr", %{"/tv" => root})
+  end
+
+  # From the top of the machine to the folder itself
+  defp parents(path) do
+    ["/" | parts] = Path.split(path)
+    Enum.scan(parts, "/", &Path.join(&2, &1))
+  end
+
   test "picks the folder for an app's own files, and moves them later", %{conn: conn} do
     [root] = Application.fetch_env!(:homeyard, Homeyard.Folders)[:roots]
     photos = Path.join(root, "Photos")

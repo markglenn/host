@@ -2,17 +2,15 @@ defmodule Homeyard.Folders do
   @moduledoc """
   The folders on this machine that can be given to an app.
 
-  Only folders within certain places can be used. An app could otherwise get
-  hold of the system, or of the keys and settings in hidden folders. Symbolic
-  links are followed first, so they can't lead out of these places.
+  Only folders within the places that someone chose can be used. These are never the
+  system, or the keys and settings in hidden folders. Symbolic links are followed
+  first, so they can't lead out of these places.
 
   All paths are those of the machine, also when Homeyard runs in a container.
   """
 
   alias Homeyard.Machine
   alias Homeyard.Settings
-
-  @places ["/mnt", "/media", "/run/media", "/srv"]
 
   # An app that can change these can take over the machine, or break it.
   # Those in /private are what /etc, /tmp and /var link to on macOS.
@@ -43,8 +41,8 @@ defmodule Homeyard.Folders do
   end
 
   @doc """
-  The places to pick folders in: those that are always there, as far as they
-  exist, and those that were added.
+  The places to pick folders in: those from the configuration or the volumes of
+  Homeyard's container, as far as they exist, and those that were added.
   """
   @spec places() :: [%{path: Path.t(), added: boolean(), found: boolean()}]
   def places do
@@ -61,7 +59,7 @@ defmodule Homeyard.Folders do
   @doc """
   Adds a place to pick folders in.
   """
-  @spec add_place(String.t()) :: :ok | {:error, String.t()}
+  @spec add_place(String.t()) :: {:ok, Path.t()} | {:error, String.t()}
   def add_place(path) do
     path = String.trim(path)
 
@@ -69,7 +67,7 @@ defmodule Homeyard.Folders do
          :ok <- validate_place(real) do
       if real in roots(),
         do: {:error, "#{real} is already there"},
-        else: put_added(added() ++ [real])
+        else: with(:ok <- put_added(added() ++ [real]), do: {:ok, real})
     end
   end
 
@@ -78,6 +76,55 @@ defmodule Homeyard.Folders do
   """
   @spec remove_place(Path.t()) :: :ok
   def remove_place(path), do: put_added(List.delete(added(), path))
+
+  @doc """
+  Lists the folders in any folder of this machine, to choose a place from. Starts at
+  the top for `nil`. Here, `usable` is whether the folder can be added as a place.
+  """
+  @spec browse(Path.t() | nil) :: {:ok, listing()} | {:error, String.t()}
+  def browse(nil) do
+    with :ok <- check_whole_machine(),
+         {:ok, names} <- ls("/") do
+      # Disks of a desktop are in a folder of the system
+      paths = Enum.map(names, &("/" <> &1)) ++ ["/run/media"]
+
+      {:ok, %{path: nil, parent: nil, usable: false, folders: browsable(paths)}}
+    end
+  end
+
+  def browse(path) do
+    with {:ok, real} <- existing(path),
+         :ok <- validate_place(real),
+         {:ok, names} <- ls(real) do
+      parent = if real != "/run/media" and Path.dirname(real) != "/", do: Path.dirname(real)
+      folders = names |> Enum.map(&Path.join(real, &1)) |> browsable()
+      {:ok, %{path: real, parent: parent, usable: real not in roots(), folders: folders}}
+    end
+  end
+
+  defp browsable(paths) do
+    for path <- Enum.sort_by(paths, &String.downcase/1),
+        {:ok, real} <- [resolve(path)],
+        validate_place(real) == :ok and dir?(real),
+        do: %{
+          name: if(path == "/run/media", do: "run/media", else: Path.basename(path)),
+          path: path
+        }
+  end
+
+  defp check_whole_machine do
+    if Machine.container?() do
+      with {:ok, shared} <- Machine.shared() do
+        if "/" in shared,
+          do: :ok,
+          else:
+            {:error,
+             "Homeyard only has some folders of this machine. Add others to its container's volumes"}
+      end
+    else
+      :ok
+    end
+  end
 
   defp existing(path) do
     with true <- String.valid?(path) and not String.contains?(path, "\0"),
@@ -148,28 +195,10 @@ defmodule Homeyard.Folders do
 
   defp put_added(paths), do: Settings.put(@setting, Jason.encode!(paths))
 
-  defp fixed_places, do: Application.get_env(:homeyard, __MODULE__, [])[:roots] || default_roots()
+  # None, unless the one who installed Homeyard chose them
+  defp fixed_places, do: configured() || shared()
 
-  defp default_roots, do: homes() ++ @places ++ shared()
-
-  # The container of Homeyard has no home folder, so those of all users can be used.
-  # That of the user that the installer makes is /var/lib/homeyard, with the data of
-  # Homeyard, so apps can't use it.
-  defp homes do
-    with true <- Machine.container?(),
-         {:ok, local} <- Machine.local("/home"),
-         {:ok, names} <- File.ls(local) do
-      for name <- Enum.sort(names),
-          String.valid?(name) and not String.starts_with?(name, "."),
-          do: "/home/#{name}"
-    else
-      false -> for home <- List.wrap(home()), not system?(home), do: home
-      _ -> []
-    end
-  end
-
-  defp home,
-    do: Application.get_env(:homeyard, __MODULE__, [])[:home] || System.user_home()
+  defp configured, do: Application.get_env(:homeyard, __MODULE__, [])[:roots]
 
   # Folders that were given to the container of Homeyard one by one, instead of with
   # everything else on the machine
@@ -184,14 +213,19 @@ defmodule Homeyard.Folders do
   end
 
   defp usable?(real, roots),
-    do: (real not in roots or whole?(real)) and not has_data_dir?(real)
+    do: (real not in roots or whole?(real)) and not home?(real) and not has_data_dir?(real)
 
-  # Someone chose these, so an app can have all of it
-  defp whole?(root),
-    do: root in added() or (root in shared() and root not in (@places ++ homes()))
+  # Someone chose these, so an app can have all of it. But not a home folder, which
+  # has keys and settings in hidden folders.
+  defp whole?(root), do: root in added() or (configured() == nil and root in shared())
+
+  defp home?(path) do
+    path in ["/home", "/Users", System.user_home()] or Path.dirname(path) in ["/home", "/Users"]
+  end
 
   @doc """
-  Lists the folders in a folder, or the places to start from for `nil`.
+  Lists the folders in a folder, or the places to start from for `nil`. There are
+  none until someone adds them.
   """
   @spec list(Path.t() | nil) :: {:ok, listing()} | {:error, String.t()}
   def list(nil) do
@@ -220,10 +254,13 @@ defmodule Homeyard.Folders do
 
   defp check_access([]) do
     if Machine.container?() do
-      with {:ok, _shared} <- Machine.shared(),
-           do:
-             {:error,
-              "Homeyard has no folders of this machine. Add them to its container's volumes"}
+      with {:ok, shared} <- Machine.shared() do
+        if "/" in shared,
+          do: :ok,
+          else:
+            {:error,
+             "Homeyard has no folders of this machine. Add them to its container's volumes"}
+      end
     else
       :ok
     end
@@ -242,6 +279,23 @@ defmodule Homeyard.Folders do
       if usable?(real, roots),
         do: {:ok, real},
         else: {:error, "Pick a folder inside #{real}, not all of it"}
+    end
+  end
+
+  @doc """
+  Checks a folder that an app already had, and returns its real path. Its place may
+  have been removed since.
+  """
+  @spec validate_kept(Path.t()) :: {:ok, Path.t()} | {:error, String.t()}
+  def validate_kept(path) do
+    with {:error, _message} = error <- validate(path) do
+      with {:ok, real} <- existing(path),
+           :ok <- validate_place(real),
+           false <- home?(real) or has_data_dir?(real) do
+        {:ok, real}
+      else
+        _ -> error
+      end
     end
   end
 
