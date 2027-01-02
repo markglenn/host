@@ -10,7 +10,7 @@ Turn the name of an app into a folder in `apps/` of the catalog that installs wi
 
 What is merged here is offered to everyone who uses Homeyard, on servers with their only copy of their photos and documents. So a definition is only done once it ran, kept its data, and was looked at in a browser. When something couldn't be tested, say so instead of assuming it.
 
-The catalog is another repository, [homeyard-catalog](https://github.com/homeyardapp/homeyard-catalog), next to this one in `../homeyard-catalog`. If it isn't there, ask the user where it is, or whether to clone it, and set `HOMEYARD_CATALOG` to its path for the scripts. Everything you write goes there: below, `apps/` and `check.py` are those of the catalog. Don't edit `priv/catalog` here, as that is only a copy.
+The catalog is another repository, [homeyard-catalog](https://github.com/homeyardapp/homeyard-catalog), next to this one in `../homeyard-catalog`. If it isn't there, ask the user where it is, or whether to clone it, and set `HOMEYARD_CATALOG` to its path for the scripts. Everything you write goes there: below, `apps/` and `check.py` are those of the catalog.
 
 Before you start, look at its `git status` and get the newest `main`, but leave changes of the user alone.
 

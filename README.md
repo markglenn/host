@@ -103,7 +103,7 @@ To start Homeyard:
 
 Homeyard is then at [`localhost:5000`](http://localhost:5000).
 
-To release a version, run `mix homeyard.catalog` to include the current apps, change the version in `mix.exs`, and push a tag with the same version, such as `v0.1.0`. GitHub then tests, builds and publishes it. To install a build of your own, run `MIX_ENV=prod mix do assets.deploy + release` and give the `.tar.gz` file in `_build/prod` to `install.sh`.
+To release a version, change the version in `mix.exs`, and push a tag with the same version, such as `v0.1.0`. GitHub then tests, builds and publishes it. To install a build of your own, run `MIX_ENV=prod mix do assets.deploy + release` and give the `.tar.gz` file in `_build/prod` to `install.sh`.
 
 ## Database
 
@@ -153,11 +153,9 @@ The weather comes from [Open-Meteo](https://open-meteo.com), which is free for n
 
 ## App store
 
-The apps in the store are in the [homeyard-catalog](https://github.com/homeyardapp/homeyard-catalog) repository, which says how to add one. Homeyard checks it once a day, and when you choose *Check for updates* at the bottom of the store. Apps can therefore change without a new version of Homeyard. Homeyard keeps the last download for when there is no connection. To work on an app, start Homeyard with `CATALOG_PATH` set to your copy of that repository.
+The apps in the store are in the [homeyard-catalog](https://github.com/homeyardapp/homeyard-catalog) repository, which says how to add one. Homeyard downloads it when it starts for the first time, so the store needs internet then. After that, it looks for changes once a day, and when you choose *Check for updates* at the bottom of the store. Apps can therefore change without a new version of Homeyard. Homeyard keeps the last download for when there is no connection. To work on an app, start Homeyard with `CATALOG_PATH` set to your copy of that repository.
 
 With Claude Code, `/add-app paperless-ngx` makes the definition of an app, or updates it, in a copy of that repository in `../homeyard-catalog`. It looks up the official Compose file, tries the app with Docker, and takes screenshots. Look at the result before you merge it.
-
-`priv/catalog` is the copy that a release comes with. Homeyard uses it until the first download, and again after an update of Homeyard until the next download. Don't change it by hand, as `mix homeyard.catalog` replaces it with the current catalog.
 
 When an app is installed, its page asks for the variables in its Compose file. You can change them there later too. Homeyard then restarts the app, and goes back to the old values if a container stops within a few seconds. Your choices stay when you update the app, and when you install it again with the data that you kept. The page also lists the variables that Homeyard manages, and why.
 

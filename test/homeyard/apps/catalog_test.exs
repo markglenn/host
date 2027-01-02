@@ -72,11 +72,10 @@ defmodule Homeyard.Apps.CatalogTest do
     %{answer: answer, files: files, url: serve(answer)}
   end
 
-  test "uses the copy of the release until there is a download", %{tmp_dir: dir} = context do
-    assert "gitea" in ids(start(nil, dir))
-
+  test "is downloaded when Homeyard starts for the first time", %{tmp_dir: dir} = context do
     server = start(context.url, dir)
     wait_for(server, ["one"])
+    assert Catalog.status(server) == :ready
     assert_receive {:asked, []}
 
     # It is still there after a restart, and isn't asked for again so soon
@@ -148,10 +147,53 @@ defmodule Homeyard.Apps.CatalogTest do
     end
   end
 
-  test "isn't used after Homeyard was updated", %{tmp_dir: dir, url: url} do
+  test "is downloaded again after Homeyard was updated", %{tmp_dir: dir, url: url} do
     server = start(url, dir, homeyard: "0.1.0")
     wait_for(server, ["one"])
-    assert "gitea" in ids(start(nil, dir, homeyard: "0.2.0"))
+    assert_receive {:asked, []}
+
+    # The last one is used in the meantime
+    assert ids(start(nil, dir, homeyard: "0.2.0")) == ["one"]
+
+    # All of it, even if it hasn't changed
+    start(url, dir, homeyard: "0.2.0")
+    assert_receive {:asked, []}
+  end
+
+  test "says when there is none yet, and tries again soon", %{tmp_dir: dir} = context do
+    Agent.update(context.answer, fn _ -> {500, "", "x"} end)
+
+    capture_log(fn ->
+      server = start(context.url, dir)
+      assert Catalog.status(server) in [:downloading, :failed]
+      assert {:error, _} = Catalog.refresh(server)
+      assert Catalog.status(server) == :failed
+      assert ids(server) == []
+      assert Process.read_timer(:sys.get_state(server).timer) <= :timer.minutes(1)
+
+      Agent.update(context.answer, fn _ -> {200, archive(context.files, dir), ~s("1")} end)
+      assert Catalog.refresh(server) == {:ok, :changed}
+      assert Catalog.status(server) == :ready
+    end)
+  end
+
+  @tag :online
+  test "on GitHub only has apps that this version can read", %{tmp_dir: dir} do
+    assert {:ok, files, _etag} =
+             Catalog.download(
+               "https://codeload.github.com/homeyardapp/homeyard-catalog/tar.gz/refs/heads/main"
+             )
+
+    Catalog.write!(files, dir)
+    ids = for name <- Map.keys(files), Path.basename(name) == "app.yml", do: Path.dirname(name)
+    assert ids != []
+
+    for id <- ids do
+      assert {:ok, %App{} = app} = App.read(Path.join(dir, id))
+      assert is_map_key(files, id <> "/docker-compose.yml")
+      assert app.screenshots != []
+      for %{file: file} <- app.screenshots, do: assert(is_map_key(files, "#{id}/#{file}"))
+    end
   end
 
   test "keeps the files of the one before", %{tmp_dir: dir, answer: answer} = context do

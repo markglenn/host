@@ -87,6 +87,13 @@ defmodule HomeyardWeb.StoreLiveTest do
     Application.put_env(:homeyard, Apps, Keyword.delete(config, :catalog_dir))
     view |> element("#refresh button", "Check for updates") |> render_click()
     assert render_async(view) =~ "be downloaded"
+
+    # And nothing was downloaded before
+    {:ok, view, _html} = live(conn, ~p"/store")
+    assert has_element?(view, "#catalog-status", "couldn't download")
+    view |> element("#catalog-status button", "Try again") |> render_click()
+    render_async(view)
+    assert has_element?(view, "#catalog-status button", "Try again")
   end
 
   test "shows where apps are from", %{conn: conn} do

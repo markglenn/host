@@ -4,10 +4,8 @@ defmodule Homeyard.Apps.Catalog do
 
   They are in [a repository of their own](https://github.com/homeyardapp/homeyard-catalog),
   so an app can be added or updated without a new version of Homeyard. GitHub makes an
-  archive of it, which is downloaded daily when it has changed.
-
-  A release of Homeyard comes with a copy in `priv/catalog`. That is used until there is
-  a download, and again after Homeyard itself was updated, as it can then be the newer one.
+  archive of it, which is downloaded when Homeyard starts for the first time, and then
+  daily when it has changed. There are no apps until the first download is done.
 
   Each download is a folder in `.catalog`, next to the installed apps. The one before
   it is kept, as its files can still be in use. `current.json` says which one it is.
@@ -25,6 +23,8 @@ defmodule Homeyard.Apps.Catalog do
 
   @refresh_after :timer.hours(24)
   @retry_after :timer.hours(1)
+  # There is nothing to use in the meantime
+  @retry_first_after :timer.minutes(1)
 
   # What is unpacked is kept in memory
   @max_download 100_000_000
@@ -52,6 +52,16 @@ defmodule Homeyard.Apps.Catalog do
   end
 
   @doc """
+  Whether there are apps, or why there are none yet.
+  """
+  @spec status(GenServer.server()) :: :ready | :downloading | :failed
+  def status(server \\ __MODULE__) do
+    if is_binary(config()[:catalog_dir]) and server == __MODULE__,
+      do: :ready,
+      else: GenServer.call(server, :status)
+  end
+
+  @doc """
   Downloads the catalog now if it has changed, instead of once a day. Waits until
   that is done.
   """
@@ -75,6 +85,7 @@ defmodule Homeyard.Apps.Catalog do
       etag: nil,
       folder: nil,
       apps: [],
+      failed?: false,
       task: nil,
       timer: nil,
       waiting: []
@@ -88,15 +99,17 @@ defmodule Homeyard.Apps.Catalog do
     with {:ok, json} <- File.read(Path.join(state.path, @current)),
          {:ok, %{"folder" => folder, "homeyard" => homeyard, "etag" => etag}} <-
            Jason.decode(json),
-         true <- homeyard == state.homeyard and folder == Path.basename(folder),
+         true <- folder == Path.basename(folder),
          [_ | _] = apps <- read(Path.join(state.path, folder)) do
+      # Another version of Homeyard can use other files of it, so it is downloaded again
+      etag = if homeyard == state.homeyard, do: etag
       %{state | apps: apps, folder: folder, etag: etag}
     else
-      _ -> %{state | apps: read(Application.app_dir(:homeyard, "priv/catalog"))}
+      _ -> state
     end
   end
 
-  defp first_refresh(%{folder: nil}), do: 0
+  defp first_refresh(%{etag: nil}), do: 0
 
   defp first_refresh(state) do
     checked = File.stat!(Path.join(state.path, @current), time: :posix).mtime
@@ -105,6 +118,17 @@ defmodule Homeyard.Apps.Catalog do
 
   @impl true
   def handle_call(:list, _from, state), do: {:reply, state.apps, state}
+
+  def handle_call(:status, _from, state) do
+    status =
+      cond do
+        state.folder -> :ready
+        state.url == nil or (state.failed? and state.task == nil) -> :failed
+        true -> :downloading
+      end
+
+    {:reply, status, state}
+  end
 
   def handle_call(:refresh, _from, %{url: nil} = state),
     do: {:reply, {:error, "there is no address to download it from"}, state}
@@ -151,8 +175,11 @@ defmodule Homeyard.Apps.Catalog do
     do: {:noreply, state |> schedule(@refresh_after) |> answer({:ok, :unchanged})}
 
   defp refreshed({:error, reason}, state) do
-    Logger.warning("Failed to refresh the catalog, so the last one is used: #{inspect(reason)}")
-    {:noreply, state |> schedule(@retry_after) |> answer({:error, reason})}
+    Logger.warning("Failed to download the catalog: #{inspect(reason)}")
+    retry = if state.folder, do: @retry_after, else: @retry_first_after
+    state = %{state | failed?: true} |> schedule(retry) |> answer({:error, reason})
+    # The store says that there are no apps
+    if state.folder, do: {:noreply, state}, else: {:noreply, state, {:continue, :broadcast}}
   end
 
   @impl true

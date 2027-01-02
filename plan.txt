@@ -27,8 +27,7 @@ Apps from the store
    - Popular ones with several containers, such as Immich, Nextcloud and
      Paperless-ngx
    - Offer the widget of an app on its page, once it is installed
-   - Made for Homeyard, from a repository of their own that is downloaded daily, with
-     a copy in each release
+   - Made for Homeyard, from a repository of their own that is downloaded daily
    - Those of LinuxServer.io
 
 Graphics cards for apps
@@ -143,7 +142,6 @@ LAST
    - Back up on a schedule, and to another disk or machine
 
 8. Release (v0.1.0)
-   - Run mix homeyard.catalog, to include the current apps
    - Try the image on a NAS, such as Synology, Unraid or TrueNAS
    - Offer their usual folders by themselves, such as /volume1. For now they
      can be added in the settings

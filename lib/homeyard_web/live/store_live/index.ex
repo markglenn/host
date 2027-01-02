@@ -266,6 +266,7 @@ defmodule HomeyardWeb.StoreLive.Index do
 
     assign(socket,
       apps: apps,
+      catalog: Catalog.status(),
       installed: Map.new(installed, &{&1.id, &1}),
       updates: Apps.list_updates(),
       image_updates: ImageUpdates.list()
@@ -530,7 +531,30 @@ defmodule HomeyardWeb.StoreLive.Index do
           </p>
           <.link navigate={~p"/store/adopt"} class={button_class("secondary")}>Adopt apps</.link>
         </section>
-        <p :if={@visible == []} class="mt-5 text-soft">No apps found.</p>
+        <section
+          :if={@catalog != :ready}
+          id="catalog-status"
+          role="status"
+          class="card mt-5 flex flex-wrap items-center gap-x-5 gap-y-3 px-5 py-4"
+        >
+          <p :if={@catalog == :downloading or @refresh == :busy}>Downloading the app catalog…</p>
+          <p
+            :if={@catalog == :failed and @refresh != :busy}
+            class="min-w-0 flex-[1_1_300px] text-warn"
+          >
+            Homeyard couldn't download the app catalog. Check that this server has internet. Homeyard
+            tries again every minute.
+          </p>
+          <.button
+            :if={@catalog == :failed and @refresh != :busy}
+            type="button"
+            variant="secondary"
+            phx-click="refresh-catalog"
+          >
+            Try again
+          </.button>
+        </section>
+        <p :if={@visible == [] and @catalog == :ready} class="mt-5 text-soft">No apps found.</p>
         <div class="mt-5 grid grid-cols-[repeat(auto-fill,minmax(min(340px,100%),1fr))] gap-4">
           <.link
             :for={app <- @visible}

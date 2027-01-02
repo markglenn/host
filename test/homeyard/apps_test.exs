@@ -580,7 +580,7 @@ defmodule Homeyard.AppsTest do
     end
 
     test "leave out those that something else depends on" do
-      {:ok, app} = App.read(Application.app_dir(:homeyard, "priv/catalog/miniflux"))
+      {:ok, app} = App.read(Path.expand("../support/miniflux", __DIR__))
       entries = Homeyard.Apps.Environment.list(app)
 
       {managed, chosen} = Enum.split_with(entries, & &1.managed)
@@ -618,18 +618,5 @@ defmodule Homeyard.AppsTest do
   test "refuses ids that aren't in the catalog" do
     assert {:error, :not_found} = Apps.install("../working")
     assert {:error, :not_found} = Apps.uninstall("working")
-  end
-
-  test "every app in the real catalog is valid" do
-    paths = Path.wildcard(Application.app_dir(:homeyard, "priv/catalog/*"))
-    assert paths != []
-
-    for path <- paths do
-      assert {:ok, %App{}} = App.read(path)
-      assert File.exists?(Path.join(path, "docker-compose.yml"))
-      {:ok, app} = App.read(path)
-      assert app.screenshots != []
-      for %{file: file} <- app.screenshots, do: assert(File.exists?(Path.join(path, file)))
-    end
   end
 end

@@ -34,7 +34,8 @@ jobs:
       - run: mix deps.get --check-locked
       - run: mix format --check-formatted
       - run: mix compile --warnings-as-errors
-      - run: mix test --warnings-as-errors
+      # Also checks that this version can read the apps in the catalog on GitHub
+      - run: mix test --warnings-as-errors --include online
 
   # Built on an older system, as a release only runs on the same or a newer one
   release:
