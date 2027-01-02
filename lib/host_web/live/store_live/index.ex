@@ -461,7 +461,7 @@ defmodule HostWeb.StoreLive.Index do
             id="store-filter"
             phx-change="filter"
             phx-submit="filter"
-            class="flex flex-1 flex-wrap justify-end gap-3"
+            class="grid w-full grid-cols-2 gap-3 sm:grid-cols-[1fr_1fr_auto] lg:flex lg:w-auto lg:flex-1 lg:justify-end"
           >
             <input
               type="search"
@@ -471,23 +471,26 @@ defmodule HostWeb.StoreLive.Index do
               placeholder="Search all apps"
               aria-label="Search all apps"
               autocomplete="off"
-              class="min-h-[44px] min-w-0 flex-[0_1_280px] rounded-xl border-ink/30 bg-ink/10 text-ink placeholder:text-soft"
+              class="col-span-full min-h-[44px] min-w-0 rounded-xl border-ink/30 bg-ink/10 text-ink placeholder:text-soft lg:flex-[0_1_280px]"
             />
             <select
               name="category"
               aria-label="Category"
-              class="min-h-[44px] rounded-xl border-ink/30 bg-field text-ink"
+              class="min-h-[44px] min-w-0 rounded-xl border-ink/30 bg-field text-ink"
             >
               {Phoenix.HTML.Form.options_for_select(category_options(@apps), @category)}
             </select>
             <select
               name="source"
               aria-label="Source"
-              class="min-h-[44px] rounded-xl border-ink/30 bg-field text-ink"
+              class="min-h-[44px] min-w-0 rounded-xl border-ink/30 bg-field text-ink"
             >
               {Phoenix.HTML.Form.options_for_select(source_options(), @source)}
             </select>
-            <.link navigate={~p"/store/new"} class={button_class("secondary")}>
+            <.link
+              navigate={~p"/store/new"}
+              class={[button_class("secondary"), "col-span-full sm:col-span-1"]}
+            >
               Add from a Compose file
             </.link>
           </form>
