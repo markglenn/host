@@ -102,54 +102,99 @@ Login
 
 NEXT
 
-1. HTTPS for the apps
+1. Fix the Open link
+   - Apps listen only on the server by default, but the link uses the host in the
+     browser. From another machine it leads to a page that doesn't load
+   - Don't offer Open for an address that this device can't reach. Say why, with a
+     button to allow access from the home network
+   - Ask about the apps too, when someone opens Homeyard to their network
+
+2. A standard folder for files
+   - Ask once where files should live, and make Photos, Movies, Shows, Music and
+     Documents there. install.sh already makes /srv/homeyard
+   - Fill in the folders of an app when installing it. They can still be changed
+   - Offer FileBrowser Quantum for these files. Leave out the storage that Immich
+     and Nextcloud manage themselves, or make it read-only there
+
+3. Guide the first visit
+   - After the password, ask who can open Homeyard and its apps, where files should
+     live, and what to do with it
+   - Offer apps together: Immich for photos, FileBrowser Quantum and Jellyfin for
+     files and media, Ollama and Open WebUI for AI. The last two aren't in the
+     catalog yet
+   - Check the memory, disk space and graphics card before offering them
+   - Make "Create your account now" the next step after installing an app that
+     makes its first visitor the administrator, such as Jellyfin
+
+4. Release (v0.1.0)
+   - Try the image on a NAS, such as Synology, Unraid or TrueNAS
+   - Offer their usual folders by themselves, such as /volume1. For now they
+     can be added in the settings
+   - Publish it for amd64 and arm64, so that install.sh can download it. End with an
+     address that works
+   - Remove "There is no release yet" from the README
+   - Make the image on GitHub public, and tag v0.1.0
+   - The test: someone who has never used Docker opens Immich on their phone within
+     10 minutes, without the README
+
+5. HTTPS for the apps
    - A name for each app, such as immich.homeyard.example.com, through the same Caddy.
      The certificate is already for those too
    - Tell apps their address, for those that need it, such as Nextcloud
 
-2. App stores of others
-   - Added by link. They can be like homeyard-catalog, which is only the default one
-
 
 LATER
 
-3. Turn a container without Compose into a Compose app
+6. More backups
+   - Homeyard keeps backups, as updates and edits can't bring data back without them
+   - Back up on a schedule, and to another disk or machine
+   - Choose where backups are stored, and how many to keep
+   - Include connected folders, or ask about each one. Until then, say on the home
+     screen that photos in them aren't backed up
+   - Backups of adopted apps, also before they are changed. Restoring has to
+     leave files that others changed alone
+
+7. Stricter checks after an update
+   - Wait for the health check or the page of the app, and not only for a container
+     that stops within a few seconds
+
+8. Connect apps to each other
+   - An app in the catalog says what it provides and what it can use, such as Ollama
+     for Open WebUI and Karakeep
+   - Installing one offers the other, and fills in the connection
+
+9. Small fixes to the interface
+   - Plain labels when installing an app, with variables and paths of the container
+     under "Advanced"
+   - A menu on the tiles of the home screen, with restart, logs, update and settings
+   - A web app manifest, to put Homeyard on the home screen of a phone
+   - Text of the store shows through the dock
+   - Keep a copy of the logos, so they work offline
+   - Icons that differ for apps without a logo, as Memos and Miniflux are both a
+     green "M"
+
+10. App stores of others
+   - Added by link. They can be like homeyard-catalog, which is only the default one
+
+11. Turn a container without Compose into a Compose app
    - Write a Compose file from its settings, to check before anything changes
    - Its ports and other settings can then be changed, as Docker can't do that
      for a container that exists
    - Warn about data that is in the container and not in a volume
    - Keep the old container until the new one runs
 
-4. Usage history
+12. Usage history
    - Store CPU and memory use, for the machine and for each app
    - Graphs over a day, a week and a month
    - Delete old measurements, so the database stays small
 
-5. Several users
+13. Several users
    - Separate accounts, and which apps each of them can use
    - Only worth it together with permissions, as access to Homeyard is access to
      the whole server
 
-6. Upkeep
+14. Upkeep
    - Move to Phoenix 1.8, Gettext 1.0 and the latest LiveDashboard
-
-
-LAST
-
-7. More backups, if they stay at all
-   - Decide first whether Homeyard keeps backups, or leaves them to other tools.
-     Updates and edits can't bring data back without them
-   - Backups of adopted apps, also before they are changed. Restoring has to
-     leave files that others changed alone
-   - Choose where backups are stored, and how many to keep
-   - Back up on a schedule, and to another disk or machine
-
-8. Release (v0.1.0)
-   - Try the image on a NAS, such as Synology, Unraid or TrueNAS
-   - Offer their usual folders by themselves, such as /volume1. For now they
-     can be added in the settings
-   - Remove "There is no release yet" from the README
-   - Make the image on GitHub public, and tag v0.1.0
 
 
 SOMEDAY
@@ -174,7 +219,7 @@ Apps
 
 Monitoring
    - Alerts by email
-   - Predict when the disk is full (see 4)
+   - Predict when the disk is full (see 12)
    - Search the logs of all apps
    - A timeline of what changed, and when
 
