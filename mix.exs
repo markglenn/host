@@ -1,16 +1,16 @@
-defmodule Host.MixProject do
+defmodule Homeyard.MixProject do
   use Mix.Project
 
   def project do
     [
-      app: :host,
+      app: :homeyard,
       version: "0.1.0",
       elixir: "~> 1.14",
       elixirc_paths: elixirc_paths(Mix.env()),
       start_permanent: Mix.env() == :prod,
       aliases: aliases(),
       deps: deps(),
-      releases: [host: [include_executables_for: [:unix], steps: [:assemble, :tar]]]
+      releases: [homeyard: [include_executables_for: [:unix], steps: [:assemble, :tar]]]
     ]
   end
 
@@ -19,7 +19,7 @@ defmodule Host.MixProject do
   # Type `mix help compile.app` for more information.
   def application do
     [
-      mod: {Host.Application, []},
+      mod: {Homeyard.Application, []},
       extra_applications: [:logger, :runtime_tools] ++ os_applications(:os.type())
     ]
   end
@@ -89,10 +89,10 @@ defmodule Host.MixProject do
       "ecto.reset": ["ecto.drop", "ecto.setup"],
       test: ["ecto.create --quiet", "ecto.migrate --quiet", "test"],
       "assets.setup": ["tailwind.install --if-missing", "esbuild.install --if-missing"],
-      "assets.build": ["tailwind host", "esbuild host"],
+      "assets.build": ["tailwind homeyard", "esbuild homeyard"],
       "assets.deploy": [
-        "tailwind host --minify",
-        "esbuild host --minify",
+        "tailwind homeyard --minify",
+        "esbuild homeyard --minify",
         "phx.digest"
       ]
     ]

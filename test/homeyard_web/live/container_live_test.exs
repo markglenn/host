@@ -1,0 +1,511 @@
+defmodule HomeyardWeb.ContainerLiveTest do
+  # Not async, as the Docker socket is replaced for the whole app
+  use HomeyardWeb.ConnCase
+
+  import Phoenix.LiveViewTest
+  import Homeyard.ContainersFixtures
+
+  alias Homeyard.FakeDocker
+
+  defp start_docker(_) do
+    web = listed_container()
+
+    database =
+      listed_container(%{
+        "Id" => "def",
+        "Names" => ["/database"],
+        "State" => "exited",
+        "Status" => "Exited (0) 2 hours ago",
+        "Image" => "postgres:18",
+        "Ports" => []
+      })
+
+    FakeDocker.start(fn
+      "GET", "/containers/json" <> _ -> {200, [web, database]}
+      "GET", "/containers/abc/json" -> {200, inspected_container()}
+      "GET", "/containers/abc/stats" <> _ -> {404, %{"message" => "No stats"}}
+      "POST", _ -> {204, nil}
+    end)
+  end
+
+  describe "Index" do
+    setup [:start_docker]
+
+    test "lists all containers", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/manage")
+
+      assert view |> element("#container-abc") |> render() =~ "nginx:latest"
+      assert view |> element("#container-abc") |> render() =~ "8080"
+      assert has_element?(view, "#container-def", "database")
+    end
+
+    test "filters containers", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/manage")
+
+      view |> element("button", "Not running") |> render_click()
+
+      refute has_element?(view, "#container-abc")
+      assert has_element?(view, "#container-def")
+    end
+
+    test "stops and starts containers", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/manage")
+
+      view |> element("#container-abc button", "Stop") |> render_click()
+      assert_receive {:docker, "POST", "/containers/abc/stop" <> _}, 2_000
+
+      view |> element("#container-def button", "Start") |> render_click()
+      assert_receive {:docker, "POST", "/containers/def/start"}, 2_000
+    end
+
+    test "updates the status", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/manage")
+
+      send(view.pid, {:container_status_update, {"abc", :exited}})
+
+      assert has_element?(view, "#container-abc button", "Start")
+    end
+  end
+
+  describe "Compose projects" do
+    setup do
+      dir = Application.fetch_env!(:homeyard, Homeyard.Apps)[:data_dir]
+      File.rm_rf!(dir)
+      on_exit(fn -> File.rm_rf!(dir) end)
+
+      container = fn id, name, project, service, more ->
+        labels = %{
+          "com.docker.compose.project" => project,
+          "com.docker.compose.service" => service
+        }
+
+        %{"Id" => id, "Names" => ["/" <> name], "Labels" => labels}
+        |> Map.merge(more)
+        |> listed_container()
+      end
+
+      failed = %{"State" => "exited", "Status" => "Exited (1) 2 hours ago", "Ports" => []}
+
+      containers = [
+        container.("web", "shop-web-1", "shop", "web", %{}),
+        container.("db", "a-database", "shop", "db", failed),
+        container.("blog", "blog-app-1", "blog", "app", %{}),
+        listed_container(%{"Id" => "alone", "Names" => ["/alone"], "Labels" => %{}})
+      ]
+
+      FakeDocker.start(fn
+        "GET", "/containers/json" <> _ -> {200, containers}
+        _, _ -> {404, %{"message" => "Not found"}}
+      end)
+
+      %{dir: dir}
+    end
+
+    defp row_ids(view) do
+      ~r/<tr[^>]* id="([^"]+)"/
+      |> Regex.scan(view |> element("#containers") |> render(), capture: :all_but_first)
+      |> List.flatten()
+    end
+
+    test "are grouped when they have more than one container", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/manage")
+
+      assert row_ids(view) ==
+               ~w(container-alone container-blog project-shop container-db container-web)
+
+      assert has_element?(view, "#project-shop", "1 of 2 running")
+      assert has_element?(view, "#project-shop", "1 needs attention")
+      assert view |> element("#container-db th") |> render() =~ ~r/>\s*db\s*</
+      assert has_element?(view, "#container-blog", "blog-app-1")
+      refute has_element?(view, "#selected")
+    end
+
+    test "can be switched between", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/manage/web")
+      assert has_element?(view, ~s(#siblings a[aria-current="page"]), "web")
+      view |> element("#siblings a", "db") |> render_click()
+      assert_patch(view, ~p"/manage/db")
+      assert has_element?(view, "h1", "a-database")
+      assert has_element?(view, "#selected button", "Start")
+    end
+
+    test "can be collapsed", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/manage")
+
+      view |> element("#project-shop button[aria-expanded]") |> render_click()
+      assert has_element?(view, ~s(#project-shop [aria-expanded="false"]), "1 needs attention")
+      assert row_ids(view) == ~w(container-alone container-blog project-shop)
+
+      view |> element("#project-shop button[aria-expanded]") |> render_click()
+      assert has_element?(view, "#container-web")
+    end
+
+    test "stay together when they are filtered", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/manage")
+
+      view |> element("button", "Not running") |> render_click()
+      assert row_ids(view) == ~w(project-shop container-db)
+      assert has_element?(view, "#project-shop", "1 of 2 running")
+    end
+
+    test "have the name of the app that Homeyard manages", %{conn: conn, dir: dir} do
+      adopted = %{project: "shop", dir: "/srv", files: ["/srv/compose.yml"], env_files: []}
+      put_app(dir, "my-shop", %{name: "My Shop", source: "adopted", adopted: adopted})
+
+      {:ok, view, _html} = live(conn, ~p"/manage")
+      assert has_element?(view, "#project-shop button", "My Shop")
+    end
+
+    # A Compose that waits for a file, and fails when that has text
+    defp start_compose(dir) do
+      File.mkdir_p!(dir)
+      script = Path.join(dir, "compose.sh")
+
+      File.write!(script, """
+      #!/bin/sh
+      echo "$PWD $*" >> #{dir}/calls
+      while [ ! -e #{dir}/done ]; do sleep 0.02; done
+      cat #{dir}/done
+      [ ! -s #{dir}/done ]
+      """)
+
+      File.chmod!(script, 0o755)
+      config = Application.fetch_env!(:homeyard, Homeyard.Apps)
+      Application.put_env(:homeyard, Homeyard.Apps, Keyword.put(config, :compose, [script]))
+      on_exit(fn -> Application.put_env(:homeyard, Homeyard.Apps, config) end)
+      Homeyard.Apps.subscribe()
+    end
+
+    test "are stopped as a whole", %{conn: conn, dir: dir} do
+      start_compose(dir)
+      {:ok, view, _html} = live(conn, ~p"/manage")
+      refute has_element?(view, "#project-shop button", "Start")
+
+      view |> element("#project-shop button", "Stop") |> render_click()
+      assert_receive {:app_progress, "project:shop", _}
+      assert has_element?(view, "#project-shop button[disabled]", "Stopping…")
+
+      # Another page also shows it
+      {:ok, other, _html} = live(conn, ~p"/manage")
+      assert has_element?(other, "#project-shop button[disabled]", "Stopping…")
+
+      File.write!(Path.join(dir, "done"), "")
+      assert_receive {:app_finished, "project:shop", :stop, :ok}, 5_000
+      assert has_element?(view, "#project-shop button:not([disabled])", "Stop")
+      refute has_element?(view, "#project-shop [role=alert]")
+
+      assert File.read!(Path.join(dir, "calls")) ==
+               "/ --progress json --project-name shop stop\n"
+    end
+
+    test "say why they can't be started", %{conn: conn, dir: dir} do
+      start_compose(dir)
+      adopted = %{project: "shop", dir: "/srv", files: ["/srv/compose.yml"], env_files: []}
+      put_app(dir, "my-shop", %{name: "My Shop", source: "adopted", adopted: adopted})
+      {:ok, view, _html} = live(conn, ~p"/manage")
+
+      for id <- ["web", "db"], do: send(view.pid, {:container_status_update, {id, :exited}})
+      File.write!(Path.join(dir, "done"), "the database is unhealthy\n")
+      view |> element("#project-shop button", "Start") |> render_click()
+      assert_receive {:app_finished, "my-shop", :start, {:error, _}}, 5_000
+      assert has_element?(view, "#project-shop [role=alert]", "the database is unhealthy")
+    end
+
+    test "can't be changed while something else is done with them", %{conn: conn, dir: dir} do
+      start_compose(dir)
+      {:ok, view, _html} = live(conn, ~p"/manage")
+      :ok = Homeyard.Apps.change_project(:stop, "shop")
+      assert {:error, "Something" <> _} = Homeyard.Apps.change_project(:start, "shop")
+      assert_receive {:app_progress, "project:shop", _}
+      assert has_element?(view, "#project-shop button[disabled]")
+      File.write!(Path.join(dir, "done"), "")
+      assert_receive {:app_finished, "project:shop", :stop, :ok}, 5_000
+    end
+  end
+
+  describe "Configure" do
+    setup do
+      dir = Application.fetch_env!(:homeyard, Homeyard.Apps)[:data_dir]
+      File.rm_rf!(dir)
+      on_exit(fn -> File.rm_rf!(dir) end)
+      %{dir: dir}
+    end
+
+    defp start_project(labels) do
+      container = listed_container(%{"Labels" => labels})
+
+      FakeDocker.start(fn
+        "GET", "/containers/json" <> _ -> {200, [container]}
+        _, _ -> {404, %{"message" => "Not found"}}
+      end)
+    end
+
+    defp put_app(dir, id, manifest) do
+      File.mkdir_p!(Path.join(dir, id))
+
+      manifest =
+        Map.merge(%{id: id, name: "Shop", version: "1", tagline: "Sells", port: 8080}, manifest)
+
+      File.write!(Path.join([dir, id, "app.yml"]), Jason.encode!(manifest))
+    end
+
+    test "leads to the settings of an app", %{conn: conn, dir: dir} do
+      put_app(dir, "shop", %{})
+
+      start_project(%{
+        "com.docker.compose.project" => "homeyard-shop",
+        "com.docker.compose.service" => "web"
+      })
+
+      {:ok, view, _html} = live(conn, ~p"/manage/abc")
+      view |> element("button", "Configure") |> render_click()
+      assert has_element?(view, "#configure #port-input")
+
+      put_app(dir, "shop", %{source: "compose"})
+      {:ok, view, _html} = live(conn, ~p"/manage/abc")
+      view |> element("button", "Configure") |> render_click()
+      assert has_element?(view, ~s(#configure a[href="/store/shop/edit"]))
+
+      adopted = %{
+        project: "homeyard-shop",
+        dir: "/srv",
+        files: ["/srv/compose.yml"],
+        env_files: []
+      }
+
+      put_app(dir, "shop", %{source: "adopted", adopted: adopted})
+      {:ok, view, _html} = live(conn, ~p"/manage/abc")
+      view |> element("button", "Configure") |> render_click()
+      assert has_element?(view, ~s(#configure a[href="/store/shop/files"]))
+    end
+
+    test "changes the port of an app, and shows how that goes", %{conn: conn} do
+      Homeyard.Apps.subscribe()
+      :ok = Homeyard.Apps.install("working", %{}, "41070", %{})
+      assert_receive {:app_finished, "working", :install, :ok}, 5_000
+
+      labels = %{
+        "com.docker.compose.project" => "homeyard-working",
+        "com.docker.compose.service" => "web"
+      }
+
+      {:ok, there?} = Agent.start_link(fn -> true end)
+
+      FakeDocker.start(fn
+        "GET", "/containers/json" <> _ ->
+          {200,
+           if(Agent.get(there?, & &1), do: [listed_container(%{"Labels" => labels})], else: [])}
+
+        _, _ ->
+          {404, %{"message" => "Not found"}}
+      end)
+
+      {:ok, view, _html} = live(conn, ~p"/manage/abc?pane=configure")
+      assert has_element?(view, ~s(#port-input[value="41070"]))
+      refute has_element?(view, "#port-form button")
+
+      # What is filled in stays while the list is refreshed
+      view |> form("#port-form", %{port: "99999999"}) |> render_change()
+      send(view.pid, :containers_refresh)
+      assert has_element?(view, ~s(#port-input[value="99999999"]))
+      view |> form("#port-form", %{port: "99999999"}) |> render_submit()
+      assert has_element?(view, "main [role=alert]", "Something went wrong")
+
+      # Compose makes a new container, so there is none for a moment
+      Agent.update(there?, fn _ -> false end)
+      send(view.pid, {:app_progress, "working", %{step: :restarting, percent: nil}})
+      send(view.pid, :containers_refresh)
+      assert has_element?(view, "[role=status]", "Restarting")
+      refute has_element?(view, "#gone")
+
+      Agent.update(there?, fn _ -> true end)
+      send(view.pid, {:app_finished, "working", :port, :ok})
+      view |> form("#port-form", %{port: "41071"}) |> render_submit()
+      assert_receive {:app_finished, "working", :port, :ok}, 5_000
+      assert has_element?(view, ~s(#port-input[value="41071"]))
+      refute has_element?(view, "#port-form button")
+      refute has_element?(view, "main [role=alert]")
+
+      # The store leads here, in place of having the same settings
+      {:ok, view, _html} = live(conn, ~p"/store/working")
+      assert has_element?(view, ~s(#configure a[href="/manage/abc?pane=configure"]))
+      refute has_element?(view, "#port-form")
+    end
+
+    test "picks the folders of an app", %{conn: conn, dir: dir} do
+      [root] = Application.fetch_env!(:homeyard, Homeyard.Folders)[:roots]
+      File.mkdir_p!(Path.join(root, "Music"))
+      on_exit(fn -> File.rm_rf!(root) end)
+      put_app(dir, "shop", %{folders: [%{path: "/music"}, %{path: "/data", data: true}]})
+
+      start_project(%{
+        "com.docker.compose.project" => "homeyard-shop",
+        "com.docker.compose.service" => "web"
+      })
+
+      {:ok, view, _html} = live(conn, ~p"/manage/abc?pane=configure")
+      view |> element(~s(button[aria-label="Pick a folder for /music"])) |> render_click()
+      view |> element("#folder-picker button", root) |> render_click()
+      view |> element("#folder-picker button", "Music") |> render_click()
+      view |> element("#folder-picker button", "Use this folder") |> render_click()
+      refute has_element?(view, "#folder-picker")
+      assert has_element?(view, "#folders", Path.join(root, "Music"))
+      assert has_element?(view, "#folders button", "Save and restart")
+
+      send(view.pid, {:folder_picked, "/data", Path.join(root, "Music")})
+      assert has_element?(view, "#confirm-move", "Move the files of Shop")
+    end
+
+    test "shows updates of an app", %{conn: conn, dir: dir} do
+      labels = %{
+        "com.docker.compose.project" => "homeyard-working",
+        "com.docker.compose.service" => "web"
+      }
+
+      start_project(labels)
+      newest = Enum.find(Homeyard.Apps.list_catalog(), &(&1.id == "working")).version
+      put_app(dir, "working", %{name: "Working", version: newest})
+
+      {:ok, view, _html} = live(conn, ~p"/manage/abc")
+      {:ok, list, _html} = live(conn, ~p"/manage")
+      refute has_element?(list, "#containers", "Update available")
+      view |> element("#app-update button", "Check for updates") |> render_click()
+      assert render_async(view) =~ "Checked just now"
+      assert has_element?(view, "#app-update", "The store has no newer version")
+
+      put_app(dir, "working", %{name: "Working", version: "0.9"})
+      Homeyard.Apps.broadcast(:catalog_changed)
+      assert has_element?(list, "#container-abc", "Update available")
+      assert has_element?(view, "#app-update", "Version #{newest} is available")
+      assert has_element?(view, ~s(#app-update a[href="/store/working"]))
+      assert has_element?(view, "#app-update button", "Check for updates")
+    end
+
+    test "has no updates for containers that Homeyard doesn't manage", %{conn: conn} do
+      start_project(%{"com.docker.compose.project" => "theirs"})
+      {:ok, view, _html} = live(conn, ~p"/manage/abc")
+      refute has_element?(view, "#app-update")
+    end
+
+    test "is also there for a part of an app, such as its database", %{conn: conn, dir: dir} do
+      put_app(dir, "shop", %{})
+
+      start_project(%{
+        "com.docker.compose.project" => "homeyard-shop",
+        "com.docker.compose.service" => "db"
+      })
+
+      {:ok, view, _html} = live(conn, ~p"/manage/abc")
+      view |> element("button", "Configure") |> render_click()
+      assert has_element?(view, "#configure #port-input")
+    end
+
+    test "says what to do for other containers", %{conn: conn} do
+      start_project(%{"com.docker.compose.project" => "theirs"})
+      {:ok, view, _html} = live(conn, ~p"/manage/abc")
+      refute has_element?(view, "button", "Configure")
+      view |> element("button", "Details") |> render_click()
+      assert has_element?(view, ~s(a[href="/store/adopt"]), "adopt this app")
+    end
+
+    test "explains why a container without Compose has none", %{conn: conn} do
+      start_project(%{})
+      {:ok, view, _html} = live(conn, ~p"/manage/abc")
+      refute has_element?(view, "button", "Configure")
+      view |> element("button", "Details") |> render_click()
+      assert has_element?(view, "dd", "Docker can't change the ports")
+    end
+  end
+
+  describe "Show" do
+    setup [:start_docker]
+
+    test "displays the selected container", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/manage")
+      view |> element(~s(#container-abc a[href="/manage/abc"])) |> render_click()
+
+      assert_patch(view, ~p"/manage/abc")
+      assert has_element?(view, "h1", "web")
+      refute has_element?(view, "#containers")
+      # A container without others has nothing to switch to
+      refute has_element?(view, "#siblings")
+      assert has_element?(view, "dd", "8080 → 80/tcp")
+
+      view |> element("button", "Logs") |> render_click()
+      assert has_element?(view, ~s([data-type="logs"][data-container-id="abc"]))
+    end
+
+    test "goes back to the list as it was", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/manage")
+      view |> element("button", "Not running") |> render_click()
+      view |> element("#container-def a", "database") |> render_click()
+      view |> element("main a", "Manage") |> render_click()
+      assert_patch(view, ~p"/manage")
+      assert has_element?(view, "#container-def")
+      refute has_element?(view, "#container-abc")
+    end
+
+    test "opens an app from the list", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/manage")
+      assert has_element?(view, ~s(#container-abc a[target="_blank"][href*=":8080"]), "Open")
+      refute has_element?(view, ~s(#container-def a[target="_blank"]))
+    end
+
+    test "only has a terminal for containers that are running", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/manage/abc")
+      assert has_element?(view, ~s(#open-terminal[href="/terminal?container=abc"]))
+
+      {:ok, view, _html} = live(conn, ~p"/manage/def")
+      assert has_element?(view, "h1", "database")
+      refute has_element?(view, "#open-terminal")
+    end
+
+    test "has a link to the terminals that are open", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/manage")
+      refute has_element?(view, "#open-terminals")
+
+      # In place of a shell, as this Docker has none
+      {:ok, _} =
+        Registry.register(Homeyard.Terminals.Registry, "one", %{started_at: DateTime.utc_now()})
+
+      Homeyard.Terminals.broadcast_change()
+      assert has_element?(view, "#open-terminals", "1 terminal")
+    end
+
+    test "opens the logs in their own window", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/manage/abc/logs")
+      assert has_element?(view, ~s([data-type="logs"][data-container-id="abc"]))
+    end
+  end
+
+  test "follows a container that is replaced", %{conn: conn} do
+    labels = %{"com.docker.compose.project" => "shop", "com.docker.compose.service" => "web"}
+    {:ok, id} = Agent.start_link(fn -> "abc" end)
+
+    FakeDocker.start(fn
+      "GET", "/containers/json" <> _ ->
+        case Agent.get(id, & &1) do
+          nil -> {200, []}
+          id -> {200, [listed_container(%{"Id" => id, "Labels" => labels})]}
+        end
+
+      _, _ ->
+        {404, %{"message" => "Not found"}}
+    end)
+
+    {:ok, view, _html} = live(conn, ~p"/manage/abc")
+    Agent.update(id, fn _ -> nil end)
+    send(view.pid, :containers_refresh)
+    assert has_element?(view, "#gone")
+
+    Agent.update(id, fn _ -> "new" end)
+    send(view.pid, :containers_refresh)
+    assert_patch(view, ~p"/manage/new")
+    assert has_element?(view, "h1", "web")
+  end
+
+  test "says when Docker can't be reached", %{conn: conn} do
+    {:ok, view, _html} = live(conn, ~p"/manage")
+    assert has_element?(view, ~s([role="alert"]), "reach Docker")
+  end
+end

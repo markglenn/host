@@ -1,4 +1,4 @@
-defmodule Host.Repo.Migrations.CreateLogins do
+defmodule Homeyard.Repo.Migrations.CreateLogins do
   use Ecto.Migration
 
   def change do

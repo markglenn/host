@@ -1,4 +1,4 @@
-defmodule Host.ContainersFixtures do
+defmodule Homeyard.ContainersFixtures do
   @moduledoc """
   This module defines containers like Docker returns them.
   """

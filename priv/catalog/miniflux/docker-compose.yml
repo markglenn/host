@@ -14,7 +14,7 @@ services:
     ports:
       - "${APP_BIND}:${APP_PORT}:8080"
     labels:
-      host.name: Miniflux
+      homeyard.name: Miniflux
 
   database:
     image: postgres:18.7
@@ -30,8 +30,8 @@ services:
       interval: 5s
       start_period: 30s
     labels:
-      host.name: Miniflux database
-      host.helper: "true"
+      homeyard.name: Miniflux database
+      homeyard.helper: "true"
 
 volumes:
   database:

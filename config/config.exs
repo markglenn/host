@@ -7,19 +7,19 @@
 # General application configuration
 import Config
 
-config :host,
-  ecto_repos: [Host.Repo],
+config :homeyard,
+  ecto_repos: [Homeyard.Repo],
   generators: [timestamp_type: :utc_datetime]
 
 # Configures the endpoint
-config :host, HostWeb.Endpoint,
+config :homeyard, HomeyardWeb.Endpoint,
   url: [host: "localhost"],
   adapter: Bandit.PhoenixAdapter,
   render_errors: [
-    formats: [html: HostWeb.ErrorHTML, json: HostWeb.ErrorJSON],
+    formats: [html: HomeyardWeb.ErrorHTML, json: HomeyardWeb.ErrorJSON],
     layout: false
   ],
-  pubsub_server: Host.PubSub,
+  pubsub_server: Homeyard.PubSub,
   live_view: [signing_salt: "HrfgI6qs"]
 
 # Configures the mailer
@@ -29,12 +29,12 @@ config :host, HostWeb.Endpoint,
 #
 # For production it's recommended to configure a different adapter
 # at the `config/runtime.exs`.
-config :host, Host.Mailer, adapter: Swoosh.Adapters.Local
+config :homeyard, Homeyard.Mailer, adapter: Swoosh.Adapters.Local
 
 # Configure esbuild (the version is required)
 config :esbuild,
   version: "0.17.11",
-  host: [
+  homeyard: [
     args:
       ~w(js/app.ts --bundle --target=es2017 --outdir=../priv/static/assets --external:/fonts/* --external:/images/*),
     cd: Path.expand("../assets", __DIR__),
@@ -44,7 +44,7 @@ config :esbuild,
 # Configure tailwind (the version is required)
 config :tailwind,
   version: "3.4.0",
-  host: [
+  homeyard: [
     args: ~w(
       --config=tailwind.config.js
       --input=css/app.css
@@ -71,12 +71,12 @@ config :phoenix, :filter_parameters, [
   "text"
 ]
 
-config :tesla, :adapter, {Tesla.Adapter.Finch, name: Host.Finch}
+config :tesla, :adapter, {Tesla.Adapter.Finch, name: Homeyard.Finch}
 
 # The app store. Every environment sets the folder that apps are installed in.
 #
 # Apps are only reachable from this machine, unless `bind` is another address.
-config :host, Host.Apps,
+config :homeyard, Homeyard.Apps,
   docker: "docker",
   compose: ["docker", "compose"],
   bind: "127.0.0.1",

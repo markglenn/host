@@ -1,4 +1,4 @@
-defmodule Host.PasskeyDevice do
+defmodule Homeyard.PasskeyDevice do
   @moduledoc """
   A device that makes and uses passkeys, in place of a browser.
   """

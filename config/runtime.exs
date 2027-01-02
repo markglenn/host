@@ -12,17 +12,17 @@ import Config
 # If you use `mix release`, you need to explicitly enable the server
 # by passing the PHX_SERVER=true when you start it:
 #
-#     PHX_SERVER=true bin/host start
+#     PHX_SERVER=true bin/homeyard start
 #
 # Alternatively, you can use `mix phx.gen.release` to generate a `bin/server`
 # script that automatically sets the env var above.
 if System.get_env("PHX_SERVER") do
-  config :host, HostWeb.Endpoint, server: true
+  config :homeyard, HomeyardWeb.Endpoint, server: true
 end
 
 # A local copy of the catalog, to work on its apps
 if path = config_env() != :test && System.get_env("CATALOG_PATH") do
-  config :host, Host.Apps, catalog_dir: Path.join(Path.expand(path), "apps")
+  config :homeyard, Homeyard.Apps, catalog_dir: Path.join(Path.expand(path), "apps")
 end
 
 if config_env() == :prod do
@@ -30,26 +30,26 @@ if config_env() == :prod do
     System.get_env("DATABASE_PATH") ||
       raise """
       environment variable DATABASE_PATH is missing.
-      For example: /var/lib/host/host.db
+      For example: /var/lib/homeyard/homeyard.db
       """
 
-  config :host, Host.Repo,
+  config :homeyard, Homeyard.Repo,
     database: database_path,
     pool_size: String.to_integer(System.get_env("POOL_SIZE") || "5")
 
-  config :host, Host.Apps,
+  config :homeyard, Homeyard.Apps,
     data_dir: System.get_env("APPS_PATH") || Path.join(Path.dirname(database_path), "apps"),
     backups_dir:
       System.get_env("BACKUPS_PATH") || Path.join(Path.dirname(database_path), "backups"),
     bind: System.get_env("APPS_BIND") || "127.0.0.1"
 
-  config :host, Host.Https, dir: Path.join(Path.dirname(database_path), "certificates")
+  config :homeyard, Homeyard.Https, dir: Path.join(Path.dirname(database_path), "certificates")
 
   # Set in the image
-  config :host, Host.Machine, container: System.get_env("HOST_CONTAINER") == "true"
+  config :homeyard, Homeyard.Machine, container: System.get_env("HOMEYARD_CONTAINER") == "true"
 
   if roots = System.get_env("FOLDER_ROOTS") do
-    config :host, Host.Folders, roots: String.split(roots, ":", trim: true)
+    config :homeyard, Homeyard.Folders, roots: String.split(roots, ":", trim: true)
   end
 
   # The secret key base is used to sign/encrypt cookies and other secrets.
@@ -66,19 +66,20 @@ if config_env() == :prod do
 
   port = String.to_integer(System.get_env("PORT") || "5000")
 
-  # The names and addresses that Host is opened with in the browser. The first is
-  # the main one. Others can't connect, as a website could otherwise pose as Host.
+  # The names and addresses that Homeyard is opened with in the browser. The first is
+  # the main one. Others can't connect, as a website could otherwise pose as Homeyard.
   hosts = String.split(System.get_env("PHX_HOST") || "localhost", ",", trim: true)
 
   # Other machines only get access when this is changed
   {:ok, ip} =
     (System.get_env("BIND") || "127.0.0.1") |> String.to_charlist() |> :inet.parse_address()
 
-  config :host, :dns_cluster_query, System.get_env("DNS_CLUSTER_QUERY")
+  config :homeyard, :dns_cluster_query, System.get_env("DNS_CLUSTER_QUERY")
 
-  config :host, HostWeb.Endpoint,
+  config :homeyard, HomeyardWeb.Endpoint,
     url: [host: hd(hosts), port: port],
-    check_origin: {HostWeb.Origin, :allowed?, [Enum.uniq(hosts ++ ["localhost", "127.0.0.1"])]},
+    check_origin:
+      {HomeyardWeb.Origin, :allowed?, [Enum.uniq(hosts ++ ["localhost", "127.0.0.1"])]},
     http: [ip: ip, port: port],
     secret_key_base: secret_key_base
 
@@ -87,7 +88,7 @@ if config_env() == :prod do
   # To get SSL working, you will need to add the `https` key
   # to your endpoint configuration:
   #
-  #     config :host, HostWeb.Endpoint,
+  #     config :homeyard, HomeyardWeb.Endpoint,
   #       https: [
   #         ...,
   #         port: 443,
@@ -109,7 +110,7 @@ if config_env() == :prod do
   # We also recommend setting `force_ssl` in your config/prod.exs,
   # ensuring no data is ever sent via http, always redirecting to https:
   #
-  #     config :host, HostWeb.Endpoint,
+  #     config :homeyard, HomeyardWeb.Endpoint,
   #       force_ssl: [hsts: true]
   #
   # Check `Plug.SSL` for all available options in `force_ssl`.
@@ -120,7 +121,7 @@ if config_env() == :prod do
   # Also, you may need to configure the Swoosh API client of your choice if you
   # are not using SMTP. Here is an example of the configuration:
   #
-  #     config :host, Host.Mailer,
+  #     config :homeyard, Homeyard.Mailer,
   #       adapter: Swoosh.Adapters.Mailgun,
   #       api_key: System.get_env("MAILGUN_API_KEY"),
   #       domain: System.get_env("MAILGUN_DOMAIN")

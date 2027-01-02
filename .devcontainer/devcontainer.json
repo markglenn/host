@@ -1,5 +1,5 @@
 {
-  "name": "Host",
+  "name": "Homeyard",
   "build": { "dockerfile": "Dockerfile" },
   "features": {
     "ghcr.io/devcontainers/features/common-utils:2": { "username": "vscode" },
@@ -11,17 +11,17 @@
   // What is built or installed in here doesn't fit your machine, and the other way
   // around. So these folders are separate from those in your checkout.
   "mounts": [
-    { "type": "volume", "source": "host-build-${devcontainerId}", "target": "${containerWorkspaceFolder}/_build" },
-    { "type": "volume", "source": "host-deps-${devcontainerId}", "target": "${containerWorkspaceFolder}/deps" },
-    { "type": "volume", "source": "host-node-${devcontainerId}", "target": "${containerWorkspaceFolder}/assets/node_modules" },
-    { "type": "volume", "source": "host-data-${devcontainerId}", "target": "${containerWorkspaceFolder}/data" },
-    { "type": "volume", "source": "host-apps-${devcontainerId}", "target": "${containerWorkspaceFolder}/apps_dev" }
+    { "type": "volume", "source": "homeyard-build-${devcontainerId}", "target": "${containerWorkspaceFolder}/_build" },
+    { "type": "volume", "source": "homeyard-deps-${devcontainerId}", "target": "${containerWorkspaceFolder}/deps" },
+    { "type": "volume", "source": "homeyard-node-${devcontainerId}", "target": "${containerWorkspaceFolder}/assets/node_modules" },
+    { "type": "volume", "source": "homeyard-data-${devcontainerId}", "target": "${containerWorkspaceFolder}/data" },
+    { "type": "volume", "source": "homeyard-apps-${devcontainerId}", "target": "${containerWorkspaceFolder}/apps_dev" }
   ],
   // New volumes belong to root
   "onCreateCommand": "sudo chown vscode: _build deps assets/node_modules data apps_dev",
   "postCreateCommand": "mix local.hex --force && mix local.rebar --force && mix setup",
   "forwardPorts": [5000],
-  "portsAttributes": { "5000": { "label": "Host" } },
+  "portsAttributes": { "5000": { "label": "Homeyard" } },
   "customizations": {
     "vscode": {
       "extensions": ["JakeBecker.elixir-ls", "phoenixframework.phoenix", "bradlc.vscode-tailwindcss"]

@@ -12,7 +12,7 @@ const supported = () => "PublicKeyCredential" in window;
 const message = (error: unknown) => {
   switch ((error as Error)?.name) {
     case "NotAllowedError": return "No passkey was used.";
-    case "InvalidStateError": return "This device already has a passkey for Host.";
+    case "InvalidStateError": return "This device already has a passkey for Homeyard.";
     case "NotSupportedError":
     case "ConstraintError": return "This device can't keep passkeys. It may need a screen lock.";
     default: return "The browser couldn't use a passkey.";
@@ -40,7 +40,7 @@ export async function createPasskey(options: any) {
 
 async function usePasskey(csrfToken: string) {
   const answer = await fetch("/login/passkey", { method: "POST", headers: { "x-csrf-token": csrfToken } });
-  if (!answer.ok) throw new Error("Host has no passkeys here");
+  if (!answer.ok) throw new Error("Homeyard has no passkeys here");
   const options = await answer.json();
 
   const credential = await navigator.credentials.get({

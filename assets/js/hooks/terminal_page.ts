@@ -12,7 +12,7 @@ class TerminalPage extends Hook {
 
     // From the Manage page, when this window was already open
     this.onOpen = event => this.pushEvent("pick", { id: (event as CustomEvent).detail.container });
-    window.addEventListener("host:open-terminal", this.onOpen);
+    window.addEventListener("homeyard:open-terminal", this.onOpen);
 
     this.onKeyDown = event => {
       if (!event.altKey || !event.shiftKey || event.ctrlKey || event.metaKey) return;
@@ -73,7 +73,7 @@ class TerminalPage extends Hook {
 
   destroyed() {
     if (this.onKeyDown) window.removeEventListener("keydown", this.onKeyDown, true);
-    if (this.onOpen) window.removeEventListener("host:open-terminal", this.onOpen);
+    if (this.onOpen) window.removeEventListener("homeyard:open-terminal", this.onOpen);
   }
 }
 

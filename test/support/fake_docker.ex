@@ -1,4 +1,4 @@
-defmodule Host.FakeDocker do
+defmodule Homeyard.FakeDocker do
   @moduledoc """
   A Docker for tests that aren't async, as it is used by the whole app.
 
@@ -13,18 +13,18 @@ defmodule Host.FakeDocker do
     path =
       Path.join(
         System.tmp_dir!(),
-        "host-#{System.pid()}-#{System.unique_integer([:positive])}.sock"
+        "homeyard-#{System.pid()}-#{System.unique_integer([:positive])}.sock"
       )
 
     {:ok, listener} = :gen_tcp.listen(0, [:binary, active: false, ifaddr: {:local, path}])
     test = self()
     start_supervised!({Task, fn -> accept(listener, respond, test) end})
 
-    no_docker = Application.fetch_env!(:host, :docker_socket)
-    Application.put_env(:host, :docker_socket, path)
+    no_docker = Application.fetch_env!(:homeyard, :docker_socket)
+    Application.put_env(:homeyard, :docker_socket, path)
 
     on_exit(fn ->
-      Application.put_env(:host, :docker_socket, no_docker)
+      Application.put_env(:homeyard, :docker_socket, no_docker)
       File.rm(path)
     end)
 

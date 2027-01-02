@@ -7,7 +7,7 @@ services:
     volumes:
       - data:/app/data
     labels:
-      host.name: Uptime Kuma
+      homeyard.name: Uptime Kuma
 
 volumes:
   data:

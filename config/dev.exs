@@ -1,17 +1,17 @@
 import Config
 
 # Configure your database
-config :host, Host.Repo,
-  database: Path.expand("../data/host_dev.db", __DIR__),
+config :homeyard, Homeyard.Repo,
+  database: Path.expand("../data/homeyard_dev.db", __DIR__),
   stacktrace: true,
   show_sensitive_data_on_connection_error: true,
   pool_size: 5
 
-config :host, Host.Apps,
+config :homeyard, Homeyard.Apps,
   data_dir: Path.expand("../apps_dev", __DIR__),
   backups_dir: Path.expand("../data/backups", __DIR__)
 
-config :host, Host.Https, dir: Path.expand("../data/certificates", __DIR__)
+config :homeyard, Homeyard.Https, dir: Path.expand("../data/certificates", __DIR__)
 
 # For development, we disable any cache and enable
 # debugging and code reloading.
@@ -19,18 +19,18 @@ config :host, Host.Https, dir: Path.expand("../data/certificates", __DIR__)
 # The watchers configuration can be used to run external
 # watchers to your application. For example, we can use it
 # to bundle .js and .css sources.
-config :host, HostWeb.Endpoint,
+config :homeyard, HomeyardWeb.Endpoint,
   # Binding to loopback ipv4 address prevents access from other machines.
   # Change to `ip: {0, 0, 0, 0}` to allow access from other machines.
   http: [ip: {127, 0, 0, 1}, port: 5000],
   # Other websites must not be able to connect, as the terminal is a shell
-  check_origin: {HostWeb.Origin, :allowed?, [["localhost", "127.0.0.1"]]},
+  check_origin: {HomeyardWeb.Origin, :allowed?, [["localhost", "127.0.0.1"]]},
   code_reloader: true,
   debug_errors: true,
   secret_key_base: "+JZf9wfJXuH/KUVB4WbT/wYmU3QJ9Gd23DA2QDG9LYd7Mym34LE7yxuV+XNPmRki",
   watchers: [
-    esbuild: {Esbuild, :install_and_run, [:host, ~w(--sourcemap=inline --watch)]},
-    tailwind: {Tailwind, :install_and_run, [:host, ~w(--watch)]}
+    esbuild: {Esbuild, :install_and_run, [:homeyard, ~w(--sourcemap=inline --watch)]},
+    tailwind: {Tailwind, :install_and_run, [:homeyard, ~w(--watch)]}
   ]
 
 # ## SSL Support
@@ -57,18 +57,18 @@ config :host, HostWeb.Endpoint,
 # different ports.
 
 # Watch static and templates for browser reloading.
-config :host, HostWeb.Endpoint,
+config :homeyard, HomeyardWeb.Endpoint,
   live_reload: [
     patterns: [
       ~r"priv/static/(?!uploads/).*(js|css|png|jpeg|jpg|gif|svg)$",
       ~r"priv/themes/.*(yml|jpg|png|webp)$",
       ~r"priv/gettext/.*(po)$",
-      ~r"lib/host_web/(controllers|live|components)/.*(ex|heex)$"
+      ~r"lib/homeyard_web/(controllers|live|components)/.*(ex|heex)$"
     ]
   ]
 
 # Enable dev routes for dashboard and mailbox
-config :host, dev_routes: true
+config :homeyard, dev_routes: true
 
 # Do not include metadata nor timestamps in development logs
 config :logger, :console, format: "[$level] $message\n"

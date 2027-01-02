@@ -1,8 +1,8 @@
-# Shows an app of the catalog as Host reads it:
+# Shows an app of the catalog as Homeyard reads it:
 #
 #     MIX_ENV=test mix run --no-start read_app.exs <id>
 
-alias Host.Apps.{App, Environment}
+alias Homeyard.Apps.{App, Environment}
 
 [id] = System.argv()
 catalog = System.get_env("HOST_CATALOG") || Path.expand("../../../../../host-catalog", __DIR__)
@@ -11,7 +11,7 @@ catalog = System.get_env("HOST_CATALOG") || Path.expand("../../../../../host-cat
 case App.read(Path.join([catalog, "apps", id])) do
   {:ok, app} ->
     IO.puts("#{app.name} #{app.version}: #{app.tagline}")
-    unless App.supported?(app), do: IO.puts("Needs Host #{app.requires_host}")
+    unless App.supported?(app), do: IO.puts("Needs Homeyard #{app.requires_homeyard}")
 
     for folder <- app.folders do
       kind = if folder.data, do: "its own files", else: "extra"
@@ -32,6 +32,6 @@ case App.read(Path.join([catalog, "apps", id])) do
     end
 
   {:error, message} ->
-    IO.puts("Host can't read it: #{message}")
+    IO.puts("Homeyard can't read it: #{message}")
     System.halt(1)
 end

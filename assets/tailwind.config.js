@@ -11,8 +11,8 @@ const themed = name => `rgb(var(--${name}) / <alpha-value>)`
 module.exports = {
   content: [
     "./js/**/*.js",
-    "../lib/host_web.ex",
-    "../lib/host_web/**/*.*ex"
+    "../lib/homeyard_web.ex",
+    "../lib/homeyard_web/**/*.*ex"
   ],
   darkMode: 'selector',
   theme: {
@@ -29,7 +29,7 @@ module.exports = {
       },
       colors: {
         brand: "#FD4F00",
-        // Set by the theme, see lib/host_web/theme.ex
+        // Set by the theme, see lib/homeyard_web/theme.ex
         backdrop: themed('backdrop'),
         surface: themed('surface'),
         dialog: themed('dialog'),

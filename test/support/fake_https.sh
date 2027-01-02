@@ -8,7 +8,7 @@ echo "$*" >> "$dir/calls"
 lego() {
   if [ "${CF_DNS_API_TOKEN:-}" = wrong ]; then
     echo '{"level":"INFO","msg":"Use solver."}'
-    echo '{"level":"ERROR","msg":"Error","error":"obtain certificate: resolver: one or more domains had a problem: [host.example.com: dns01: Invalid access token]"}'
+    echo '{"level":"ERROR","msg":"Error","error":"obtain certificate: resolver: one or more domains had a problem: [homeyard.example.com: dns01: Invalid access token]"}'
     exit 1
   fi
 
@@ -23,22 +23,22 @@ lego() {
 
   data=$(echo "$*" | sed 's/.*source=\([^,]*\),target=\/data.*/\1/')
   mkdir -p "$data/certificates"
-  cp "$dir/new.crt" "$data/certificates/host.crt"
+  cp "$dir/new.crt" "$data/certificates/homeyard.crt"
 }
 
 case "$1 $2" in
   "run --rm") lego "$@" ;;
   "run --detach")
-    echo "$*" | sed 's/.*host.config=\([0-9a-f]*\).*/\1/' > "$dir/container" ;;
+    echo "$*" | sed 's/.*homeyard.config=\([0-9a-f]*\).*/\1/' > "$dir/container" ;;
   "rm --force")
-    if [ "$3" = host-certificate ]; then touch "$dir/stop"; exit 0; fi
+    if [ "$3" = homeyard-certificate ]; then touch "$dir/stop"; exit 0; fi
     if [ -f "$dir/broken" ]; then echo "Cannot connect to the Docker daemon"; exit 1; fi
     rm -f "$dir/container" ;;
   "container inspect")
     if [ -f "$dir/container" ]; then
       echo "$(cat "$dir/status" 2>/dev/null || echo running) 2027-01-01T10:00:00Z $(cat "$dir/container")"
     else
-      echo "Error response from daemon: No such container: host-caddy"
+      echo "Error response from daemon: No such container: homeyard-caddy"
       exit 1
     fi ;;
   "info "*) cat "$dir/info" 2>/dev/null || echo 'Debian ["name=seccomp"]' ;;

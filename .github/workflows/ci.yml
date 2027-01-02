@@ -67,18 +67,18 @@ jobs:
       - run: mix release
       - name: Check that it starts
         run: |
-          PHX_SERVER=true DATABASE_PATH="$RUNNER_TEMP/host.db" SECRET_KEY_BASE="$(openssl rand -hex 32)" \
-            _build/prod/rel/host/bin/host start &
+          PHX_SERVER=true DATABASE_PATH="$RUNNER_TEMP/homeyard.db" SECRET_KEY_BASE="$(openssl rand -hex 32)" \
+            _build/prod/rel/homeyard/bin/homeyard start &
           curl -fsS --retry 20 --retry-delay 1 --retry-connrefused -o /dev/null http://localhost:5000
       - name: Pack
         run: |
-          name="host-linux-${{ matrix.arch }}.tar.gz"
-          mv _build/prod/host-*.tar.gz "$name"
+          name="homeyard-linux-${{ matrix.arch }}.tar.gz"
+          mv _build/prod/homeyard-*.tar.gz "$name"
           sha256sum "$name" > "$name.sha256"
       - uses: actions/upload-artifact@v7
         with:
-          name: host-linux-${{ matrix.arch }}
-          path: host-linux-*
+          name: homeyard-linux-${{ matrix.arch }}
+          path: homeyard-linux-*
 
   image:
     strategy:
@@ -108,11 +108,11 @@ jobs:
         run: |
           docker compose up --detach --no-build --pull never
           curl -fsS --retry 20 --retry-delay 1 --retry-all-errors -o /dev/null http://localhost:5000
-          docker exec host host-entrypoint /opt/host/bin/host eval \
-            '{:ok, _} = Application.ensure_all_started(:finch); {:ok, _} = Finch.start_link(name: Host.Finch); {:ok, "/host/mnt"} = Host.Machine.local("/mnt")'
+          docker exec homeyard homeyard-entrypoint /opt/homeyard/bin/homeyard eval \
+            '{:ok, _} = Application.ensure_all_started(:finch); {:ok, _} = Finch.start_link(name: Homeyard.Finch); {:ok, "/host/mnt"} = Homeyard.Machine.local("/mnt")'
       - name: Show the log
         if: failure()
-        run: docker logs host
+        run: docker logs homeyard
       # Publishing is only for tags, and only once everything else is fine
       - name: Keep the image for publishing
         if: github.ref_type == 'tag'
@@ -135,7 +135,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v8
         with:
-          pattern: host-linux-*
+          pattern: homeyard-linux-*
           merge-multiple: true
       - uses: actions/download-artifact@v8
         with:
@@ -155,7 +155,7 @@ jobs:
           done
           docker buildx imagetools create --tag "$IMAGE:$version" --tag "$IMAGE:latest" \
             "$IMAGE:$version-amd64" "$IMAGE:$version-arm64"
-      - run: gh release create "$GITHUB_REF_NAME" host-linux-* --verify-tag --generate-notes
+      - run: gh release create "$GITHUB_REF_NAME" homeyard-linux-* --verify-tag --generate-notes
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}

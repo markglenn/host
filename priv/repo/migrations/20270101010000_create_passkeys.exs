@@ -1,4 +1,4 @@
-defmodule Host.Repo.Migrations.CreatePasskeys do
+defmodule Homeyard.Repo.Migrations.CreatePasskeys do
   use Ecto.Migration
 
   def change do

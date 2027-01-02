@@ -1,8 +1,8 @@
-PLAN FOR HOST
+PLAN FOR HOMEYARD
 
 An app store that also looks after the containers that are already there, and
 makes it safe to change them. The focus is on installing, running and managing
-apps. Host isn't an operating system or a file server.
+apps. Homeyard isn't an operating system or a file server.
 
 The numbered features are in the order to build them.
 
@@ -15,9 +15,9 @@ Themes and widgets
    - Edit mode for the home screen: add, remove and move widgets, change the
      order of apps, and hide them
    - Widgets described in YAML, with numbers, lists, graphs and progress bars.
-     Host shows the address before a widget may reach it
+     Homeyard shows the address before a widget may reach it
    - Scripts in Lua, for services that need a login first, with the "lua"
-     package. Luerl let a script crash all of Host
+     package. Luerl let a script crash all of Homeyard
    - Weather, AdGuard Home, Immich and Pi-hole
 
 Apps from the store
@@ -27,7 +27,7 @@ Apps from the store
    - Popular ones with several containers, such as Immich, Nextcloud and
      Paperless-ngx
    - Offer the widget of an app on its page, once it is installed
-   - Made for Host, from a repository of their own that is downloaded daily, with
+   - Made for Homeyard, from a repository of their own that is downloaded daily, with
      a copy in each release
    - Those of LinuxServer.io
 
@@ -36,8 +36,8 @@ Graphics cards for apps
      each app that can use one. Updates and restores keep it
    - Apps of a Compose file and adopted ones have it in their own file
 
-Apps from a Compose file, which Host keeps like one of the store
-   - Install by pasting a file, or with a link to it. Host shows the images, ports, folders and
+Apps from a Compose file, which Homeyard keeps like one of the store
+   - Install by pasting a file, or with a link to it. Homeyard shows the images, ports, folders and
      variables first, and warns about control of the machine
    - Pick other folders and ports than those in the file
    - Edit the file, its variables, folders and ports, and go back to the old ones
@@ -48,7 +48,7 @@ Adopted Compose projects, which stay where they are
    - Docker knows where their files are, and nothing restarts
    - "Stop managing" changes nothing
    - The file is read again every time, as others can change it
-   - When Host runs in a container, Compose reads the files where Host sees them,
+   - When Homeyard runs in a container, Compose reads the files where Homeyard sees them,
      and the folders are converted to those of the machine
 
 Update notices for every app
@@ -82,16 +82,16 @@ Alerts
      works again. Not when it is stopped or updated
    - Through ntfy or a webhook, with a history in the settings
 
-HTTPS for Host itself
+HTTPS for Homeyard itself
    - On a name of your own domain, with a certificate of Let's Encrypt. lego gets
      it through a DNS record, so nothing is open to the internet
-   - Host runs Caddy in front of itself, which only lets visitors from home in
+   - Homeyard runs Caddy in front of itself, which only lets visitors from home in
 
 Login
    - One password, which is set on the first visit. A file next to the database
      removes it when it is forgotten
    - Covers the pages, the LiveView connections and the terminal socket
-   - Browsers stay logged in when Host restarts, until 90 days without a visit
+   - Browsers stay logged in when Homeyard restarts, until 90 days without a visit
    - Limits how often a visitor can try a password
    - Log out, and log out everywhere
    - Passkeys in place of the password, with HTTPS. There are no users, so each one
@@ -101,7 +101,7 @@ Login
 NEXT
 
 1. HTTPS for the apps
-   - A name for each app, such as immich.host.example.com, through the same Caddy.
+   - A name for each app, such as immich.homeyard.example.com, through the same Caddy.
      The certificate is already for those too
    - Tell apps their address, for those that need it, such as Nextcloud
 
@@ -125,7 +125,7 @@ LATER
 
 5. Several users
    - Separate accounts, and which apps each of them can use
-   - Only worth it together with permissions, as access to Host is access to
+   - Only worth it together with permissions, as access to Homeyard is access to
      the whole server
 
 6. Upkeep
@@ -135,7 +135,7 @@ LATER
 LAST
 
 7. More backups, if they stay at all
-   - Decide first whether Host keeps backups, or leaves them to other tools.
+   - Decide first whether Homeyard keeps backups, or leaves them to other tools.
      Updates and edits can't bring data back without them
    - Backups of adopted apps, also before they are changed. Restoring has to
      leave files that others changed alone
@@ -143,7 +143,7 @@ LAST
    - Back up on a schedule, and to another disk or machine
 
 8. Release (v0.1.0)
-   - Run mix host.catalog, to include the current apps
+   - Run mix homeyard.catalog, to include the current apps
    - Try the image on a NAS, such as Synology, Unraid or TrueNAS
    - Offer their usual folders by themselves, such as /volume1. For now they
      can be added in the settings

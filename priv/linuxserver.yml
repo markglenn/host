@@ -68,7 +68,7 @@ apps:
     name: code-server
     env: {PASSWORD: "${APP_PASSWORD}"}
     login: {password: "${APP_PASSWORD}"}
-    managed: {HASHED_PASSWORD: It would replace the password that Host shows}
+    managed: {HASHED_PASSWORD: It would replace the password that Homeyard shows}
   dokuwiki:
     name: DokuWiki
     note: Open /install.php on the app's address to set it up.

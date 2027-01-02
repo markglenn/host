@@ -1,8 +1,8 @@
 #!/bin/sh
-# Prepares the data folder, and runs Host as the user in PUID and PGID.
+# Prepares the data folder, and runs Homeyard as the user in PUID and PGID.
 set -eu
 
-data=/var/lib/host
+data=/var/lib/homeyard
 socket=/var/run/docker.sock
 
 fail() {

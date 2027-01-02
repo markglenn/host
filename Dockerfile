@@ -34,26 +34,26 @@ RUN apt-get update \
 
 COPY --from=docker /usr/local/bin/docker /usr/local/bin/
 COPY --from=docker /usr/local/libexec/docker/cli-plugins/docker-compose /usr/local/libexec/docker/cli-plugins/
-COPY --from=build /build/_build/prod/rel/host /opt/host
-COPY docker/entrypoint.sh /usr/local/bin/host-entrypoint
+COPY --from=build /build/_build/prod/rel/homeyard /opt/homeyard
+COPY docker/entrypoint.sh /usr/local/bin/homeyard-entrypoint
 
 ENV LANG=C.UTF-8 \
-  HOST_CONTAINER=true \
+  HOMEYARD_CONTAINER=true \
   PHX_SERVER=true \
-  DATABASE_PATH=/var/lib/host/host.db \
+  DATABASE_PATH=/var/lib/homeyard/homeyard.db \
   RELEASE_DISTRIBUTION=none \
   RELEASE_TMP=/tmp \
-  HOME=/var/lib/host \
+  HOME=/var/lib/homeyard \
   PUID=1000 \
   PGID=1000
 
-# How Host shows its own container: not as an app on the home screen
-LABEL host.name="Host" host.helper="true" \
+# How Homeyard shows its own container: not as an app on the home screen
+LABEL homeyard.name="Homeyard" homeyard.helper="true" \
   org.opencontainers.image.licenses="MIT" \
   org.opencontainers.image.source="https://github.com/markglenn/host" \
   org.opencontainers.image.description="A web dashboard for the Docker containers on a home server"
 
-VOLUME /var/lib/host
-WORKDIR /var/lib/host
-ENTRYPOINT ["host-entrypoint"]
-CMD ["/opt/host/bin/host", "start"]
+VOLUME /var/lib/homeyard
+WORKDIR /var/lib/homeyard
+ENTRYPOINT ["homeyard-entrypoint"]
+CMD ["/opt/homeyard/bin/homeyard", "start"]

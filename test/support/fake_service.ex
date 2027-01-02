@@ -1,4 +1,4 @@
-defmodule Host.FakeService do
+defmodule Homeyard.FakeService do
   @moduledoc """
   A web service for the widgets, that answers with what a function returns.
 

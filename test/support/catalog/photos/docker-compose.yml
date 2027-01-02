@@ -12,7 +12,7 @@ services:
     volumes:
       - extra:/var/lib/data
     labels:
-      host.helper: "true"
+      homeyard.helper: "true"
 
 volumes:
   library:

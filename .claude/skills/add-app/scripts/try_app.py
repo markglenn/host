@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Runs an app of the catalog as Host would, to try it.
+"""Runs an app of the catalog as Homeyard would, to try it.
 
     try_app.py up <id> [--from <git ref>]   start it, or update what runs
     try_app.py up <id> --folders            with a folder for each that users can pick
@@ -27,7 +27,7 @@ from pathlib import Path
 
 import yaml
 
-# The catalog is next to the repository of Host, unless HOST_CATALOG says otherwise
+# The catalog is next to the repository of Homeyard, unless HOST_CATALOG says otherwise
 ROOT = Path(
     os.environ.get("HOST_CATALOG") or Path(__file__).resolve().parents[5] / "host-catalog"
 ).resolve()
@@ -74,11 +74,11 @@ class Trial:
         self.state_file.write_text(json.dumps(self.state))
 
     def variables(self):
-        # In the form that Host makes them, and the same every time
+        # In the form that Homeyard makes them, and the same every time
         def secret(purpose):
             return hashlib.sha256(f"try:{self.id}:{purpose}".encode()).hexdigest()
 
-        # Host never runs apps as root
+        # Homeyard never runs apps as root
         uid, gid = os.getuid() or 1000, os.getgid() or 1000
         return {
             "APP_BIND": "127.0.0.1",
@@ -91,7 +91,7 @@ class Trial:
         }
 
     def compose(self, *args, **options):
-        # Without the other variables of this shell, which Host doesn't have either
+        # Without the other variables of this shell, which Homeyard doesn't have either
         keep = ("PATH", "HOME", "DOCKER_HOST", "DOCKER_CONTEXT", "DOCKER_CONFIG")
         env = {key: os.environ[key] for key in keep if key in os.environ}
         file = self.dir / "docker-compose.yml"
@@ -138,7 +138,7 @@ class Trial:
         ]
 
     def connect(self, app, compose):
-        """Mounts a folder of this machine for each of the `folders`, as Host does."""
+        """Mounts a folder of this machine for each of the `folders`, as Homeyard does."""
         compose = yaml.safe_load(compose)
         server = compose["services"]["server"]
         volumes = server.get("volumes") or []

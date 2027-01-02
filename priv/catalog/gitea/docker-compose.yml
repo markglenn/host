@@ -9,7 +9,7 @@ services:
     volumes:
       - data:/data
     labels:
-      host.name: Gitea
+      homeyard.name: Gitea
 
 volumes:
   data:

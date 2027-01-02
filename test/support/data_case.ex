@@ -1,4 +1,4 @@
-defmodule Host.DataCase do
+defmodule Homeyard.DataCase do
   @moduledoc """
   This module defines the setup for tests requiring
   access to the application's data layer.
@@ -10,7 +10,7 @@ defmodule Host.DataCase do
   we enable the SQL sandbox, so changes done to the database
   are reverted at the end of every test. If you are using
   PostgreSQL, you can even run database tests asynchronously
-  by setting `use Host.DataCase, async: true`, although
+  by setting `use Homeyard.DataCase, async: true`, although
   this option is not recommended for other databases.
   """
 
@@ -18,17 +18,17 @@ defmodule Host.DataCase do
 
   using do
     quote do
-      alias Host.Repo
+      alias Homeyard.Repo
 
       import Ecto
       import Ecto.Changeset
       import Ecto.Query
-      import Host.DataCase
+      import Homeyard.DataCase
     end
   end
 
   setup tags do
-    Host.DataCase.setup_sandbox(tags)
+    Homeyard.DataCase.setup_sandbox(tags)
     :ok
   end
 
@@ -36,7 +36,7 @@ defmodule Host.DataCase do
   Sets up the sandbox based on the test tags.
   """
   def setup_sandbox(tags) do
-    pid = Ecto.Adapters.SQL.Sandbox.start_owner!(Host.Repo, shared: not tags[:async])
+    pid = Ecto.Adapters.SQL.Sandbox.start_owner!(Homeyard.Repo, shared: not tags[:async])
     on_exit(fn -> Ecto.Adapters.SQL.Sandbox.stop_owner(pid) end)
   end
 

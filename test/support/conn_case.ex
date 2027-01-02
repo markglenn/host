@@ -1,4 +1,4 @@
-defmodule HostWeb.ConnCase do
+defmodule HomeyardWeb.ConnCase do
   @moduledoc """
   This module defines the test case to be used by
   tests that require setting up a connection.
@@ -11,7 +11,7 @@ defmodule HostWeb.ConnCase do
   we enable the SQL sandbox, so changes done to the database
   are reverted at the end of every test. If you are using
   PostgreSQL, you can even run database tests asynchronously
-  by setting `use HostWeb.ConnCase, async: true`, although
+  by setting `use HomeyardWeb.ConnCase, async: true`, although
   this option is not recommended for other databases.
   """
 
@@ -20,19 +20,19 @@ defmodule HostWeb.ConnCase do
   using do
     quote do
       # The default endpoint for testing
-      @endpoint HostWeb.Endpoint
+      @endpoint HomeyardWeb.Endpoint
 
-      use HostWeb, :verified_routes
+      use HomeyardWeb, :verified_routes
 
       # Import conveniences for testing with connections
       import Plug.Conn
       import Phoenix.ConnTest
-      import HostWeb.ConnCase
+      import HomeyardWeb.ConnCase
     end
   end
 
   setup tags do
-    Host.DataCase.setup_sandbox(tags)
+    Homeyard.DataCase.setup_sandbox(tags)
     conn = Phoenix.ConnTest.build_conn()
 
     # Tests of the login itself have the tag `logged_out`. Async ones don't open pages
@@ -47,8 +47,8 @@ defmodule HostWeb.ConnCase do
   def log_in(conn) do
     # Writes first, as SQLite doesn't wait for others once a test has read something
     token =
-      with {:error, _message} <- Host.Login.set_up(@password, @password),
-           {:ok, token} <- Host.Login.log_in(@password, :test) do
+      with {:error, _message} <- Homeyard.Login.set_up(@password, @password),
+           {:ok, token} <- Homeyard.Login.log_in(@password, :test) do
         token
       else
         {:ok, token} -> token
@@ -56,6 +56,6 @@ defmodule HostWeb.ConnCase do
 
     conn
     |> Phoenix.ConnTest.init_test_session(%{})
-    |> HostWeb.Auth.log_in(token)
+    |> HomeyardWeb.Auth.log_in(token)
   end
 end
