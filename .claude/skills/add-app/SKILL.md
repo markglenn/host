@@ -1,6 +1,6 @@
 ---
 name: add-app
-description: Generates or updates the definition of an app in Homeyard's catalog (../host-catalog/apps/<id> with app.yml, docker-compose.yml and screenshots), from its official documentation, and tests it with Docker. Use this whenever the user names a self-hosted app to add, package, support or put in the store, such as "add Immich", "/add-app paperless-ngx" or a link to a project on GitHub, and also to move an app that is already in apps/ to a newer version or to fix its definition.
+description: Generates or updates the definition of an app in Homeyard's catalog (../homeyard-catalog/apps/<id> with app.yml, docker-compose.yml and screenshots), from its official documentation, and tests it with Docker. Use this whenever the user names a self-hosted app to add, package, support or put in the store, such as "add Immich", "/add-app paperless-ngx" or a link to a project on GitHub, and also to move an app that is already in apps/ to a newer version or to fix its definition.
 argument-hint: <app name or link>
 ---
 
@@ -10,7 +10,7 @@ Turn the name of an app into a folder in `apps/` of the catalog that installs wi
 
 What is merged here is offered to everyone who uses Homeyard, on servers with their only copy of their photos and documents. So a definition is only done once it ran, kept its data, and was looked at in a browser. When something couldn't be tested, say so instead of assuming it.
 
-The catalog is another repository, [host-catalog](https://github.com/markglenn/host-catalog), next to this one in `../host-catalog`. If it isn't there, ask the user where it is, or whether to clone it, and set `HOST_CATALOG` to its path for the scripts. Everything you write goes there: below, `apps/` and `check.py` are those of the catalog. Don't edit `priv/catalog` here, as that is only a copy.
+The catalog is another repository, [homeyard-catalog](https://github.com/homeyardapp/homeyard-catalog), next to this one in `../homeyard-catalog`. If it isn't there, ask the user where it is, or whether to clone it, and set `HOMEYARD_CATALOG` to its path for the scripts. Everything you write goes there: below, `apps/` and `check.py` are those of the catalog. Don't edit `priv/catalog` here, as that is only a copy.
 
 Before you start, look at its `git status` and get the newest `main`, but leave changes of the user alone.
 
@@ -74,7 +74,7 @@ For `app.yml`:
 
 Don't copy files, texts or images from other app stores. They have their own terms, and Homeyard has its own look.
 
-Then run `../host-catalog/check.py <id>` until it is `ok`, apart from the screenshots. Also have Homeyard itself read it, which shows the variables as its page would:
+Then run `../homeyard-catalog/check.py <id>` until it is `ok`, apart from the screenshots. Also have Homeyard itself read it, which shows the variables as its page would:
 
 ```sh
 MIX_ENV=test mix run --no-start .claude/skills/add-app/scripts/read_app.exs <id>
@@ -115,7 +115,7 @@ One to three, of what the app is for, not of a login or an empty page. Add conte
 `scripts/browser.mjs` drives Chromium. Write a small script outside of both repositories for it:
 
 ```js
-import { open } from "/path/to/host/.claude/skills/add-app/scripts/browser.mjs";
+import { open } from "/path/to/homeyard/.claude/skills/add-app/scripts/browser.mjs";
 
 const page = await open("http://127.0.0.1:40123/login");
 await page.type("#username", "alex");
@@ -123,7 +123,7 @@ await page.type("#password", "…");
 await page.click("button[type=submit]");
 await page.waitFor("nav");
 await page.goto("http://127.0.0.1:40123/documents");
-await page.shot("/path/to/host-catalog/apps/<id>/home.webp"); // 1280 by 800
+await page.shot("/path/to/homeyard-catalog/apps/<id>/home.webp"); // 1280 by 800
 await page.close();
 ```
 
@@ -131,7 +131,7 @@ Look at each image yourself before using it. Watch for messages, half loaded pag
 
 ## 5. Finish
 
-Run `down`, and `../host-catalog/check.py <id>` again, now with everything `ok`. Leave the files uncommitted, unless the user asked for a commit or pull request. Report in a few lines:
+Run `down`, and `../homeyard-catalog/check.py <id>` again, now with everything `ok`. Leave the files uncommitted, unless the user asked for a commit or pull request. Report in a few lines:
 
 - The version, the services, and the link it is based on
 - What was tested, and what wasn't

@@ -84,7 +84,7 @@ config :homeyard, Homeyard.Apps,
   start_check: 5_000,
   # Whether to look for newer images by itself
   image_updates: true,
-  catalog_url: "https://codeload.github.com/markglenn/host-catalog/tar.gz/refs/heads/main",
+  catalog_url: "https://codeload.github.com/homeyardapp/homeyard-catalog/tar.gz/refs/heads/main",
   linuxserver_url: "https://api.linuxserver.io/api/v1/images?include_config=true"
 
 # Only used on macOS, to measure the CPU and memory. It would also log warnings

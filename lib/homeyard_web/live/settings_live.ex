@@ -637,7 +637,7 @@ defmodule HomeyardWeb.SettingsLive do
       </div>
     </dl>
     <a
-      href="https://github.com/markglenn/host"
+      href="https://github.com/homeyardapp/homeyard"
       target="_blank"
       rel="noopener"
       class="mt-4 inline-flex min-h-[44px] items-center underline"

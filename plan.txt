@@ -106,7 +106,7 @@ NEXT
    - Tell apps their address, for those that need it, such as Nextcloud
 
 2. App stores of others
-   - Added by link. They can be like host-catalog, which is only the default one
+   - Added by link. They can be like homeyard-catalog, which is only the default one
 
 
 LATER

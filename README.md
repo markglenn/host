@@ -41,8 +41,8 @@ Pick a theme:
 There is no release yet. These commands build Homeyard from a copy of this repository:
 
 ```sh
-git clone https://github.com/markglenn/host
-cd host
+git clone https://github.com/homeyardapp/homeyard
+cd homeyard
 sudo docker compose up --detach --build
 ```
 
@@ -63,7 +63,7 @@ Homeyard uses the Docker of the server. Your apps run next to Homeyard, and keep
 This needs Linux with systemd, and [Docker](https://docs.docker.com/engine/install) with its Compose plugin. The commands below work once there is a release. Until then, [build one yourself](#development) and give its file to `install.sh`. Log in as the user that Homeyard should run as, and use `sudo`. Apps get access to folders of that user:
 
 ```sh
-curl -fsSLO https://raw.githubusercontent.com/markglenn/host/main/install.sh
+curl -fsSLO https://raw.githubusercontent.com/homeyardapp/homeyard/main/install.sh
 sudo sh install.sh
 ```
 
@@ -140,9 +140,9 @@ The weather comes from [Open-Meteo](https://open-meteo.com), which is free for n
 
 ## App store
 
-The apps in the store are in the [host-catalog](https://github.com/markglenn/host-catalog) repository, which says how to add one. Homeyard checks it once a day, and when you choose *Check for updates* at the bottom of the store. Apps can therefore change without a new version of Homeyard. Homeyard keeps the last download for when there is no connection. To work on an app, start Homeyard with `CATALOG_PATH` set to your copy of that repository.
+The apps in the store are in the [homeyard-catalog](https://github.com/homeyardapp/homeyard-catalog) repository, which says how to add one. Homeyard checks it once a day, and when you choose *Check for updates* at the bottom of the store. Apps can therefore change without a new version of Homeyard. Homeyard keeps the last download for when there is no connection. To work on an app, start Homeyard with `CATALOG_PATH` set to your copy of that repository.
 
-With Claude Code, `/add-app paperless-ngx` makes the definition of an app, or updates it, in a copy of that repository in `../host-catalog`. It looks up the official Compose file, tries the app with Docker, and takes screenshots. Look at the result before you merge it.
+With Claude Code, `/add-app paperless-ngx` makes the definition of an app, or updates it, in a copy of that repository in `../homeyard-catalog`. It looks up the official Compose file, tries the app with Docker, and takes screenshots. Look at the result before you merge it.
 
 `priv/catalog` is the copy that a release comes with. Homeyard uses it until the first download, and again after an update of Homeyard until the next download. Don't change it by hand, as `mix homeyard.catalog` replaces it with the current catalog.
 

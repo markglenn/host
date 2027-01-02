@@ -50,7 +50,7 @@ ENV LANG=C.UTF-8 \
 # How Homeyard shows its own container: not as an app on the home screen
 LABEL homeyard.name="Homeyard" homeyard.helper="true" \
   org.opencontainers.image.licenses="MIT" \
-  org.opencontainers.image.source="https://github.com/markglenn/host" \
+  org.opencontainers.image.source="https://github.com/homeyardapp/homeyard" \
   org.opencontainers.image.description="A web dashboard for the Docker containers on a home server"
 
 VOLUME /var/lib/homeyard

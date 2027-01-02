@@ -34,7 +34,7 @@ async function retry(what, attempt, timeout = 15_000) {
 }
 
 export async function open(url, { scheme = "light" } = {}) {
-  const profile = mkdtempSync(join(tmpdir(), "host-catalog-browser-"));
+  const profile = mkdtempSync(join(tmpdir(), "homeyard-catalog-browser-"));
   const options = ["--headless", "--disable-gpu", "--hide-scrollbars", "--no-first-run", "--lang=en-US"];
   const browser = spawn(
     findBrowser(),

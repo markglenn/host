@@ -1,6 +1,6 @@
 services:
   homeyard:
-    image: ghcr.io/markglenn/host
+    image: ghcr.io/homeyardapp/homeyard
     build: .
     container_name: homeyard
     restart: unless-stopped

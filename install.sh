@@ -6,7 +6,7 @@
 #   sudo ./install.sh --uninstall      removes Homeyard, but keeps its data and settings
 set -eu
 
-REPO="markglenn/host"
+REPO="homeyardapp/homeyard"
 APP_DIR="/opt/homeyard"
 DATA_DIR="/var/lib/homeyard"
 CONFIG_DIR="/etc/homeyard"

@@ -22,7 +22,7 @@ defmodule Homeyard.Apps.CatalogTest do
 
     entries =
       for {name, content} <- files,
-          do: {String.to_charlist("host-catalog-main/" <> name), content}
+          do: {String.to_charlist("homeyard-catalog-main/" <> name), content}
 
     :ok = :erl_tar.create(path, entries, [:compressed])
     File.read!(path)

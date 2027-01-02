@@ -5,7 +5,7 @@
 alias Homeyard.Apps.{App, Environment}
 
 [id] = System.argv()
-catalog = System.get_env("HOST_CATALOG") || Path.expand("../../../../../host-catalog", __DIR__)
+catalog = System.get_env("HOMEYARD_CATALOG") || Path.expand("../../../../../homeyard-catalog", __DIR__)
 {:ok, _apps} = Application.ensure_all_started(:yaml_elixir)
 
 case App.read(Path.join([catalog, "apps", id])) do

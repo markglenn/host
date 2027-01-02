@@ -2,7 +2,7 @@ defmodule Homeyard.Apps.Catalog do
   @moduledoc """
   The apps in the store that were made for Homeyard.
 
-  They are in [a repository of their own](https://github.com/markglenn/host-catalog),
+  They are in [a repository of their own](https://github.com/homeyardapp/homeyard-catalog),
   so an app can be added or updated without a new version of Homeyard. GitHub makes an
   archive of it, which is downloaded daily when it has changed.
 

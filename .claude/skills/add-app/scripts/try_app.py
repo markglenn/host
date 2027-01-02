@@ -27,9 +27,9 @@ from pathlib import Path
 
 import yaml
 
-# The catalog is next to the repository of Homeyard, unless HOST_CATALOG says otherwise
+# The catalog is next to the repository of Homeyard, unless HOMEYARD_CATALOG says otherwise
 ROOT = Path(
-    os.environ.get("HOST_CATALOG") or Path(__file__).resolve().parents[5] / "host-catalog"
+    os.environ.get("HOMEYARD_CATALOG") or Path(__file__).resolve().parents[5] / "homeyard-catalog"
 ).resolve()
 # An app that crashes often does so in the first seconds
 WATCH = 10
@@ -65,7 +65,7 @@ class Trial:
             sys.exit("This isn't the id of an app")
         self.id = app_id
         self.project = f"try-{app_id}"
-        self.dir = Path(tempfile.gettempdir()) / f"host-catalog-{os.getuid()}" / app_id
+        self.dir = Path(tempfile.gettempdir()) / f"homeyard-catalog-{os.getuid()}" / app_id
         self.state_file = self.dir / "state.json"
         self.state = json.loads(self.state_file.read_text()) if self.state_file.exists() else None
 
@@ -161,7 +161,7 @@ class Trial:
 
     def up(self, ref, timeout, folders):
         if not (ROOT / "apps").is_dir():
-            sys.exit(f"The catalog isn't in {ROOT}. Set HOST_CATALOG to where it is")
+            sys.exit(f"The catalog isn't in {ROOT}. Set HOMEYARD_CATALOG to where it is")
         manifest, compose = self.files(ref)
         app = yaml.safe_load(manifest)
         if self.state is None:
