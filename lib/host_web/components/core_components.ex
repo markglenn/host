@@ -29,13 +29,14 @@ defmodule HostWeb.CoreComponents do
   attr :id, :string, required: true
   attr :show, :boolean, default: false
   attr :on_cancel, JS, default: %JS{}
+  attr :image, :boolean, default: false, doc: "for a screenshot, as large as the window allows"
   slot :inner_block, required: true
 
   def modal(assigns) do
     ~H"""
     <div
       id={@id}
-      phx-mounted={@show && show_modal(@id)}
+      phx-mounted={@show && show_modal(%JS{}, @id, @image)}
       phx-remove={hide_modal(@id)}
       data-cancel={JS.exec(@on_cancel, "phx-remove")}
       data-modal
@@ -55,16 +56,27 @@ defmodule HostWeb.CoreComponents do
         tabindex="0"
       >
         <div class="flex min-h-full items-center justify-center">
-          <div class="w-full max-w-3xl p-4 sm:p-6 lg:py-8">
+          <%!-- Screenshots are 1280 by 800. The rest is for the title and the space around it --%>
+          <div class={[
+            "w-full",
+            if(@image,
+              do: "max-w-[min(1440px,calc((100dvh-9rem)*1.6+5rem))] p-2 sm:p-6",
+              else: "max-w-3xl p-4 sm:p-6 lg:py-8"
+            )
+          ]}>
             <.focus_wrap
               id={"#{@id}-container"}
               phx-window-keydown={JS.exec("data-cancel", to: "##{@id}")}
               phx-key="escape"
               phx-click-away={JS.exec("data-cancel", to: "##{@id}")}
-              class="relative hidden rounded-[calc(28px*var(--corner))] bg-dialog p-10 shadow-2xl ring-1 ring-ink/20 transition"
+              class={[
+                "relative hidden rounded-[calc(28px*var(--corner))] bg-dialog shadow-2xl ring-1 ring-ink/20 transition",
+                if(@image, do: "p-3 sm:p-4", else: "p-10")
+              ]}
             >
-              <div class="absolute top-6 right-5">
+              <div class={["absolute right-5", if(@image, do: "top-4 sm:top-5", else: "top-6")]}>
                 <button
+                  id={"#{@id}-close"}
                   phx-click={JS.exec("data-cancel", to: "##{@id}")}
                   type="button"
                   class="-m-3 flex-none p-3 opacity-20 hover:opacity-40"
@@ -264,7 +276,7 @@ defmodule HostWeb.CoreComponents do
     )
   end
 
-  def show_modal(js \\ %JS{}, id) when is_binary(id) do
+  def show_modal(js \\ %JS{}, id, image?) when is_binary(id) do
     js
     |> JS.show(to: "##{id}")
     |> JS.show(
@@ -272,7 +284,12 @@ defmodule HostWeb.CoreComponents do
       transition: {"transition-all transform ease-out duration-300", "opacity-0", "opacity-100"}
     )
     |> show("##{id}-container")
-    |> JS.focus_first(to: "##{id}-content")
+    |> then(fn js ->
+      # An image has nothing else to focus
+      if image?,
+        do: JS.focus(js, to: "##{id}-close"),
+        else: JS.focus_first(js, to: "##{id}-content")
+    end)
   end
 
   def hide_modal(js \\ %JS{}, id) do

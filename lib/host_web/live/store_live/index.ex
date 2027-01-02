@@ -38,6 +38,9 @@ defmodule HostWeb.StoreLive.Index do
        backups: [],
        changed: nil,
        show_password: false,
+       screenshot: nil,
+       # Whether the page before it in the browser is the same one without it
+       screenshot_back?: false,
        widgets: [],
        widget: nil,
        widget_added: nil,
@@ -53,6 +56,18 @@ defmodule HostWeb.StoreLive.Index do
 
   @impl true
   def handle_params(params, uri, socket) do
+    same_app? = params["id"] != nil and params["id"] == socket.assigns[:selected_id]
+
+    # What was filled in for the app stays when only a screenshot is opened or closed
+    if same_app? and params["image"] != socket.assigns.screenshot do
+      opened? = socket.assigns.screenshot == nil
+      {:noreply, assign(socket, screenshot: params["image"], screenshot_back?: opened?)}
+    else
+      open(params, uri, socket)
+    end
+  end
+
+  defp open(params, uri, socket) do
     socket =
       assign(socket,
         host: URI.parse(uri).host,
@@ -60,6 +75,8 @@ defmodule HostWeb.StoreLive.Index do
         confirm_uninstall: false,
         confirm_restore: nil,
         show_password: false,
+        screenshot: params["image"],
+        screenshot_back?: false,
         widget: nil,
         widget_added: nil
       )
@@ -119,6 +136,21 @@ defmodule HostWeb.StoreLive.Index do
 
   def handle_event("close-widget-form", _params, socket),
     do: {:noreply, assign(socket, :widget, nil)}
+
+  def handle_event("close-screenshot", _params, socket) do
+    case socket.assigns do
+      # Already going back, as with Escape pressed twice
+      %{screenshot_back?: nil} ->
+        {:noreply, socket}
+
+      # So that the back button doesn't open it again
+      %{screenshot_back?: true} ->
+        {:noreply, socket |> assign(:screenshot_back?, nil) |> push_event("history-back", %{})}
+
+      %{selected_id: id} ->
+        {:noreply, push_patch(socket, to: ~p"/store/#{id}", replace: true)}
+    end
+  end
 
   def handle_event("confirm-uninstall", _params, socket),
     do: {:noreply, assign(socket, :confirm_uninstall, true)}
@@ -414,6 +446,13 @@ defmodule HostWeb.StoreLive.Index do
       />
 
       <AppSettings.picker :if={@selected} settings={@settings} />
+
+      <.screenshot
+        :for={screenshot <- (@selected && @selected.screenshots) || []}
+        :if={screenshot.file == @screenshot}
+        app={@selected}
+        screenshot={screenshot}
+      />
 
       <div :if={!@selected}>
         <div class="flex flex-wrap items-center gap-x-6 gap-y-3">
@@ -783,7 +822,12 @@ defmodule HostWeb.StoreLive.Index do
       class="flex snap-x gap-4 overflow-x-auto pb-2"
     >
       <li :for={screenshot <- @app.screenshots} class="w-[min(560px,86%)] flex-none snap-start">
-        <a href={screenshot_path(@app, screenshot)} target="_blank" class="block">
+        <button
+          type="button"
+          phx-click={JS.push_focus() |> JS.patch(~p"/store/#{@app.id}?#{[image: screenshot.file]}")}
+          aria-haspopup="dialog"
+          class="block w-full cursor-zoom-in rounded-xl"
+        >
           <img
             src={screenshot_path(@app, screenshot)}
             alt={screenshot.text}
@@ -792,7 +836,7 @@ defmodule HostWeb.StoreLive.Index do
             height="800"
             class="h-auto w-full rounded-xl border border-ink/20"
           />
-        </a>
+        </button>
       </li>
     </ul>
 
@@ -1078,6 +1122,24 @@ defmodule HostWeb.StoreLive.Index do
 
   defp source_options,
     do: [{"All sources", "all"}, {"Host", "host"}, {"LinuxServer.io", "linuxserver"}]
+
+  attr :app, App, required: true
+  attr :screenshot, :map, required: true
+
+  defp screenshot(assigns) do
+    ~H"""
+    <.modal id="screenshot" show image on_cancel={JS.push("close-screenshot")}>
+      <h2 id="screenshot-title" class="pb-3 pl-1 pr-10 font-semibold">{@screenshot.text}</h2>
+      <img
+        src={screenshot_path(@app, @screenshot)}
+        alt=""
+        width="1280"
+        height="800"
+        class="h-auto w-full rounded-xl border border-ink/20"
+      />
+    </.modal>
+    """
+  end
 
   defp screenshot_path(app, screenshot),
     do:

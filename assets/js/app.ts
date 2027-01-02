@@ -74,3 +74,4 @@ window.liveSocket = liveSocket;
 window.userSocket = UserSocket;
 
 window.addEventListener("phx:close-window", _ => window.close());
+window.addEventListener("phx:history-back", _ => history.back());

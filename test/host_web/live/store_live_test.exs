@@ -123,6 +123,38 @@ defmodule HostWeb.StoreLiveTest do
     refute has_element?(view, "#screenshots")
   end
 
+  test "opens a screenshot with its own address", %{conn: conn} do
+    {:ok, view, _html} = live(conn, ~p"/store/working")
+    refute has_element?(view, "#screenshot")
+    view |> element("#port-form") |> render_change(%{port: "4567"})
+
+    view |> element("#screenshots button") |> render_click()
+    assert_patch(view, ~p"/store/working?image=home.webp")
+    assert has_element?(view, "#screenshot-title", "Home")
+    assert has_element?(view, ~s(#screenshot img[src^="/catalog/working/home.webp?v="]))
+
+    # The browser goes back once, also when it is closed twice
+    render_click(view, "close-screenshot")
+    assert_push_event(view, "history-back", %{})
+    render_click(view, "close-screenshot")
+    refute_push_event(view, "history-back", %{}, 50)
+
+    render_patch(view, ~p"/store/working")
+    refute has_element?(view, "#screenshot")
+    assert has_element?(view, ~s(#port-form input[value="4567"]))
+  end
+
+  test "closes a screenshot that was opened by its address", %{conn: conn} do
+    {:ok, view, _html} = live(conn, ~p"/store/working?image=home.webp")
+    assert has_element?(view, "#screenshot")
+    render_click(view, "close-screenshot")
+    assert_patch(view, ~p"/store/working")
+    refute has_element?(view, "#screenshot")
+
+    {:ok, view, _html} = live(conn, ~p"/store/working?image=other.webp")
+    refute has_element?(view, "#screenshot")
+  end
+
   test "gives a screenshot another address when it is replaced", %{conn: conn} do
     config = Application.fetch_env!(:host, Apps)
     on_exit(fn -> Application.put_env(:host, Apps, config) end)
