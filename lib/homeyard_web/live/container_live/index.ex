@@ -201,7 +201,7 @@ defmodule HomeyardWeb.ContainerLive.Index do
       |> start_async(:refresh, fn ->
         # The stats are slow, so get the status after them to have it up to date
         stats = Containers.list_stats(containers)
-        {stats, Containers.fetch_containers()}
+        {stats, Actions.fetch()}
       end)
     else
       socket

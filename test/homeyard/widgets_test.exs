@@ -325,7 +325,16 @@ defmodule Homeyard.WidgetsTest do
 
     # Other settings start over
     settings = %{settings | "user" => "other"}
-    task = Task.async(fn -> Poller.watch() && Process.sleep(:infinity) end)
+
+    # It has to be there first, as it would fetch settings that are saved at that moment
+    task =
+      Task.async(fn ->
+        Poller.watch()
+        send(test, :watching)
+        Process.sleep(:infinity)
+      end)
+
+    assert_receive :watching, 1000
     Widgets.save(Map.merge(attrs, %{id: id, settings: settings}), {:error, "Oops"})
     assert %{^id => %{shown: nil, error: "Oops"}} = Poller.views()
 

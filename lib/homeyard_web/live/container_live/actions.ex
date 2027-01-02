@@ -30,12 +30,24 @@ defmodule HomeyardWeb.ContainerLive.Actions do
     :ok
   end
 
-  def load(socket), do: put_fetched(socket, Containers.fetch_containers())
+  def load(socket), do: put_fetched(socket, fetch())
 
   @doc """
-  Assigns the result of `Containers.fetch_containers/0`.
+  Gets the containers for `put_fetched/2`, such as in a task.
   """
-  def put_fetched(socket, {:ok, containers}) do
+  def fetch, do: {System.monotonic_time(), Containers.fetch_containers()}
+
+  @doc """
+  Assigns the result of `fetch/0`, unless the page has something newer by now. A task
+  can take a while, and would bring back a container that was removed since.
+  """
+  def put_fetched(socket, {started_at, result}) do
+    if started_at < (socket.assigns[:containers_at] || started_at),
+      do: socket,
+      else: socket |> assign(:containers_at, started_at) |> put_containers(result)
+  end
+
+  defp put_containers(socket, {:ok, containers}) do
     current = Map.new(socket.assigns[:containers] || [], &{&1.id, &1})
 
     containers =
@@ -46,7 +58,7 @@ defmodule HomeyardWeb.ContainerLive.Actions do
     assign(socket, containers: containers, docker_error: false)
   end
 
-  def put_fetched(socket, {:error, _reason}) do
+  defp put_containers(socket, {:error, _reason}) do
     assign(socket, containers: socket.assigns[:containers] || [], docker_error: true)
   end
 
@@ -56,7 +68,7 @@ defmodule HomeyardWeb.ContainerLive.Actions do
         if container.id == id, do: %{container | status: to_string(status)}, else: container
       end)
 
-    socket = assign(socket, :containers, containers)
+    socket = assign(socket, containers: containers, containers_at: System.monotonic_time())
 
     # Docker only lists the ports of containers that are running
     if to_string(status) == "running", do: load(socket), else: socket

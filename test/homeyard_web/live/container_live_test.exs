@@ -57,14 +57,26 @@ defmodule HomeyardWeb.ContainerLiveTest do
       view |> element("#container-def button", "Start") |> render_click()
       assert_receive {:docker, "POST", "/containers/def/start"}, 2_000
     end
+  end
 
-    test "updates the status", %{conn: conn} do
-      {:ok, view, _html} = live(conn, ~p"/manage")
+  test "updates the status", %{conn: conn} do
+    requests = :counters.new(1, [])
 
-      send(view.pid, {:container_status_update, {"abc", :exited}})
+    # Only answers while the page is opened. The refresh in the background would say that
+    # the container still runs.
+    FakeDocker.start(fn
+      "GET", "/containers/json" <> _ ->
+        :counters.add(requests, 1, 1)
+        if :counters.get(requests, 1) > 2, do: Process.sleep(:infinity)
+        {200, [listed_container()]}
 
-      assert has_element?(view, "#container-abc button", "Start")
-    end
+      _, _ ->
+        {404, %{"message" => "Not found"}}
+    end)
+
+    {:ok, view, _html} = live(conn, ~p"/manage")
+    send(view.pid, {:container_status_update, {"abc", :exited}})
+    assert has_element?(view, "#container-abc button", "Start")
   end
 
   describe "Compose projects" do
@@ -93,12 +105,14 @@ defmodule HomeyardWeb.ContainerLiveTest do
         listed_container(%{"Id" => "alone", "Names" => ["/alone"], "Labels" => %{}})
       ]
 
+      {:ok, docker} = Agent.start_link(fn -> containers end)
+
       FakeDocker.start(fn
-        "GET", "/containers/json" <> _ -> {200, containers}
+        "GET", "/containers/json" <> _ -> {200, Agent.get(docker, & &1)}
         _, _ -> {404, %{"message" => "Not found"}}
       end)
 
-      %{dir: dir}
+      %{dir: dir, docker: docker}
     end
 
     defp row_ids(view) do
@@ -198,11 +212,16 @@ defmodule HomeyardWeb.ContainerLiveTest do
                "/ --progress json --project-name shop stop\n"
     end
 
-    test "say why they can't be started", %{conn: conn, dir: dir} do
+    test "say why they can't be started", %{conn: conn, dir: dir, docker: docker} do
       start_compose(dir)
       adopted = %{project: "shop", dir: "/srv", files: ["/srv/compose.yml"], env_files: []}
       put_app(dir, "my-shop", %{name: "My Shop", source: "adopted", adopted: adopted})
       {:ok, view, _html} = live(conn, ~p"/manage")
+
+      # A refresh in the background has to find the same
+      Agent.update(docker, fn containers ->
+        for container <- containers, do: %{container | "State" => "exited"}
+      end)
 
       for id <- ["web", "db"], do: send(view.pid, {:container_status_update, {id, :exited}})
       File.write!(Path.join(dir, "done"), "the database is unhealthy\n")
@@ -502,6 +521,41 @@ defmodule HomeyardWeb.ContainerLiveTest do
     send(view.pid, :containers_refresh)
     assert_patch(view, ~p"/manage/new")
     assert has_element?(view, "h1", "web")
+  end
+
+  test "ignores an older list that arrives late", %{conn: conn} do
+    test = self()
+    {:ok, docker} = Agent.start_link(fn -> {0, [listed_container()]} end)
+
+    FakeDocker.start(fn
+      "GET", "/containers/json" <> _ ->
+        {count, list} =
+          Agent.get_and_update(docker, fn {count, list} ->
+            {{count + 1, list}, {count + 1, list}}
+          end)
+
+        # The page asks twice while it is opened, and then in the background
+        if count == 3 do
+          send(test, {:held, self()})
+          receive do: (:answer -> :ok)
+        end
+
+        {200, list}
+
+      _, _ ->
+        {404, %{"message" => "Not found"}}
+    end)
+
+    {:ok, view, _html} = live(conn, ~p"/manage/abc")
+    assert_receive {:held, held}, 5_000
+
+    Agent.update(docker, fn {count, _list} -> {count, []} end)
+    send(view.pid, :containers_refresh)
+    assert has_element?(view, "#gone")
+
+    send(held, :answer)
+    render_async(view, 5_000)
+    assert has_element?(view, "#gone")
   end
 
   test "says when Docker can't be reached", %{conn: conn} do

@@ -4,7 +4,6 @@ defmodule HomeyardWeb.HomeLive do
   import HomeyardWeb.ContainerLive.Components
   import HomeyardWeb.Widget, only: [widget: 1]
 
-  alias Homeyard.Containers
   alias Homeyard.Containers.Container
   alias Homeyard.Clock
   alias Homeyard.Home
@@ -182,8 +181,7 @@ defmodule HomeyardWeb.HomeLive do
     do: {:noreply, assign(socket, :apps, apps)}
 
   def handle_info(:refresh, socket) do
-    {:noreply,
-     start_async(socket, :refresh, fn -> {Metrics.sample(), Containers.fetch_containers()} end)}
+    {:noreply, start_async(socket, :refresh, fn -> {Metrics.sample(), Actions.fetch()} end)}
   end
 
   def handle_info(:containers_refresh, socket), do: {:noreply, Actions.load(socket)}
