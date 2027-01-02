@@ -51,11 +51,12 @@ defmodule HomeyardWeb.ComposeLiveTest do
     view |> element("#compose-form") |> render_submit()
     view |> element("button", "Install anyway") |> render_click()
     assert_finished({:app_finished, "shop", :install, :ok})
-    assert_redirect(view, ~p"/store/shop")
+    assert_redirect(view, ~p"/manage/shop")
     assert File.read!(Path.join(dir, "shop/.env")) =~ "OTHER=1\nPASS=abc\n"
 
-    {:ok, view, _html} = live(conn, ~p"/store/shop")
+    {:ok, view, _html} = live(conn, ~p"/manage/shop")
     assert has_element?(view, "h1", "Shop")
+    view |> element("button", "Backups") |> render_click()
     assert has_element?(view, "button", "Back up now")
   end
 
@@ -94,7 +95,7 @@ defmodule HomeyardWeb.ComposeLiveTest do
     {:ok, "shop"} = Apps.install_compose(attrs)
     assert_finished({:app_finished, "shop", :install, :ok})
 
-    {:ok, view, _html} = live(conn, ~p"/store/shop")
+    {:ok, view, _html} = live(conn, ~p"/manage/shop")
 
     {:ok, view, _html} =
       view
@@ -126,7 +127,7 @@ defmodule HomeyardWeb.ComposeLiveTest do
     view |> element("button", "Save and restart") |> render_click()
     assert_finished({:app_finished, "shop", :edit, :ok})
     assert [%{kind: :edit}] = Apps.list_backups("shop")
-    assert_redirect(view, ~p"/store/shop")
+    assert_redirect(view, ~p"/manage/shop")
 
     assert File.read!(Path.join(dir, "shop/docker-compose.yml")) =~ "41940"
     env = File.read!(Path.join(dir, "shop/.env"))

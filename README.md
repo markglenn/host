@@ -158,7 +158,7 @@ The widgets that are part of Homeyard are modules in `lib/homeyard_web/widgets`.
 The other widgets show data from an app or a service. You add them with "New widget". Each has a folder in `priv/widgets` with a `widget.yml`. To make one, copy a folder, and change its name and the `id`. The file has:
 
   * `size`: `small` or `wide`
-  * `apps`: the ids of the apps that it is for, such as `[immich]`. Their pages in the store offer it. Leave it out for a service that isn't an app
+  * `apps`: the ids of the apps that it is for, such as `[immich]`. Their pages offer it once they are installed. Leave it out for a service that isn't an app
   * `settings`: what to ask for. The `type` is `text`, `number`, `url`, `secret` or `choice`, which also has `options`
   * `fetch`: the `url` that answers with JSON, optionally with `headers` or `basic_auth`, and how often to ask with `every`, such as `5m`. Settings are used as `{id}`
   * `show`: what to take out of the answer. The `value` is where it is, such as `current.temperature`, or `items.0.name` in a list. Instead of only a path, a value can have `path`, `format` (`bytes`), `decimals`, `before`, `after`, and `names` for texts in place of values. The `type` is one of these, which can all have a `label`, and a `detail` that is another value:
@@ -186,15 +186,15 @@ The apps in the store are in the [homeyard-catalog](https://github.com/homeyarda
 
 With Claude Code, `/add-app paperless-ngx` makes the definition of an app, or updates it, in a copy of that repository in `../homeyard-catalog`. It looks up the official Compose file, tries the app with Docker, and takes screenshots. Look at the result before you merge it.
 
-When an app is installed, its page asks for the variables in its Compose file. You can change them there later too. Homeyard then restarts the app, and goes back to the old values if a container stops within a few seconds. Your choices stay when you update the app, and when you install it again with the data that you kept. The page also lists the variables that Homeyard manages, and why.
+When you install an app, its page in the store asks for the variables in its Compose file. Once it is installed, everything of the app is on its page in Manage: updates, backups, logs, settings and uninstalling it. You can change the variables there, under "Configure". Homeyard then restarts the app, and goes back to the old values if a container stops within a few seconds. Your choices stay when you update the app, and when you install it again with the data that you kept. The page also lists the variables that Homeyard manages, and why.
 
 The store also has the images of [LinuxServer.io](https://www.linuxserver.io) that need no more than a `/config` folder and folders that you pick. Homeyard gets the list, and the variables of each image, from their API every day. `priv/linuxserver.yml` has what their data lacks, such as the variables for a password. When the catalog has an app with the same id, the store shows that one. If you installed the one of LinuxServer.io before that, you keep it, with its updates.
 
 You choose the places to pick folders in, such as `/mnt/media`. There are none at first. Add them when you pick a folder, or in the settings. Apps keep their folders when you remove a place. If you shared folders one by one with Homeyard's container, those are places too. In production, you can also set places with `FOLDER_ROOTS`, separated by colons. You can't pick hidden folders, those of the system, or all of a home folder. Most apps run as the same user as Homeyard, so they can use the same files.
 
-Some apps in the catalog, such as Immich, can keep their own files in a folder that you pick, instead of in a Docker volume. You can pick it when installing them, or move the files there later with "Move", under "Configure" on the app's page in Manage. Homeyard then stops the app and copies them to an empty folder. The old files stay until you delete them. When you uninstall such an app and keep its data, Homeyard remembers the folder for the next time. Homeyard never deletes folders that you connected, and doesn't back them up.
+Some apps in the catalog, such as Immich, can keep their own files in a folder that you pick, instead of in a Docker volume. You can pick it when installing them, or move the files there later with "Move", under "Configure" on the app's page. Homeyard then stops the app and copies them to an empty folder. The old files stay until you delete them. When you uninstall such an app and keep its data, Homeyard remembers the folder for the next time. Homeyard never deletes folders that you connected, and doesn't back them up.
 
-You update installed apps in the store, to the version in the catalog. Homeyard makes a [backup](#backups) first, and doesn't update if that fails. If a container stops within a few seconds, Homeyard goes back to that backup. If the app breaks later, you can restore it yourself. "Skip the backup" updates without one.
+You update an installed app on its page, to the version in the catalog. The store lists all updates, and can install those from the catalog together. Homeyard makes a [backup](#backups) first, and doesn't update if that fails. If a container stops within a few seconds, Homeyard goes back to that backup. If the app breaks later, you can restore it yourself. "Skip the backup" updates without one.
 
 The `homeyard.name` label of a container is the name that Homeyard shows. Add `homeyard.helper: "true"` to those that shouldn't be on the home screen, such as a database. When you uninstall an app, Homeyard removes its images, unless another container uses them.
 
@@ -215,7 +215,7 @@ An app gets all cards of these kinds. Homeyard looks for them again when an app 
 
 Homeyard runs a copy of the file with the variables filled in. You can pick another folder for the ones in the file, or for a Docker volume, and other ports. Ports without an address get the one from the "App access" setting. Homeyard keeps the original as `compose.original.yml` in the app's folder.
 
-"Edit" on the app's page changes all of this later. You also use it to update such an app. Homeyard makes a [backup](#backups) first, and goes back to it, with the old file and images, if a container stops within a few seconds. You can turn the backup off, such as when the disk is too full for one. Homeyard then can't undo changes to the app's data.
+"Edit the Compose file", under "Configure" on the app's page, changes all of this later. You also use it to update such an app. Homeyard makes a [backup](#backups) first, and goes back to it, with the old file and images, if a container stops within a few seconds. You can turn the backup off, such as when the disk is too full for one. Homeyard then can't undo changes to the app's data.
 
 ### Adopting apps
 
@@ -223,17 +223,17 @@ Homeyard runs a copy of the file with the variables filled in. You can pick anot
 
 Updating or saving a file downloads the newest images and restarts what changed. Homeyard goes back to the old files and images when a container stops within a few seconds. Images that you build yourself aren't updated, and Homeyard can't make backups of adopted apps yet. When Homeyard runs in a container, it needs access to the folder of the app, and may write there to edit its files.
 
-About once a day, Homeyard looks for newer images of these apps, and of apps from your own Compose file. The store says when there is one. Homeyard asks the registry of each image, such as Docker Hub, without downloading anything. It asks about one image at a time, with a pause in between. Under Manage, *Check for updates* looks right away.
+About once a day, Homeyard looks for newer images of these apps, and of apps from your own Compose file. The store says when there is one. Homeyard asks the registry of each image, such as Docker Hub, without downloading anything. It asks about one image at a time, with a pause in between. *Check for updates* on the app's page looks right away.
 
 A tag such as `latest` or `18` can point to a newer image over time. *Update* downloads that image. For a tag of one version, such as `1.2.3`, Homeyard tells you which newer one there is, and you change the file yourself. For databases, Homeyard only looks within the same major version, as a newer one often can't read the old data. It skips images of a registry that needs an account.
 
 ### Backups
 
-An app's page in the store can back it up, and go back to a backup. A backup has the app's volumes, what it keeps in its own folder, its settings and its version. It doesn't have the folders that you connected. If an update fails, the database of an app goes back but the files in your folder don't. Homeyard stops the app while it copies the volumes, as a copy of a database that is in use may not work.
+"Backups" on an app's page can back it up, and go back to a backup. A backup has the app's volumes, what it keeps in its own folder, its settings and its version. It doesn't have the folders that you connected. If an update fails, the database of an app goes back but the files in your folder don't. Homeyard stops the app while it copies the volumes, as a copy of a database that is in use may not work.
 
 Before restoring, Homeyard makes a backup of how the app is now, and goes back to that if something fails. It keeps only the last of those. Homeyard also makes a backup before it updates an app of the store, or edits one of a Compose file. It keeps the last three of those.
 
-A backup has the names of the images, and not the images themselves. With a tag such as `latest`, restoring goes back to the old data, but not always to the old version. Backups stay when you uninstall an app, and restoring one installs the app again.
+A backup has the names of the images, and not the images themselves. With a tag such as `latest`, restoring goes back to the old data, but not always to the old version. Backups stay when you uninstall an app. Its page in the store then has them, and restoring one installs the app again.
 
 Backups are in `backups` next to the database, or in `BACKUPS_PATH`, and in `data/backups` in development. Each is a folder that you can copy to another disk or machine, with the volumes as `.tar.gz` files. They also have the app's passwords, so keep them private. A backup on the same disk doesn't help when that disk breaks.
 

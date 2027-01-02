@@ -70,19 +70,21 @@ defmodule HomeyardWeb.AdoptLiveTest do
     {:ok, view, _html} = live(conn, ~p"/store/adopt")
     assert has_element?(view, "#project-shop", context.project)
     view |> element("#project-shop button") |> render_click()
-    assert_redirect(view, ~p"/store/compose-shop")
+    assert_redirect(view, ~p"/manage/compose-shop")
 
     assert [%{id: "compose-shop"}] = Apps.list_adopted()
     # Nothing that is for the apps Homeyard installed should touch it
     assert Apps.list_installed() == []
 
-    {:ok, view, _html} = live(conn, ~p"/store/compose-shop")
+    {:ok, view, _html} = live(conn, ~p"/manage/compose-shop")
     assert has_element?(view, "h1", "Shop")
+    assert has_element?(view, "button", "Logs")
+    refute has_element?(view, "button", "Backups")
     refute has_element?(view, "button", "Uninstall")
     render_async(view)
 
     view |> element("button", "Stop managing") |> render_click()
-    assert_redirect(view, ~p"/store")
+    assert_redirect(view, ~p"/manage")
     assert Apps.list_adopted() == []
     assert Enum.sort(File.ls!(context.project)) == [".env", "compose.yml"]
     # Compose only read the files

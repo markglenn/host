@@ -13,6 +13,7 @@ defmodule HomeyardWeb.ContainerLive.Index do
   alias Homeyard.Containers.Container
   alias Homeyard.Machine
   alias Homeyard.Terminals
+  alias HomeyardWeb.AppPage
   alias HomeyardWeb.AppSettings
   alias HomeyardWeb.ContainerLive.Actions
 
@@ -41,7 +42,9 @@ defmodule HomeyardWeb.ContainerLive.Index do
        errors: %{},
        # The app that updates were looked for, and how that went
        check: nil,
+       # The app that the page is of, which stays while its containers are replaced
        app: nil,
+       app_id: nil,
        pane: "details",
        stats: %{},
        selected_id: nil,
@@ -53,19 +56,37 @@ defmodule HomeyardWeb.ContainerLive.Index do
        timer: nil
      )
      |> AppSettings.mount()
+     |> AppPage.mount()
      |> load_updates()
      |> Actions.load()
      |> refresh()}
   end
 
   @impl true
+  # The id is that of a container, or of an app. That of an app stays the same when its
+  # containers are replaced, and also works without any.
   def handle_params(params, uri, socket) do
-    {:noreply,
-     socket
-     |> assign(host: URI.parse(uri).host, selected_id: params["id"], service: nil)
-     |> update(:pane, &if(params["pane"] == "configure", do: "configure", else: &1))
-     |> select()}
+    socket =
+      socket
+      |> assign(host: URI.parse(uri).host, selected_id: params["id"], app_id: nil, service: nil)
+      |> update(
+        :pane,
+        &if(params["pane"] in ["configure", "backups"], do: params["pane"], else: &1)
+      )
+      |> select()
+
+    if missing?(socket.assigns) and in_store?(params["id"]),
+      do: {:noreply, go_to_store(socket, params["id"])},
+      else: {:noreply, socket}
   end
+
+  defp missing?(%{selected_id: id, selected: selected, app: app}),
+    do: id != nil and selected == nil and app == nil
+
+  defp in_store?(id), do: Enum.any?(Apps.list_catalog() ++ Apps.list_backed_up(), &(&1.id == id))
+
+  # So that the back button doesn't lead here, and then to the store again
+  defp go_to_store(socket, id), do: push_navigate(socket, to: ~p"/store/#{id}", replace: true)
 
   @impl true
   def handle_event("filter", %{"filter" => filter}, socket),
@@ -139,6 +160,10 @@ defmodule HomeyardWeb.ContainerLive.Index do
   def handle_info({:app_progress, id, progress}, socket),
     do: {:noreply, update(socket, :operations, &Map.put(&1, id, progress))}
 
+  # It can be installed again there, and has its backups
+  def handle_info({:app_finished, id, :uninstall, :ok}, %{assigns: %{page: %{id: id}}} = socket),
+    do: {:noreply, go_to_store(socket, id)}
+
   def handle_info({:app_finished, id, _action, result}, socket) do
     socket =
       socket
@@ -146,6 +171,8 @@ defmodule HomeyardWeb.ContainerLive.Index do
       |> load_updates()
       |> Actions.load()
       |> select()
+
+    socket = if id == socket.assigns.page.id, do: load_page(socket), else: socket
 
     case result do
       {:error, message} ->
@@ -222,7 +249,19 @@ defmodule HomeyardWeb.ContainerLive.Index do
     %{containers: containers, selected_id: id, selected: previous, service: service} =
       socket.assigns
 
-    selected = id && Enum.find(containers, &(&1.id == id))
+    apps = Apps.list_installed() ++ Apps.list_adopted()
+    own = id && Enum.find(apps, &(&1.id == id))
+
+    selected =
+      id &&
+        (Enum.find(containers, &(&1.id == id)) || (own && AppPage.main_container(containers, own)))
+
+    app =
+      cond do
+        own -> own
+        selected -> Apps.find_by_container(selected)
+        true -> Enum.find(apps, &(&1.id == socket.assigns.app_id))
+      end
 
     # The logs end when the container stops, so read them again once it started
     new_logs? =
@@ -232,14 +271,15 @@ defmodule HomeyardWeb.ContainerLive.Index do
 
     socket =
       assign(socket,
-        groups: group(containers),
+        groups: group(containers, apps),
         selected: selected,
         service: if(selected, do: Container.compose_service(selected), else: service),
-        page_title: if(selected, do: selected.name, else: "Manage"),
-        app: selected && Apps.find_by_container(selected),
-        configure: selected && configure(selected)
+        page_title: (app && app.name) || (selected && selected.name) || "Manage",
+        app: app,
+        app_id: if(app, do: app.id, else: socket.assigns.app_id),
+        configure: configure(selected, app)
       )
-      |> select_settings()
+      |> select_app()
 
     socket = if new_logs?, do: assign(socket, :log_topic, Ecto.UUID.generate()), else: socket
 
@@ -253,23 +293,25 @@ defmodule HomeyardWeb.ContainerLive.Index do
       else: socket
   end
 
-  # What is filled in stays there while the list is refreshed, and while the
+  # What is filled in or opened stays there while the list is refreshed, and while the
   # containers are replaced to save it
-  defp select_settings(%{assigns: %{selected_id: id, app: app, settings: settings}} = socket) do
+  defp select_app(%{assigns: %{selected_id: id, selected: selected, app: app}} = socket) do
+    shown = socket.assigns.page.id
+
     cond do
-      id == nil and settings.id != nil ->
-        AppSettings.load(socket, nil, nil)
+      app != nil and app.id != shown ->
+        socket |> AppSettings.load(app.id, app) |> load_page()
 
-      app != nil and app.id != settings.id ->
-        AppSettings.load(socket, app.id, app)
-
-      socket.assigns.selected != nil and app == nil and settings.id != nil ->
-        AppSettings.load(socket, nil, nil)
+      shown != nil and (id == nil or (selected != nil and app == nil)) ->
+        socket |> AppSettings.load(nil, nil) |> AppPage.load(nil, nil)
 
       true ->
         socket
     end
   end
+
+  defp load_page(%{assigns: %{app: nil}} = socket), do: socket
+  defp load_page(%{assigns: %{app: app}} = socket), do: AppPage.load(socket, app.id, app)
 
   defp load_settings(%{assigns: %{settings: %{id: id}}} = socket) do
     case Enum.find(Apps.list_installed() ++ Apps.list_adopted(), &(&1.id == id)) do
@@ -279,8 +321,8 @@ defmodule HomeyardWeb.ContainerLive.Index do
   end
 
   # The containers of a Compose project together, unless it only has one
-  defp group(containers) do
-    apps = Map.new(Apps.list_installed() ++ Apps.list_adopted(), &{Apps.project(&1), &1})
+  defp group(containers, apps) do
+    apps = Map.new(apps, &{Apps.project(&1), &1})
 
     containers
     |> Enum.group_by(&(&1.compose_project || {:none, &1.id}))
@@ -307,11 +349,11 @@ defmodule HomeyardWeb.ContainerLive.Index do
 
   # Where the settings of a container can be changed, which depends on who has them.
   # Docker can't change its ports, so it has to be created again for that.
-  defp configure(container) do
-    app = Apps.find_by_container(container)
+  defp configure(nil, nil), do: nil
 
+  defp configure(container, app) do
     cond do
-      Machine.own_container?(container.id) ->
+      container && Machine.own_container?(container.id) ->
         {:note, "Homeyard can't change its own port. Change it where you started Homeyard."}
 
       app && app.source == :adopted ->
@@ -332,18 +374,21 @@ defmodule HomeyardWeb.ContainerLive.Index do
     end
   end
 
-  defp panes(configure) do
-    [{"details", "Details"}, {"logs", "Logs"}] ++
-      if(configurable?(configure), do: [{"configure", "Configure"}], else: [])
+  # An app can be without containers, such as while they are replaced
+  defp panes(selected, app, configure) do
+    if(selected, do: [{"details", "Details"}, {"logs", "Logs"}], else: []) ++
+      if(configurable?(configure), do: [{"configure", "Configure"}], else: []) ++
+      if(app && app.source != :adopted, do: [{"backups", "Backups"}], else: [])
   end
 
   defp configurable?(configure), do: configure == :settings or match?({:link, _}, configure)
 
-  # Another container may have nothing to configure
-  defp pane("configure", configure),
-    do: if(configurable?(configure), do: "configure", else: "details")
-
-  defp pane(pane, _configure), do: pane
+  # Another container or app may not have the one that was open
+  defp pane(pane, panes) do
+    if List.keymember?(panes, pane, 0) or panes == [],
+      do: pane,
+      else: panes |> hd() |> elem(0)
+  end
 
   # Whether there is a newer version to install, and what to say about it
   defp update_status(nil, _updates, _image_updates), do: {false, nil}
@@ -361,7 +406,7 @@ defmodule HomeyardWeb.ContainerLive.Index do
   defp update_status(%{id: id}, updates, _image_updates) do
     case updates[id] do
       nil -> {false, nil}
-      # The store says why it can't be installed
+      # The page says why it can't be installed
       {status, new} -> {status == :available, "Version #{new.version} is available"}
     end
   end
@@ -383,9 +428,12 @@ defmodule HomeyardWeb.ContainerLive.Index do
       else: "stop"
   end
 
-  # The other containers of the same app, to switch between them
-  defp siblings(groups, selected) do
-    Enum.find(groups, &(&1.project != nil and &1.project == selected.compose_project))
+  # The containers of the same app or Compose project, to switch between them
+  defp siblings(_groups, nil, nil), do: nil
+
+  defp siblings(groups, selected, app) do
+    project = if app, do: Apps.project(app), else: selected.compose_project
+    Enum.find(groups, &(&1.project != nil and &1.project == project))
   end
 
   defp filters, do: @filters
@@ -402,6 +450,16 @@ defmodule HomeyardWeb.ContainerLive.Index do
   # Also counts those that the filter leaves out
   defp running_text(%{containers: containers}),
     do: "#{Enum.count(containers, &running?/1)} of #{length(containers)} running"
+
+  defp app_summary(_selected, %{} = group) do
+    case problems(group) do
+      0 -> running_text(group)
+      count -> "#{running_text(group)}, #{problems_text(count)}"
+    end
+  end
+
+  defp app_summary(nil, nil), do: "It has no containers now"
+  defp app_summary(selected, nil), do: summary(selected)
 
   defp problems(%{containers: containers}), do: Enum.count(containers, &Container.problem/1)
 
@@ -424,6 +482,56 @@ defmodule HomeyardWeb.ContainerLive.Index do
       {:stopped, _} -> "Stopped"
       {:busy, _} -> status_label(container)
     end
+  end
+
+  attr :container, Container, required: true
+
+  defp container_actions(assigns) do
+    ~H"""
+    <.container_button container={@container} />
+    <.button
+      type="button"
+      variant="secondary"
+      phx-click="restart"
+      phx-value-id={@container.id}
+      disabled={Container.state(@container) not in [:running, :crashing]}
+    >
+      Restart
+    </.button>
+    <a
+      :if={running?(@container)}
+      id="open-terminal"
+      href={~p"/terminal?#{[container: @container.id]}"}
+      phx-hook="TerminalWindowHook"
+      data-container={@container.id}
+      class={button_class("secondary")}
+    >
+      Terminal
+    </a>
+    <%!-- Keeps its place, so the others don't move when the app stops --%>
+    <.button :if={!running?(@container)} type="button" variant="secondary" disabled>
+      Terminal
+    </.button>
+    """
+  end
+
+  attr :group, :map, required: true
+  attr :operation, :any, required: true
+
+  # Starts or stops all containers of an app
+  defp group_button(assigns) do
+    assigns = assign(assigns, :action, project_action(assigns.group))
+
+    ~H"""
+    <.start_stop
+      action={@action}
+      label={@operation && HomeyardWeb.StoreLive.Index.progress_text(@operation)}
+      name={@group.name}
+      phx-click={"#{@action}-project"}
+      phx-value-project={@group.project}
+      disabled={@operation != nil or (@action == "stop" and own?(@group))}
+    />
+    """
   end
 
   defp running_summary("–"), do: "Running"

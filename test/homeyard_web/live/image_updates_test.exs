@@ -194,7 +194,7 @@ defmodule HomeyardWeb.ImageUpdatesTest do
     {:ok, view, _html} = live(conn, ~p"/manage/abc")
     assert has_element?(view, "#app-update", "A newer image is available")
 
-    {:ok, view, _html} = live(conn, ~p"/store/shop")
+    {:ok, view, _html} = live(conn, ~p"/manage/shop")
     assert has_element?(view, "#image-updates", "newer image")
     assert has_element?(view, ~s(#update a[href="https://github.com/me/shop/releases"]))
 
@@ -207,7 +207,7 @@ defmodule HomeyardWeb.ImageUpdatesTest do
     Agent.update(registry, &%{&1 | tags: ["1.3.0"]})
     :ok = ImageUpdates.check()
 
-    {:ok, view, _html} = live(conn, ~p"/store/shop")
+    {:ok, view, _html} = live(conn, ~p"/manage/shop")
     assert has_element?(view, "#image-updates", "Version 1.3.0 is out")
     assert has_element?(view, ~s(#update a[href="/store/shop/edit"]))
     refute has_element?(view, "#update button")

@@ -48,7 +48,13 @@ defmodule HomeyardWeb.AppSettings do
   """
   @spec load(Socket.t(), Apps.App.id() | nil, Apps.App.t() | nil, Apps.App.t() | nil) ::
           Socket.t()
-  def load(socket, id, app, offered \\ nil) do
+  def load(socket, id, app, offered \\ nil)
+
+  # Everything of an adopted app is in its own files
+  def load(socket, id, %{source: :adopted}, _offered),
+    do: assign(socket, :settings, %{@empty | id: id})
+
+  def load(socket, id, app, offered) do
     socket
     |> assign(:settings, %{
       @empty
@@ -620,12 +626,14 @@ defmodule HomeyardWeb.AppSettings do
   end
 
   attr :error, :string, required: true
+  attr :title, :string, default: "Something went wrong"
+  attr :class, :string, default: nil
 
   @doc "Why it failed."
   def failure(assigns) do
     ~H"""
-    <div role="alert" class="card px-5 py-4">
-      <p class="font-medium text-warn">Something went wrong</p>
+    <div role="alert" class={["card px-5 py-4", @class]}>
+      <p class="font-medium text-warn">{@title}</p>
       <p class="mt-1 whitespace-pre-line font-mono text-sm [overflow-wrap:anywhere]">{@error}</p>
     </div>
     """

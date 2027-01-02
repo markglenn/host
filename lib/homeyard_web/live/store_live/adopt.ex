@@ -21,7 +21,7 @@ defmodule HomeyardWeb.StoreLive.Adopt do
   @impl true
   def handle_event("adopt", %{"project" => project}, socket) do
     case Adopted.adopt(project) do
-      {:ok, id} -> {:noreply, push_navigate(socket, to: ~p"/store/#{id}")}
+      {:ok, id} -> {:noreply, push_navigate(socket, to: ~p"/manage/#{id}")}
       {:error, message} -> {:noreply, update(socket, :errors, &Map.put(&1, project, message))}
     end
   end

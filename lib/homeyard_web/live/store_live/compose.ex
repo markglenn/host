@@ -53,6 +53,7 @@ defmodule HomeyardWeb.StoreLive.Compose do
 
         socket =
           assign(socket,
+            active_tab: :manage,
             app: app,
             page_title: "Edit #{app.name}",
             form: %{
@@ -202,7 +203,7 @@ defmodule HomeyardWeb.StoreLive.Compose do
   def handle_info({:app_finished, id, action, result}, %{assigns: %{installing: id}} = socket) do
     case result do
       :ok when action in [:install, :edit] ->
-        {:noreply, push_navigate(socket, to: ~p"/store/#{id}")}
+        {:noreply, push_navigate(socket, to: ~p"/manage/#{id}")}
 
       # Something from another page
       :ok ->
@@ -273,7 +274,7 @@ defmodule HomeyardWeb.StoreLive.Compose do
     ~H"""
     <main class="panel flex w-full max-w-[900px] flex-col gap-5 px-5 py-6 sm:px-7">
       <.link
-        navigate={if @app, do: ~p"/store/#{@app.id}", else: ~p"/store"}
+        navigate={if @app, do: ~p"/manage/#{@app.id}", else: ~p"/store"}
         class="inline-flex min-h-[44px] items-center gap-1 self-start text-soft"
       >
         <.icon name="hero-chevron-left-mini" /> {if @app, do: @app.name, else: "Store"}

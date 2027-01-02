@@ -57,6 +57,9 @@ Update notices for every app
      Changing the file is left to the user
    - Manage shows them too, also those of the store
 
+One page for each installed app, on Manage
+   - Updates, backups, logs, settings and uninstalling. The store is for installing
+
 Start and stop a whole app on Manage
    - In the order that Compose uses, so an app finds its database
 

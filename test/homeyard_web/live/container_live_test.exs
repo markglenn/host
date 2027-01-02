@@ -345,10 +345,70 @@ defmodule HomeyardWeb.ContainerLiveTest do
       refute has_element?(view, "#port-form button")
       refute has_element?(view, "main [role=alert]")
 
-      # The store leads here, in place of having the same settings
-      {:ok, view, _html} = live(conn, ~p"/store/working")
-      assert has_element?(view, ~s(#configure a[href="/manage/abc?pane=configure"]))
-      refute has_element?(view, "#port-form")
+      # The store has no page for it while it is installed
+      assert {:error, {:live_redirect, %{to: "/manage/working"}}} = live(conn, ~p"/store/working")
+    end
+
+    test "is on one page with everything else of the app", %{conn: conn, dir: dir} do
+      put_app(dir, "shop", %{login: %{password: "abc"}, website: "https://example.com"})
+
+      container = fn id, service, more ->
+        labels = %{
+          "com.docker.compose.project" => "homeyard-shop",
+          "com.docker.compose.service" => service
+        }
+
+        listed_container(
+          Map.merge(%{"Id" => id, "Names" => ["/" <> id], "Labels" => labels}, more)
+        )
+      end
+
+      containers = [
+        container.("a-db", "db", %{"Ports" => []}),
+        container.("shop-web", "web", %{})
+      ]
+
+      FakeDocker.start(fn
+        "GET", "/containers/json" <> _ -> {200, containers}
+        _, _ -> {404, %{"message" => "Not found"}}
+      end)
+
+      # The address of the app shows the container that is opened
+      {:ok, view, _html} = live(conn, ~p"/manage/shop")
+      assert has_element?(view, "h1", "Shop")
+      assert has_element?(view, "#selected", "2 of 2 running")
+      assert has_element?(view, ~s(#siblings a[aria-current="page"]), "web")
+      assert has_element?(view, "#selected a", "Website")
+      assert has_element?(view, "#uninstall button", "Uninstall")
+      assert has_element?(view, ~s(button[phx-click="stop-project"]))
+
+      view |> element("button", "Backups") |> render_click()
+      assert has_element?(view, "#backups button", "Back up now")
+      view |> element("#uninstall button") |> render_click()
+      view |> element("button", "Show") |> render_click()
+
+      # Another container of the same app leaves the page as it is
+      view |> element("#siblings a", "db") |> render_click()
+      assert_patch(view, ~p"/manage/a-db")
+      assert has_element?(view, "h1", "Shop")
+      assert has_element?(view, "#backups")
+      assert has_element?(view, "button", "Uninstall and keep data")
+      assert has_element?(view, "dd", "abc")
+      assert has_element?(view, ~s(#container-actions button[aria-label="Stop a-db"]))
+
+      view |> element("button", "Logs") |> render_click()
+      assert has_element?(view, ~s([data-type="logs"][data-container-id="a-db"]))
+    end
+
+    test "is also there for an app without containers", %{conn: conn, dir: dir} do
+      put_app(dir, "shop", %{})
+      FakeDocker.start(fn _, _ -> {200, []} end)
+      {:ok, view, _html} = live(conn, ~p"/manage/shop")
+      assert has_element?(view, "#selected", "It has no containers now")
+      assert has_element?(view, "#configure #port-input")
+      assert has_element?(view, "#uninstall button", "Uninstall")
+      refute has_element?(view, "button", "Logs")
+      refute has_element?(view, "#gone")
     end
 
     test "picks the folders of an app", %{conn: conn, dir: dir} do
@@ -396,7 +456,7 @@ defmodule HomeyardWeb.ContainerLiveTest do
       Homeyard.Apps.broadcast(:catalog_changed)
       assert has_element?(list, "#container-abc", "Update available")
       assert has_element?(view, "#app-update", "Version #{newest} is available")
-      assert has_element?(view, ~s(#app-update a[href="/store/working"]))
+      assert has_element?(view, "#update button", "Update")
       assert has_element?(view, "#app-update button", "Check for updates")
     end
 

@@ -46,11 +46,14 @@
   </p>
 
   <p
-    :if={@selected_id && !@selected && !@docker_error && !@operations[@settings.id]}
+    :if={
+      @selected_id && !@selected && !@app && !@docker_error && !@operations[@page.id] &&
+        !@errors[@page.id]
+    }
     id="gone"
     class="card px-5 py-4"
   >
-    This container isn't there anymore. It may have been removed, or replaced by a new one.
+    This isn't there anymore. It may have been removed, or replaced by a new one.
   </p>
 
   <section :if={!@selected_id} aria-label="App list" class="card min-w-0 overflow-x-auto">
@@ -103,16 +106,7 @@
               </p>
             </th>
             <td class="py-2 pl-2 pr-5 text-right">
-              <% action = project_action(group) %>
-              <% operation = @operations[group.operation_id] %>
-              <.start_stop
-                action={action}
-                label={operation && HomeyardWeb.StoreLive.Index.progress_text(operation)}
-                name={group.name}
-                phx-click={"#{action}-project"}
-                phx-value-project={group.project}
-                disabled={operation != nil or (action == "stop" and own?(group))}
-              />
+              <.group_button group={group} operation={@operations[group.operation_id]} />
             </td>
           </tr>
           <tr
@@ -177,33 +171,33 @@
     </table>
   </section>
 
-  <.progress
-    :if={operation = @selected_id && @operations[@settings.id]}
-    operation={operation}
-  />
-  <.failure :if={error = @selected_id && @errors[@settings.id]} error={error} />
-
-  <div :if={@selected} id="selected" class="contents">
+  <div :if={@selected || @app} id="selected" class="contents">
+    <% group = siblings(@groups, @selected, @app) %>
+    <% main = if @app, do: AppPage.main_container(@containers, @app), else: @selected %>
+    <% panes = panes(@selected, @app, @configure) %>
+    <% pane = pane(@pane, panes) %>
     <div class="flex flex-wrap items-center gap-x-5 gap-y-4">
       <span class="h-[68px] w-[68px] flex-none">
         <span class="block origin-top-left scale-[.63]">
           <.app_icon
-            name={@selected.name}
-            image={@selected.image}
-            logo={Container.logo(@selected)}
-            dimmed={Container.state(@selected) == :stopped}
+            name={if @app, do: @app.name, else: @selected.name}
+            image={if main, do: main.image, else: @app.id}
+            logo={(main && Container.logo(main)) || (@app && @app.logo)}
+            dimmed={main == nil or Container.state(main) == :stopped}
           />
         </span>
       </span>
       <div class="min-w-0 flex-[1_1_190px]">
         <h1 class="text-[30px] font-semibold leading-tight tracking-[-0.01em] [overflow-wrap:anywhere]">
-          {@selected.name}
+          {if @app, do: @app.name, else: @selected.name}
         </h1>
-        <p class="mt-1 text-soft">{summary(@selected)}</p>
+        <p :if={@selected || group || !@docker_error} class="mt-1 text-soft">
+          {app_summary(@selected, @app && group)}
+        </p>
       </div>
       <div role="group" aria-label="Actions" class="flex flex-wrap gap-2">
         <a
-          :if={url = app_url(@selected, @host)}
+          :if={url = main && app_url(main, @host)}
           href={url}
           target="_blank"
           rel="noopener"
@@ -211,68 +205,82 @@
         >
           Open
         </a>
-        <.container_button container={@selected} />
-        <.button
-          type="button"
-          variant="secondary"
-          phx-click="restart"
-          phx-value-id={@selected.id}
-          disabled={Container.state(@selected) not in [:running, :crashing]}
-        >
-          Restart
-        </.button>
-        <a
-          :if={running?(@selected)}
-          id="open-terminal"
-          href={~p"/terminal?#{[container: @selected.id]}"}
-          phx-hook="TerminalWindowHook"
-          data-container={@selected.id}
-          class={button_class("secondary")}
-        >
-          Terminal
-        </a>
-        <%!-- Keeps its place, so the others don't move when the app stops --%>
-        <.button :if={!running?(@selected)} type="button" variant="secondary" disabled>
-          Terminal
-        </.button>
+        <%!-- With more containers, each has its own actions below --%>
+        <.group_button
+          :if={@app && group}
+          group={group}
+          operation={@operations[group.operation_id]}
+        />
+        <.container_actions :if={@selected && !(@app && group)} container={@selected} />
       </div>
     </div>
 
-    <nav
-      :if={group = siblings(@groups, @selected)}
-      id="siblings"
-      aria-label={"Containers of #{group.name}"}
-      class="flex flex-wrap gap-1"
-    >
-      <.link
-        :for={container <- group.containers}
-        patch={~p"/manage/#{container.id}"}
-        replace
-        aria-current={container.id == @selected.id && "page"}
-        class={[
-          "inline-flex min-h-[44px] items-center rounded-xl px-3.5 font-medium",
-          if(container.id == @selected.id, do: "bg-ink/20", else: "text-soft hover:bg-ink/10")
-        ]}
-      >
-        {row_name(group, container)}
-        <span :if={Container.problem(container)} class="ml-2 text-sm text-warn">
-          Needs attention
-        </span>
-      </.link>
-    </nav>
+    <.progress :if={operation = @operations[@page.id]} operation={operation} />
+    <.failure :if={error = @errors[@page.id]} error={error} />
 
-    <section aria-label={@selected.name} class="card overflow-hidden">
+    <%= if @app do %>
+      <AppPage.update_card
+        app={@app}
+        operation={@operations[@app.id]}
+        update={@updates[@app.id]}
+        image_updates={@image_updates[@app.id] || []}
+        page={@page}
+      />
+      <AppPage.login app={@app} page={@page} />
+      <p :if={@app.note} class="card px-5 py-4">{@app.note}</p>
+    <% end %>
+
+    <div :if={group} class="flex flex-wrap items-center gap-x-5 gap-y-3">
+      <nav
+        id="siblings"
+        aria-label={"Containers of #{group.name}"}
+        class="flex min-w-0 flex-[1_1_300px] flex-wrap gap-1"
+      >
+        <.link
+          :for={container <- group.containers}
+          patch={~p"/manage/#{container.id}"}
+          replace
+          aria-current={@selected && container.id == @selected.id && "page"}
+          class={[
+            "inline-flex min-h-[44px] items-center rounded-xl px-3.5 font-medium",
+            if(@selected && container.id == @selected.id,
+              do: "bg-ink/20",
+              else: "text-soft hover:bg-ink/10"
+            )
+          ]}
+        >
+          {row_name(group, container)}
+          <span :if={Container.problem(container)} class="ml-2 text-sm text-warn">
+            Needs attention
+          </span>
+        </.link>
+      </nav>
+      <div
+        :if={@app && @selected}
+        id="container-actions"
+        role="group"
+        aria-label={"Actions of #{row_name(group, @selected)}"}
+        class="flex flex-wrap gap-2"
+      >
+        <.container_actions container={@selected} />
+      </div>
+    </div>
+
+    <section
+      aria-label={if @selected, do: @selected.name, else: @app.name}
+      class="card overflow-hidden"
+    >
       <div class="flex items-center gap-5 px-5 pt-1">
-        <div role="group" aria-label="Details" class="flex gap-5">
+        <div role="group" aria-label="Details" class="flex gap-4 sm:gap-5">
           <button
-            :for={{pane, label} <- panes(@configure)}
+            :for={{id, label} <- panes}
             type="button"
             phx-click="pane"
-            phx-value-pane={pane}
-            aria-pressed={to_string(pane(@pane, @configure) == pane)}
+            phx-value-pane={id}
+            aria-pressed={to_string(pane == id)}
             class={[
               "min-h-[44px] border-b-[3px] font-medium",
-              if(pane(@pane, @configure) == pane,
+              if(pane == id,
                 do: "border-accent-light",
                 else: "border-transparent"
               )
@@ -282,7 +290,7 @@
           </button>
         </div>
         <a
-          :if={pane(@pane, @configure) == "logs"}
+          :if={pane == "logs"}
           id={"logs-link-#{@selected.id}"}
           href={~p"/manage/#{@selected.id}/logs"}
           phx-hook="PopoutHook"
@@ -295,7 +303,7 @@
         </a>
       </div>
       <div
-        :if={pane(@pane, @configure) == "logs"}
+        :if={pane == "logs"}
         class="h-[max(320px,calc(100dvh-440px))] bg-[rgb(var(--terminal)/var(--terminal-alpha))] py-4 pl-5 pr-2"
       >
         <div
@@ -311,7 +319,7 @@
         </div>
       </div>
       <dl
-        :if={pane(@pane, @configure) == "details"}
+        :if={pane == "details"}
         class="grid gap-x-8 gap-y-5 border-t border-ink/15 p-5 sm:grid-cols-2"
       >
         <div>
@@ -324,9 +332,6 @@
           <% check = if match?({id, _} when id == @app.id, @check), do: elem(@check, 1) %>
           <dd :if={text}>
             {text}.
-            <.link navigate={~p"/store/#{@app.id}"} class="underline">
-              See it in the store
-            </.link>
           </dd>
           <dd :if={!text}>{up_to_date_text(@app)}</dd>
           <dd class="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -383,7 +388,7 @@
         </div>
       </dl>
       <div
-        :if={pane(@pane, @configure) == "configure"}
+        :if={pane == "configure"}
         id="configure"
         class="divide-y divide-ink/15 border-t border-ink/15"
       >
@@ -404,8 +409,29 @@
           </.link>
         </div>
       </div>
+      <AppPage.backups
+        :if={pane == "backups"}
+        app={@app}
+        installed?
+        operation={@operations[@app.id]}
+        page={@page}
+        class="border-t border-ink/15 p-5"
+      />
     </section>
+
+    <%= if @app do %>
+      <AppPage.widgets :if={!@operations[@app.id]} app={@app} page={@page} />
+      <AppPage.about :if={@app.source != :adopted} app={@app} />
+      <p :if={@app.source == :adopted} class="max-w-[70ch] text-soft">
+        Homeyard can't make backups of adopted apps yet.
+      </p>
+      <AppPage.remove app={@app} operation={@operations[@app.id]} page={@page} />
+      <AppPage.widget_form page={@page} container={main} host={@host} />
+    <% end %>
   </div>
 
-  <AppSettings.picker :if={@selected} settings={@settings} />
+  <%!-- The app can be gone, such as when restoring it failed --%>
+  <.failure :if={error = !@selected && !@app && @errors[@page.id]} error={error} />
+
+  <AppSettings.picker :if={@selected || @app} settings={@settings} />
 </main>

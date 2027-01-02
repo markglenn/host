@@ -24,7 +24,7 @@ defmodule HomeyardWeb.StoreLive.Files do
 
         {:ok,
          assign(socket,
-           active_tab: :store,
+           active_tab: :manage,
            page_title: "Edit #{app.name}",
            app: app,
            # As they were when this page was opened
@@ -64,7 +64,7 @@ defmodule HomeyardWeb.StoreLive.Files do
 
   def handle_info({:app_finished, id, _action, result}, %{assigns: %{app: %{id: id}}} = socket) do
     case result do
-      :ok -> {:noreply, push_navigate(socket, to: ~p"/store/#{id}")}
+      :ok -> {:noreply, push_navigate(socket, to: ~p"/manage/#{id}")}
       {:error, message} -> {:noreply, assign(socket, operation: nil, error: message)}
     end
   end
@@ -76,7 +76,7 @@ defmodule HomeyardWeb.StoreLive.Files do
     ~H"""
     <main class="panel flex w-full max-w-[900px] flex-col gap-5 px-5 py-6 sm:px-7">
       <.link
-        navigate={~p"/store/#{@app.id}"}
+        navigate={~p"/manage/#{@app.id}"}
         class="inline-flex min-h-[44px] items-center gap-1 self-start text-soft"
       >
         <.icon name="hero-chevron-left-mini" /> {@app.name}
